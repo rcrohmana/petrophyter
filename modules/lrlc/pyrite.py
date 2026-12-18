@@ -27,6 +27,9 @@ def _endpoint_matrix(rho_f, u_fluid, rho_ma, pef_ma, rho_py, pef_py):
     ], dtype=float)
 
 
+# Volume fraction below which a negative pyrite volume is rounding, not a result.
+ROUNDING_FLOOR = 1e-9
+
 def solve_volumes(rhob, pef, vsh, *, rho_f, u_fluid, rho_ma, pef_ma, rho_py, pef_py,
                   rho_sh, pef_sh, pef_max, neg_tol, vpyr_max, cond_max=1e4) -> PyriteVolumes:
     """Pore, matrix and pyrite volumes from RHOB and the volumetric PEF (U = PEF * RHOB).
@@ -60,10 +63,14 @@ def solve_volumes(rhob, pef, vsh, *, rho_f, u_fluid, rho_ma, pef_ma, rho_py, pef
     vpy[~ok] = np.nan
     with np.errstate(invalid="ignore"):
         neg = ok & (vpy < -neg_tol)
-        rz = ok & (vpy < 0) & ~neg
+        below = ok & (vpy < 0) & ~neg
+        # A volume below zero by less than ROUNDING_FLOOR is the arithmetic of a sample whose
+        # pyrite volume is zero, not a finding: it is set to zero and not counted, so the
+        # count does not depend on the last digit (which differs between processors).
+        rz = below & (vpy < -ROUNDING_FLOOR)
         imp = ok & (vpy > vpyr_max)
     vpy[neg | imp] = np.nan
-    vpy[rz] = 0.0
+    vpy[below] = 0.0
     counts["negative"] = int(neg.sum())
     counts["rounded_zero"] = int(rz.sum())
     counts["implausible"] = int(imp.sum())

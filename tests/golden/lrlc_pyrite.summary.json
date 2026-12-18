@@ -19,13 +19,6 @@
    "zone": null
   },
   {
-   "code": "LRLC_PYR_NEGATIVE",
-   "severity": "info",
-   "target": "diagnostics",
-   "text": "Pyrite volume: 0 sample(s) in the unzoned interval came out below zero (left empty), 17 within the tolerance set to zero.",
-   "zone": null
-  },
-  {
    "code": "LRLC_PYR_PEF_CAUTION",
    "severity": "info",
    "target": null,
