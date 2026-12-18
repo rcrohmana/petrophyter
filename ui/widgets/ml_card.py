@@ -8,12 +8,19 @@ from modules.ml.models import FAMILY_LABELS
 from modules.ml.registry import MLSpec
 from modules.references import format_short
 from modules.ml.validation import SCHEME_LABELS, SINGLE_WELL_BANNER, TWO_FOLD_WARNING
+from themes.colors import get_plot_chrome, get_plot_color
 from .lrlc_common import fmt, item, make_table, note
+from .plot_widget import PlotWidget
 
 TASK_TITLES = {"impute": "Log imputation", "perm": "Permeability", "rocktype": "Rock type"}
 REGRESSION_COLUMNS = ("Held-out", "Samples", "RMSE", "R2", "MAE", "Bias", "Spearman")
 PERM_EXTRA = ("Within 2x", "Within 3x")
 CLASS_COLUMNS = ("Held-out", "Samples", "Macro F1", "Balanced accuracy", "Accuracy")
+PLOT_MAX_POINTS = 5000      # held-out samples drawn per plot; more are thinned evenly
+PLOT_MIN_HEIGHT = 320
+PLOTS_NOT_KEPT = ("The predicted-vs-observed and residual plots need the held-out predictions, "
+                  "which are not saved in the session file. Rebuild the model to see them.")
+WELL_COLOR_KEYS = ("PAY", "SW_ARCHIE", "BVW", "LRLC_FLAG", "GR", "NPHI", "RHOB", "DT")
 HEADLINE_KEY = {"impute": "rmse", "perm": "rmse", "rocktype": "macro_f1"}
 
 
@@ -47,6 +54,15 @@ class ModelCardView(QWidget):
         self.confusion_table = make_table(("",))
         cv.addWidget(self.confusion_table)
         v.addWidget(self.confusion_box)
+        self.plots_box = QGroupBox("Held-out predictions")
+        pv = QVBoxLayout(self.plots_box)
+        self.plot = PlotWidget(figsize=(9, 4))
+        self.plot.setMinimumHeight(PLOT_MIN_HEIGHT)
+        pv.addWidget(self.plot)
+        self.plots_note = note("", "muted")
+        pv.addWidget(self.plots_note)
+        v.addWidget(self.plots_box)
+        self._plot_args = None
         self.domain_box = QGroupBox("Training range")
         dv = QVBoxLayout(self.domain_box)
         self.domain_table = make_table(("Feature", "Low", "High"))
@@ -59,9 +75,13 @@ class ModelCardView(QWidget):
         self.show_spec(None)
 
     # ------------------------------------------------------------------ public
-    def show_spec(self, spec, extra_note: str = "") -> None:
+    def show_spec(self, spec, extra_note: str = "", predictions=None) -> None:
+        """Show one spec. ``predictions`` is the held-out table of its validation (fold, well,
+        depth, obs, pred) when this app session still holds it; it is never saved."""
         has = spec is not None
+        self._plot_args = (spec, predictions) if has else None
         for w in (self.metrics_box, self.confusion_box, self.domain_box, self.banner_label,
+                  self.plots_box,
                   self.warning_label, self.info_label, self.notes_label):
             w.setVisible(has)
         if not has:
@@ -100,6 +120,7 @@ class ModelCardView(QWidget):
         self.info_label.setText("\n".join(info))
         self._fill_metrics(spec, card)
         self._fill_confusion(spec, card)
+        self._fill_plots(spec, predictions)
         self._fill_domain(card)
         notes = list(card.get("notes") or [])
         gaps = card.get("masked_gap") or {}
@@ -114,6 +135,70 @@ class ModelCardView(QWidget):
         if refs:
             notes.append("References: " + "; ".join(refs))
         self.notes_label.setText("\n".join(notes))
+
+    def refresh_theme(self) -> None:
+        self.plot.update_theme_colors()
+        if self._plot_args is not None:
+            self._fill_plots(*self._plot_args)
+
+    # ------------------------------------------------------------------ plots
+    def _fill_plots(self, spec: MLSpec, predictions) -> None:
+        """Predicted vs observed and residual vs depth of the held-out samples (regression)."""
+        regression = spec.task != "rocktype"
+        self.plots_box.setVisible(regression)
+        if not regression:
+            return
+        fig = self.plot.figure
+        fig.clear()
+        have = predictions is not None and len(predictions) > 0
+        self.plot.setVisible(have)
+        if not have:
+            self.plots_note.setText(PLOTS_NOT_KEPT)
+            self.plot.canvas.draw_idle()
+            return
+        df = predictions
+        total = len(df)
+        if total > PLOT_MAX_POINTS:
+            df = df.iloc[np.linspace(0, total - 1, PLOT_MAX_POINTS).astype(int)]
+        chrome = get_plot_chrome()
+        quantity = "log10 k (mD)" if spec.task == "perm" else str(spec.target)
+        ax1, ax2 = fig.add_subplot(121), fig.add_subplot(122)
+        for ax in (ax1, ax2):
+            self.plot._style_axes(ax)
+        obs = df["obs"].to_numpy(dtype=float)
+        pred = df["pred"].to_numpy(dtype=float)
+        wells = [str(w) for w in df["well"]]
+        names = sorted(set(wells))
+        wells = np.asarray(wells)
+        for i, name in enumerate(names):
+            sel = wells == name
+            color = get_plot_color(WELL_COLOR_KEYS[i % len(WELL_COLOR_KEYS)])
+            ax1.scatter(obs[sel], pred[sel], s=10, alpha=0.6, color=color, linewidths=0,
+                        label=name)
+            ax2.scatter(pred[sel] - obs[sel], df["depth"].to_numpy(dtype=float)[sel], s=10,
+                        alpha=0.6, color=color, linewidths=0)
+        finite = np.isfinite(obs) & np.isfinite(pred)
+        if finite.any():
+            lo = float(min(obs[finite].min(), pred[finite].min()))
+            hi = float(max(obs[finite].max(), pred[finite].max()))
+            ax1.plot([lo, hi], [lo, hi], color=chrome["spine"], linewidth=1.0, linestyle="--")
+        ax1.set_xlabel(f"Observed {quantity}")
+        ax1.set_ylabel(f"Predicted {quantity}")
+        ax1.set_title("Predicted vs observed")
+        if len(names) <= len(WELL_COLOR_KEYS):
+            ax1.legend(fontsize=8, loc="best")
+        ax2.axvline(0.0, color=chrome["spine"], linewidth=1.0, linestyle="--")
+        ax2.invert_yaxis()
+        ax2.set_xlabel(f"Predicted - observed {quantity}")
+        ax2.set_ylabel("Depth")
+        ax2.set_title("Residual vs depth")
+        fig.tight_layout()
+        self.plot._apply_text_chrome()
+        self.plot.canvas.draw_idle()
+        text = "Each point is a sample the model did not see when it was fitted."
+        if total > PLOT_MAX_POINTS:
+            text += f" {PLOT_MAX_POINTS} of {total} samples are drawn."
+        self.plots_note.setText(text)
 
     # ------------------------------------------------------------------ tables
     def _fill_metrics(self, spec: MLSpec, card: dict) -> None:

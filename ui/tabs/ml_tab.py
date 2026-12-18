@@ -88,6 +88,7 @@ class MLTab(QWidget):
         self._queue: List[str] = []          # model ids still to retrain
         self._reapply: List[str] = []        # retrained ids whose outputs are written again
         self._diffs = {}
+        self._predictions = {}               # model id -> held-out table, this session only
         self._train_reasons: List[str] = []
         self._gate_timer = QTimer(self)
         self._gate_timer.setSingleShot(True)
@@ -541,6 +542,7 @@ class MLTab(QWidget):
             return
         job, old_id = self._job, self._job_model
         self._finish_task()
+        self._predictions[result.model.spec.model_id] = result.cv.predictions
         if job == "retrain":
             old = svc.spec_of(self.model, old_id)
             new_spec = result.model.spec
@@ -642,7 +644,8 @@ class MLTab(QWidget):
         if data:
             mid, pending = data
             spec = self._pending.model.spec if pending else svc.spec_of(self.model, mid)
-        self.card_view.show_spec(spec)
+        self.card_view.show_spec(
+            spec, predictions=self._predictions.get(spec.model_id) if spec is not None else None)
         diff = self._diffs.get(spec.model_id) if spec is not None else None
         self.diff_label.setText(self._diff_text(diff) if diff else "")
         self.use_panel.set_model(self.model, None if pending or spec is None else spec.model_id)
@@ -845,6 +848,7 @@ class MLTab(QWidget):
 
     def refresh_theme(self):
         self._sync_buttons()
+        self.card_view.refresh_theme()
 
     def reset_ui(self):
         """New Project or a restored session: drop a running task and the unregistered result."""
@@ -855,6 +859,7 @@ class MLTab(QWidget):
         self._job = self._job_model = None
         self._pending = None
         self._diffs = {}
+        self._predictions = {}
         self.progress_bar.setVisible(False)
         self._set_message("", "muted")
         self.update_display()

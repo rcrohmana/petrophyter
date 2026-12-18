@@ -17,7 +17,8 @@ that depended on rounding, below).
 - **Rock types**: a classifier trained on core rock types can propagate them in place of the log cutoffs.
   Core labels still take precedence.
 - **Validation by well**: a model is scored on wells it was not trained on; the model card shows the score
-  per well, a baseline and every warning.
+  per well, a baseline and every warning, with predicted-vs-observed and residual-vs-depth plots of the
+  held-out samples.
 - **Samples that rest on a model** carry `ML_INPUT_FLAG`. Shale point, automatic Rw, Swirr and the fits
   leave them out; the gas flag, pyrite volume, elastic flag and the porosity criteria of the
   low-resistivity screening are not evaluated there. The summary states their share of net pay.

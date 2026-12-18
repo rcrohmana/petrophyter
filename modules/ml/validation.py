@@ -286,7 +286,9 @@ def cross_validate(ts, family: str, params: Optional[dict] = None, random_state:
             "pooled": (classification_metrics(o, b, None, classes) if clf
                        else regression_metrics(o, b, log10_target=(task == "perm")))}
         ours, theirs = headline[key]["median"], baselines[name]["headline"]["median"]
-        if np.isfinite(ours) and np.isfinite(theirs) and name != "mean" and name != "majority class":
+        same_model = family == "ridge" and name == "linear (Ridge)"   # a model ties itself
+        if (np.isfinite(ours) and np.isfinite(theirs) and not same_model
+                and name != "mean" and name != "majority class"):
             worse = ours <= theirs if clf else ours >= theirs
             if worse:
                 warnings.append(f"does not beat {name}")

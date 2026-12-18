@@ -346,3 +346,36 @@ def test_sources_are_plain(name):
     assert not re.search(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b", source)
     assert not re.search(r"\b(P4|M[0-6])\b", source)
     assert not re.search(r"^\s*(import sklearn|from sklearn)", source, re.M)
+
+
+def test_card_plots_held_out_predictions_and_says_when_they_are_gone(qtbot, window):
+    from ui.widgets.ml_card import PLOTS_NOT_KEPT
+    tab = _add_wells(window)
+    _ridge(tab)
+    tab.start_training()
+    qtbot.waitUntil(lambda: tab._pending is not None, timeout=WAIT)
+    card = tab.card_view
+    axes = card.plot.figure.axes
+    assert not card.plots_box.isHidden() and not card.plot.isHidden() and len(axes) == 2
+    assert axes[0].get_title() == "Predicted vs observed"
+    assert axes[1].get_title() == "Residual vs depth" and axes[1].yaxis_inverted()
+    drawn = sum(len(c.get_offsets()) for c in axes[0].collections)
+    assert drawn == len(tab._pending.cv.predictions)
+    tab.register_pending()
+    mid = tab.selected_model_id()
+    assert len(card.plot.figure.axes) == 2                      # still held after registering
+    # A restored session has the card but not the predictions: the plots give way to a note.
+    spec = svc.spec_of(window.model, mid)
+    card.show_spec(spec)
+    assert card.plot.isHidden() and card.plots_note.text() == PLOTS_NOT_KEPT
+    tab.refresh_theme()
+    tab.reset_ui()
+    assert tab._predictions == {}
+
+
+def test_a_ridge_model_is_not_told_it_fails_to_beat_ridge(qtbot, window):
+    tab = _add_wells(window)
+    _ridge(tab)
+    tab.start_training()
+    qtbot.waitUntil(lambda: tab._pending is not None, timeout=WAIT)
+    assert "does not beat linear (Ridge)" not in tab._pending.model.spec.card["warnings"]
