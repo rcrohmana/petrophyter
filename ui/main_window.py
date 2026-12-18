@@ -994,8 +994,11 @@ class MainWindow(QMainWindow):
             lines.append(ml_note)
         if lines:
             only_info = all(l.startswith("Reloaded ") for l in lines)
-            self.show_banner("info" if only_info else "warning", "\n".join(lines),
-                             action_text, on_action)
+            kind, text = "info" if only_info else "warning", "\n".join(lines)
+            if action_text:
+                self.show_banner(kind, text, action_text, on_action)
+            else:
+                self.show_banner(kind, text)
 
     def _sync_model_from_ui(self):
         self.params_window.update_model_from_ui()

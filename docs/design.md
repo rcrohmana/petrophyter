@@ -423,7 +423,7 @@ user choice.
 ### 4.17 Machine Learning tab (`ui/tabs/ml_tab.py`)
 
 - Sits between **LRLC Workbench** and **Summary**; also **Specialized → Machine Learning…**. Without scikit-learn the tab shows one placeholder line and the menu entry is disabled with a tooltip.
-- Left: task, target, training wells, features, model family, the gate text, **Train** and **Cancel**. Right: the model list with a status (Trained, Not registered, Needs retraining, Out of date, Display only) and the model card.
+- Left: task, target, training wells, features, model family, the gate text, **Train** and **Cancel**. Right: the model list with a status (Trained, Not registered, Needs retraining, Stale, Display only) and the model card.
 - A disabled **Train** always says why, in the label and the tooltip. Failures and cancels are inline messages; only **Discard** asks for confirmation and lists the settings it resets.
 - Nothing is kept or written implicitly: **Register model** keeps a trained model, **Apply to wells…** writes a prediction, and the choice to use an output in the analysis is a separate control.
 - A modelled curve never looks like a measurement: dashed and labelled *(ML)* in the log views, `SYNTHETIC` in exports. Warning banners on the card (one training well, two folds, weaker than the baseline) use the standard status styles, not colour alone.
