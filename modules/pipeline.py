@@ -616,6 +616,9 @@ def estimate_rw_rsh(
     if data is None:
         return None
     p = {**PARAM_DEFAULTS, **params, "rw_mode": "auto", "rsh_mode": "auto"}
+    ml_masked: Dict[str, set] = {}
+    if p.get("ml"):
+        p["_ml_masked"] = ml_masked
     data = _filter_formations(data.copy(), p, formation_tops)
     if zone and formation_tops is not None:
         labels, _ = assign_zones(data["DEPTH"], formation_tops)
@@ -638,6 +641,10 @@ def estimate_rw_rsh(
     rw, rsh, rw_source, rsh_source = _resolve_rw_rsh(
         stats_util, calc, vsh, rt_curve, p, warnings, tctx, estimator_info
     )
+    if ml_masked.get("auto_rw"):
+        warnings.add("ML_ESTIMATOR_MASKED",
+                     f"{len(ml_masked['auto_rw'])} samples with an imputed input were left out "
+                     "of the Rw estimate.", severity="warning")
     return {
         "rw": rw,
         "rsh": rsh,

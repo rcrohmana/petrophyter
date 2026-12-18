@@ -886,12 +886,18 @@ def _safe_las_mnemonics(columns: List[str]) -> List[Tuple[str, str]]:
     return pairs
 
 
+
+def _ml_unit(mnemonic: str) -> str:
+    """Unit of a model column (``NPHI_ML``, ``RHOB_FILLED``, ``PERM_ML``), else UNITLESS."""
+    from modules.ml.provenance import ml_units
+    return ml_units().get(mnemonic, "UNITLESS")
+
 def _resolve_las_unit(source_column: str, safe_mnemonic: str, well_info: Dict) -> str:
     """Resolve a deterministic, delimiter-safe unit for a curve."""
     curve_info = well_info.get("curve_info", {}) if isinstance(well_info, dict) else {}
     source_info = curve_info.get(source_column, {}) if isinstance(curve_info, dict) else {}
     declared = source_info.get("unit") if isinstance(source_info, dict) else None
-    unit = declared or _LAS_UNIT_DEFAULTS.get(safe_mnemonic, "UNITLESS")
+    unit = declared or _LAS_UNIT_DEFAULTS.get(safe_mnemonic) or _ml_unit(safe_mnemonic)
     unit = re.sub(r"[^A-Za-z0-9/%._-]+", "", str(unit).upper())
     return unit or "UNITLESS"
 

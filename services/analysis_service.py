@@ -378,10 +378,15 @@ class AnalysisService(QObject):
             return None
 
         try:
+            # With a filled curve in use the estimate reads what a run reads, and leaves the
+            # imputed samples out (the estimator says how many).
+            flat = model.to_params()
+            ri = run_inputs(model.las_data, getattr(model.active_well, "ml_outputs", None), flat)
+            flat["curve_mapping"] = ri.curve_mapping
             estimate = estimate_rw_rsh(
-                model.las_data,
-                model.curve_mapping,
-                model.to_params(),
+                ri.data,
+                ri.curve_mapping,
+                flat,
                 formation_tops=model.formation_tops,
                 zone=zone,
             )

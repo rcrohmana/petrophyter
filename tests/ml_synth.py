@@ -133,3 +133,23 @@ def run_model_well(model, ds, capture=None):
     snap = snapshot_well(model, ds)
     return run_pipeline(snap.data, snap.curve_mapping, snap.params,
                         formation_tops=snap.formation_tops, capture=capture, ml=snap.ml), snap
+
+
+def model_with_wells(n=3, rows=1200, gap=None):
+    """An AppModel holding ``n`` synthetic wells (keys ``WELL:1``...), logs only.
+
+    ``gap`` is ``(well_number, first_row, last_row)``: the NPHI curve of that well is blanked there.
+    """
+    from models.app_model import AppModel
+    from models.project import WellDataset
+
+    model = AppModel()
+    for i in range(1, n + 1):
+        well = make_well(f"W{i}", seed=10 + i, n=rows, core=False)
+        ds = WellDataset(key=f"WELL:{i}", display_name=f"W{i}")
+        ds.las_data = well.data
+        ds.curve_mapping = dict(well.curve_mapping)
+        if gap and gap[0] == i:
+            ds.las_data.loc[gap[1]:gap[2], "NPHI"] = np.nan
+        model.project.add_well(ds, activate=(i == 1))
+    return model

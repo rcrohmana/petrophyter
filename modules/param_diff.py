@@ -35,6 +35,25 @@ def format_value(value) -> str:
     return str(value)
 
 
+ML_NAME = "ML inputs"
+
+
+def _ml_text(block) -> str:
+    """One line for a ``flat["ml"]`` block: which model outputs the run takes."""
+    if block is MISSING or not block:
+        return "none"
+    parts = []
+    for ctype, entry in sorted((block.get("inputs") or {}).items()):
+        state = "" if entry.get("available") else ", not available"
+        parts.append(f"{ctype} filled by model {str(entry.get('model_id'))[:6]}{state}")
+    for key, label in (("rock_type", "rock types"), ("perm", "permeability")):
+        entry = block.get(key)
+        if entry:
+            state = "" if entry.get("available") else ", not available"
+            parts.append(f"{label} from model {str(entry.get('model_id'))[:6]}{state}")
+    return "; ".join(parts) or "none"
+
+
 def _flat(params: Dict) -> Dict:
     return {k: v for k, v in params.items() if k not in _SKIP and not k.startswith("_")}
 
@@ -67,6 +86,11 @@ def param_changes(old: Dict, new: Dict, old_tops=None, new_tops=None) -> List[Di
     """
     old_well, new_well = _flat(old), _flat(new)
     changes = _diff(old_well, new_well, "")
+    for change in changes:
+        if change["name"] == "ml":
+            # The model outputs a run takes are set in the Machine Learning tab, not reverted here.
+            change.update(name=ML_NAME, old=_ml_text(change["old"]), new=_ml_text(change["new"]),
+                          revertible=False)
     old_map, new_map = old.get("curve_mapping") or {}, new.get("curve_mapping") or {}
     for ctype in list(old_map) + [c for c in new_map if c not in old_map]:
         a, b = old_map.get(ctype, "None"), new_map.get(ctype, "None")

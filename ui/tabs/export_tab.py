@@ -349,6 +349,7 @@ class ExportTab(QWidget):
             return
         depth_range = self.depth_range()
         if self.export_scope() == "all":
+            self._service.ml_specs = dict((self.model.project.ml or {}).get("specs") or {})
             self._service.export_csv_wells(self.model.project.wells, file_path, depth_range)
         elif self.model.calculated and self.model.results is not None:
             self._service.export_csv(
@@ -375,6 +376,7 @@ class ExportTab(QWidget):
             if result is not None:
                 uncertainty = {"result": result,
                                "stale": result_is_stale(self.model, result)}
+            self._service.ml_specs = dict((self.model.project.ml or {}).get("specs") or {})
             self._service.export_excel_wells(self.model.project.wells, file_path, depth_range,
                                              uncertainty)
         elif (self.model.calculated and self.model.results is not None
@@ -392,6 +394,7 @@ class ExportTab(QWidget):
         if self.export_scope() == "all":
             directory = QFileDialog.getExistingDirectory(self, "Choose Folder for LAS Files")
             if directory:
+                self._service.ml_specs = dict((self.model.project.ml or {}).get("specs") or {})
                 self._service.export_las_wells(project.wells, directory, depth_range)
             return
         ds = project.active

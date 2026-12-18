@@ -197,6 +197,13 @@ def collect_log_samples(model) -> Tuple[Dict[str, dict], dict]:
               & np.isfinite(phi) & (phi > 0) & np.isfinite(sw) & (sw > 0) & (sw < 1.0))
         if "NET_RES_FLAG" in res.columns:
             ok &= pd.to_numeric(res["NET_RES_FLAG"], errors="coerce").to_numpy(dtype=float) == 1
+        if "ML_INPUT_FLAG" in res.columns:
+            # A fit on log Sw reads measured samples only: an imputed input is left out.
+            modelled = pd.to_numeric(res["ML_INPUT_FLAG"], errors="coerce").fillna(0).to_numpy() > 0
+            n_modelled = int((ok & modelled).sum())
+            if n_modelled:
+                report.setdefault("ml_left_out", {})[getattr(ds, "key", "")] = n_modelled
+            ok &= ~modelled
         if info.get("rock_type_basis") == "All" or "ROCK_TYPE" not in res.columns:
             types = np.full(len(res), ALL, dtype=object)
         else:

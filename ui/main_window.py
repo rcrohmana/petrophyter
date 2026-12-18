@@ -64,6 +64,7 @@ from .tabs.log_display_tab import LogDisplayTab
 from .tabs.diagnostics_tab import DiagnosticsTab
 from .tabs.rock_typing_tab import RockTypingTab
 from .tabs.lrlc_tab import LrlcTab
+from .tabs.ml_tab import MLTab, ml_available, retrain_text
 from .tabs.shf_tab import ShfTab
 from .tabs.summary_tab import SummaryTab
 from .tabs.uncertainty_tab import UncertaintyTab
@@ -252,6 +253,7 @@ class MainWindow(QMainWindow):
         self.rock_tab = RockTypingTab(self.model)
         self.shf_tab = ShfTab(self.model)
         self.lrlc_tab = LrlcTab(self.model)
+        self.ml_tab = MLTab(self.model)
         self.summary_tab = SummaryTab(self.model)
         self.uncertainty_tab = UncertaintyTab(self.model)
         self.export_tab = ExportTab(self.model)
@@ -263,13 +265,14 @@ class MainWindow(QMainWindow):
         self.tab_widget.addTab(self.rock_tab, "Rock Typing")
         self.tab_widget.addTab(self.shf_tab, "Saturation-Height")
         self.tab_widget.addTab(self.lrlc_tab, "LRLC Workbench")
+        self.tab_widget.addTab(self.ml_tab, "Machine Learning")
         self.tab_widget.addTab(self.summary_tab, "Summary")
         self.tab_widget.addTab(self.uncertainty_tab, "Uncertainty")
         self.tab_widget.addTab(self.export_tab, "Export")
         # Plot tabs redraw only while visible; the others are marked dirty
         # and catch up when they become current.
         self._lazy_tabs = (self.qc_tab, self.petro_tab, self.log_tab, self.diag_tab,
-                           self.rock_tab, self.shf_tab, self.lrlc_tab)
+                           self.rock_tab, self.shf_tab, self.lrlc_tab, self.ml_tab)
         self._dirty_tabs = set()
         self.tab_widget.currentChanged.connect(self._refresh_current_tab)
 
@@ -370,6 +373,11 @@ class MainWindow(QMainWindow):
         self.lrlc_tab.stale_requested.connect(lambda keys: self._recompute_stale(keys or None))
         self.lrlc_tab.guard_toggled.connect(lambda _on: self._sync_lrlc_guard_action())
         self.lrlc_tab.navigate_requested.connect(self._on_goto_target)
+        # Machine Learning: settings writes re-check staleness; training never overlaps a run.
+        self.ml_tab.stale_requested.connect(lambda keys: self._recompute_stale(keys or None))
+        self.ml_tab.navigate_requested.connect(self._on_goto_target)
+        self.ml_tab.busy_changed.connect(self._on_ml_busy_changed)
+        self.ml_tab.service.progress.connect(self._on_ml_progress)
 
         # Batch analysis signals
         self.batch_runner.started.connect(self._on_batch_started)
@@ -445,6 +453,9 @@ class MainWindow(QMainWindow):
                        self.model.scoped_params_changed, self.model.project.active_well_changed,
                        self.model.project.wells_changed):
             signal.connect(self._mark_lrlc_tab_dirty)
+        for signal in (self.model.analysis_complete, self.model.project.active_well_changed,
+                       self.model.project.wells_changed, self.model.scoped_params_changed):
+            signal.connect(self._mark_ml_tab_dirty)
 
     def _on_about_triggered(self):
         """Show the About dialog."""
@@ -502,7 +513,8 @@ class MainWindow(QMainWindow):
             return
         busy = self._busy or (
             "analysis" if self.batch_runner.is_running()
-            else "uncertainty" if self.uncertainty_runner.is_running() else None
+            else "uncertainty" if self.uncertainty_runner.is_running()
+            else "ml" if self.ml_tab.service.is_busy() else None
         )
         if busy:
             if not self._confirm_quit(busy):
@@ -512,6 +524,7 @@ class MainWindow(QMainWindow):
             # runnables are discarded.
             self.batch_runner.cancel()
             self.uncertainty_runner.cancel()
+            self.ml_tab.cancel_task()
             self.merge_service.thread_pool.clear()
             if hasattr(self, "_load_pool"):
                 self._load_pool.clear()
@@ -645,6 +658,7 @@ class MainWindow(QMainWindow):
             lambda: self.show_lrlc("remediation", "laminated"))
         act("rt_pyrite", "Pyrite Correction…", "hexagon", None,
             lambda: self.show_lrlc("remediation", "pyrite"))
+        act("machine_learning", "Machine Learning…", "sigma", None, self.show_ml)
         act("lrlc_guard", "Shoulder-bed Guard (laminated zones)", None, None,
             self._on_lrlc_guard_toggled, checkable=True)
         self.actions_["lrlc_guard"].setChecked(True)
@@ -725,6 +739,12 @@ class MainWindow(QMainWindow):
         rt_corrections.addAction(self.actions_["rt_decon"])
         specialized.addSeparator()
         specialized.addAction(self.actions_["lrlc_guard"])
+        specialized.addSeparator()
+        specialized.addAction(self.actions_["machine_learning"])
+        ml_action = self.actions_["machine_learning"]
+        ml_action.setEnabled(ml_available())
+        if not ml_available():
+            ml_action.setToolTip("scikit-learn is not installed (see Installation)")
         for key, _title, menu, _icon in PAGES:
             if key == "rock":
                 menus[menu].addSeparator()  # Basic | Advanced split (spec §2.2)
@@ -949,7 +969,19 @@ class MainWindow(QMainWindow):
                 lines.append(text)
         return lines
 
-    def _show_load_notes(self, parser=None, extra=()):
+    def _ml_restore_offer(self):
+        """``(note, action text, action)`` when a restored session holds ML models to retrain."""
+        specs = self.model.project.ml.get("specs") or {}
+        if not specs or self.model.project.ml_models:
+            return ()
+        if not ml_available():
+            return ("This session uses ML models that cannot be retrained here (scikit-learn is "
+                    "not installed).",)
+        text = retrain_text(len(specs))
+        return (f"This session holds {len(specs)} ML model{'s' if len(specs) != 1 else ''} that "
+                "need retraining. Nothing trains automatically.", text, self._retrain_ml_from_banner)
+
+    def _show_load_notes(self, parser=None, extra=(), ml_note=None, action_text=None, on_action=None):
         """One banner for load-time notes so none hides another."""
         lines = list(extra)
         if parser is not None:
@@ -958,9 +990,12 @@ class MainWindow(QMainWindow):
             lines.extend(getattr(parser, "unit_warnings", None) or [])
             lines.extend(self._parser_diagnostics(parser))
         lines.extend(self._depth_overlap_warnings())
+        if ml_note:
+            lines.append(ml_note)
         if lines:
             only_info = all(l.startswith("Reloaded ") for l in lines)
-            self.show_banner("info" if only_info else "warning", "\n".join(lines))
+            self.show_banner("info" if only_info else "warning", "\n".join(lines),
+                             action_text, on_action)
 
     def _sync_model_from_ui(self):
         self.params_window.update_model_from_ui()
@@ -987,6 +1022,7 @@ class MainWindow(QMainWindow):
     _QUIT_QUESTIONS = {
         "analysis": "Analysis is still running. Quit anyway?",
         "uncertainty": "Monte Carlo is still running. Quit anyway?",
+        "ml": "A machine-learning task is still running. Quit anyway?",
         "load": "Files are still loading. Quit anyway?",
         "restore": "A session is still loading. Quit anyway?",
     }
@@ -1051,6 +1087,7 @@ class MainWindow(QMainWindow):
             getattr(self, "rock_tab", None),
             getattr(self, "shf_tab", None),
             getattr(self, "lrlc_tab", None),
+            getattr(self, "ml_tab", None),
             getattr(self, "summary_tab", None),
             getattr(self, "uncertainty_tab", None),
             getattr(self, "export_tab", None),
@@ -1349,6 +1386,8 @@ class MainWindow(QMainWindow):
             tip = "Monte Carlo is running"
         elif self.batch_runner.is_running():
             tip = "Wait for the analysis to finish"
+        elif self.ml_tab.service.is_busy():
+            tip = "Wait for the machine-learning task to finish"
         elif not any(UncertaintyRunner._has_rt_data(self.model, ds) for ds in self.model.project.wells):
             tip = "Load a well with data and a resistivity (RT) curve"
         else:
@@ -1366,15 +1405,19 @@ class MainWindow(QMainWindow):
         self.rock_tab.set_batch_running(self.batch_runner.is_running())
         self.shf_tab.set_batch_running(self.batch_runner.is_running())
         self.lrlc_tab.set_batch_running(self.batch_runner.is_running())
+        self.ml_tab.set_batch_running(self.batch_runner.is_running()
+                                      or self.uncertainty_runner.is_running())
         if self._busy:
             return  # _set_busy(None) refreshes
         project = self.model.project
         runner = self.batch_runner
+        ml_busy = self.ml_tab.service.is_busy()
         self.actions_["run_analysis"].setEnabled(
             self.model.active_well is not None and not runner.is_pending(project.active_key)
+            and not ml_busy
         )
         self.actions_["run_all"].setEnabled(
-            not runner.is_running()
+            not runner.is_running() and not ml_busy
             and any(ds.las_data is not None for ds in project.wells)
         )
 
@@ -1458,6 +1501,7 @@ class MainWindow(QMainWindow):
         self.rock_tab.reset_ui()
         self.shf_tab.reset_ui()
         self.lrlc_tab.reset_ui()
+        self.ml_tab.reset_ui()
         self.summary_tab.reset_ui()
         self.export_tab.reset_ui()
 
@@ -1863,6 +1907,10 @@ class MainWindow(QMainWindow):
     def _start_runs(self, keys, force: bool):
         if self._busy:
             return
+        if self.ml_tab.service.is_busy():
+            self.show_banner("warning", "Wait for the machine-learning task to finish before "
+                                        "running the analysis.")
+            return
         # Update the model from the UI and disable Run before the background
         # workers can report back.
         self._sync_model_from_ui()
@@ -1893,6 +1941,10 @@ class MainWindow(QMainWindow):
         """Start a Monte Carlo run; a refusal is shown as a warning banner."""
         if self.batch_runner.is_running():
             self.show_banner("warning", "Wait for the analysis to finish before running Monte Carlo.")
+            return
+        if self.ml_tab.service.is_busy():
+            self.show_banner("warning", "Wait for the machine-learning task to finish before "
+                                        "running Monte Carlo.")
             return
         self._sync_model_from_ui()
         error = self.uncertainty_runner.start(self.model)
@@ -2120,6 +2172,9 @@ class MainWindow(QMainWindow):
         third part, when the window can focus fields, the field.
         """
         parts = (target or "").split(".")
+        if parts[0] == "ml":
+            self.show_ml(parts[1] if len(parts) > 1 else None)
+            return
         if parts[0] == "lrlc":
             # "lrlc.<panel>[.<section>]": the LRLC Workbench panel and section
             panel = parts[1] if len(parts) > 1 else "screening"
@@ -2130,7 +2185,8 @@ class MainWindow(QMainWindow):
             field = parts[2] if len(parts) > 2 else None
         else:
             section, field = parts[0], None
-        page = {"rw": "sat", "sat": "sat", "porosity": "porosity", "swirr": "perm", "tops": "scope"}.get(section)
+        page = {"rw": "sat", "sat": "sat", "porosity": "porosity", "swirr": "perm", "perm": "perm",
+                "tops": "scope"}.get(section)
         if page:
             self.params_window.open_page(page)
             focus = getattr(self.params_window, "focus_field", None)
@@ -2161,6 +2217,27 @@ class MainWindow(QMainWindow):
         if zone:
             self.lrlc_tab.select_zone(zone)
 
+    def show_ml(self, task=None, well_key=None):
+        """Select the Machine Learning tab (on a task, and with one well ticked)."""
+        self.tab_widget.setCurrentWidget(self.ml_tab)
+        if task in ("impute", "perm", "rocktype"):
+            self.ml_tab.set_task(task)
+        if well_key:
+            self.ml_tab.select_wells([well_key])
+
+    def _retrain_ml_from_banner(self):
+        self.show_ml()
+        self.ml_tab.retrain_all()
+
+    def _on_ml_busy_changed(self, busy: bool):
+        """A machine-learning task started or ended: gate the run actions, clear the progress."""
+        if not busy:
+            self._set_progress(0, "")
+        self._refresh_run_action()
+
+    def _on_ml_progress(self, message: str, percent: int):
+        self._set_progress(max(1, min(99, int(percent))), message)
+
     def _on_references(self):
         from .widgets.references_dialog import ReferencesDialog
 
@@ -2172,6 +2249,8 @@ class MainWindow(QMainWindow):
             self._edit_zone(key.split(":", 1)[1])
         elif key.startswith("lrlc_zone:"):
             self.show_lrlc("diagnosis", zone=key.split(":", 1)[1])
+        elif key.startswith("ml_well:"):
+            self.show_ml(well_key=key.split(":", 1)[1])
         elif key in self.actions_ and self.actions_[key].isEnabled():
             # QAction.trigger() ignores isEnabled(), so honour the busy state here.
             self.actions_[key].trigger()
@@ -2232,6 +2311,11 @@ class MainWindow(QMainWindow):
     def _mark_lrlc_tab_dirty(self, *_):
         """Results or settings changed: the LRLC Workbench catches up once, when visible."""
         self._dirty_tabs.add(self.lrlc_tab)
+        self._rock_timer.start()
+
+    def _mark_ml_tab_dirty(self, *_):
+        """Wells or results changed: the Machine Learning tab catches up once, when visible."""
+        self._dirty_tabs.add(self.ml_tab)
         self._rock_timer.start()
 
     def _refresh_current_tab(self, *_):
@@ -2640,6 +2724,7 @@ class MainWindow(QMainWindow):
         # The swap: every well is built, so the old project can go.
         self.batch_runner.cancel()
         self._discard_uncertainty()
+        self.ml_tab.cancel_task()
         self._session_swap = True
         try:
             self.model.reset()
@@ -2662,7 +2747,8 @@ class MainWindow(QMainWindow):
         self._mark_session_loaded(self._restore_path)
         # Restored wells have no results and need a run.
         self._recompute_stale()
-        self._show_load_notes(None, notes)
+        self.ml_tab.reset_ui()
+        self._show_load_notes(None, notes, *self._ml_restore_offer())
         self.statusBar.showMessage(f"Session loaded from {self._restore_path}")
 
     def _mark_session_loaded(self, file_path: str):
@@ -2693,6 +2779,7 @@ class MainWindow(QMainWindow):
         self._cancel_restore()
         self.batch_runner.cancel()
         self._discard_uncertainty()
+        self.ml_tab.cancel_task()
         self.model.reset()
         self._sync_lrlc_guard_action()
         self._refresh_uncertainty_page()
