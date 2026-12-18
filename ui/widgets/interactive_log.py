@@ -700,6 +700,14 @@ class InteractiveLogPlot(QWidget):
             self._spec_curve("porosity", n) for n in ts.porosity_plot_curves(cols)
         ]
 
+        # A modelled NPHI / RHOB (ML fill) is drawn dashed and labelled, never as a measurement.
+        for ctype in ("NPHI", "RHOB"):
+            if f"{ctype}_ML" in cols:
+                _, color, log_scale, span, opts = self._spec_curve("porosity", ctype)
+                unit = opts["unit"]
+                config[1].append((f"{ctype}_ML", color, log_scale, span,
+                                  {**opts, "label": f"{ctype} (ML) ({unit})", "dashed": True}))
+
         # Track 2: Sw. SW is the effective (primary) curve; other SW_* are dashed.
         track2 = []
         if "SW" in cols:

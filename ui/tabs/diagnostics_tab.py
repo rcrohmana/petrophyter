@@ -832,7 +832,9 @@ class DiagnosticsTab(QWidget):
             # Validation
             if "DEPTH" in results.columns and "PHIE" in results.columns:
                 log_depth = results["DEPTH"].values
-                log_phie = results["PHIE"].values
+                # Core is compared with measured log samples only (an imputed input is left out).
+                from modules.ml.inputs import measured_only
+                log_phie = measured_only(results, results["PHIE"].values)
 
                 # Porosity validation
                 por_result = core.validate_porosity(
@@ -892,7 +894,7 @@ class DiagnosticsTab(QWidget):
                 # Permeability validation
                 perm_result = None
                 if "PERM_TIMUR" in results.columns:
-                    log_perm = results["PERM_TIMUR"].values
+                    log_perm = measured_only(results, results["PERM_TIMUR"].values)
                     perm_result = core.validate_permeability(
                         log_depth,
                         log_perm,

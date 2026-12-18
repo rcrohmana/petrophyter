@@ -117,3 +117,32 @@ def test_export_tab_offers_the_ml_columns_and_leaves_stale_ones_out(qtbot, tmp_p
     assert "PERM" in service.ml_stale[ds.key] and "left out" in tab.ml_note.text()
     assert service.export_csv_wells([ds], str(tmp_path / "stale.csv"))
     assert "PERM_ML" not in pd.read_csv(tmp_path / "stale.csv").columns
+
+
+def test_classic_log_draws_a_modelled_curve_dashed_and_hatches_flag_two():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from ui.widgets.plot_widget import _plot_ml_curve, ml_segments
+    assert ml_segments([0, 2, 2, 1, 2]) == [(1, 2), (4, 4)]
+    model, ds = ran("ml_fill_nphi")
+    fig, ax = plt.subplots()
+    depth = ds.results["DEPTH"].to_numpy()
+    assert _plot_ml_curve(ax, ds.results, depth, "NPHI")
+    line = ax.get_lines()[-1]
+    assert line.get_linestyle() == "--" and line.get_label() == "NPHI (ML)"
+    assert len(ax.patches) == len(ml_segments(ds.results["NPHI_ML_FLAG"]))
+    assert not _plot_ml_curve(ax, ds.results, depth, "RHOB")      # no model column: nothing drawn
+    plt.close(fig)
+
+
+def test_interactive_log_adds_the_modelled_curve_dashed(qtbot):
+    from ui.widgets.interactive_log import InteractiveLogPlot
+    model, ds = ran("ml_fill_nphi")
+    widget = InteractiveLogPlot()
+    qtbot.addWidget(widget)
+    config = widget._default_curve_config(list(ds.results.columns))
+    entry = next(e for e in config[1] if e[0] == "NPHI_ML")
+    assert entry[4]["dashed"] and entry[4]["label"].startswith("NPHI (ML)")
+    plain = widget._default_curve_config([c for c in ds.results.columns if "_ML" not in c])
+    assert not [e for e in plain[1] if e[0].endswith("_ML")]

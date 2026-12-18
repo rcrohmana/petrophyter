@@ -3,6 +3,11 @@ Pytest Fixtures for Petrophyter Tests
 """
 
 import gc
+import os
+
+# Model training in the tests runs in several pytest-xdist workers at once; one OpenMP thread
+# per worker keeps them from competing for the same cores (set before scikit-learn loads).
+os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import pytest
 import pandas as pd

@@ -156,6 +156,25 @@ def imputed_mask(data: Optional[pd.DataFrame], p, types: Optional[Iterable[str]]
     return mask
 
 
+def modelled_rows(results) -> Optional[np.ndarray]:
+    """True per row of a run's results where an input was modelled; None for a run without a fill.
+
+    For what reads the results of the last run (fits, proposals, core comparison): those leave
+    the rows out, as the estimators inside the run do.
+    """
+    if results is None or "ML_INPUT_FLAG" not in getattr(results, "columns", ()):
+        return None
+    mask = pd.to_numeric(results["ML_INPUT_FLAG"], errors="coerce").fillna(0).to_numpy() > 0
+    return mask if mask.any() else None
+
+
+def measured_only(results, values) -> np.ndarray:
+    """``values`` (one per row of ``results``) with NaN where an input of the run was modelled."""
+    values = np.asarray(values, dtype=float)
+    mask = modelled_rows(results)
+    return values if mask is None else np.where(mask, np.nan, values)
+
+
 def input_flag(data: pd.DataFrame, p) -> Optional[np.ndarray]:
     """``ML_INPUT_FLAG`` per row: the highest flag among the fills in use; None without a fill."""
     used = filled_types(data, p)

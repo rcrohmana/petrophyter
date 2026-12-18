@@ -284,8 +284,10 @@ class LrlcService:
         if "ZONE" in res.columns:
             z = res["ZONE"].astype(object)
             labels = z.where(z.notna(), UNZONED).to_numpy()
-        return (depth, res[col].to_numpy(dtype=float), res["PHIT"].to_numpy(dtype=float),
-                labels)
+        # End-point proposals read measured samples only (an imputed porosity input is left out).
+        from modules.ml.inputs import measured_only
+        return (depth, res[col].to_numpy(dtype=float),
+                measured_only(res, res["PHIT"].to_numpy(dtype=float)), labels)
 
     @staticmethod
     def ts_proposals(model, ds=None) -> Optional[dict]:
@@ -610,7 +612,8 @@ def variable_m_proposal(model, ds=None, zone: Optional[str] = None,
     if not sel.any():
         prop.status, prop.reason = "no_results", "The zone has no samples in the last run."
         return prop
-    phi, vs = phi_all[sel], vsh[sel]
+    from modules.ml.inputs import measured_only
+    phi, vs = measured_only(res, phi_all)[sel], vsh[sel]       # a fit leaves imputed samples out
     rt = res[rt_col].to_numpy(dtype=float)[sel]
     if not np.isfinite(phi).any():
         prop.status, prop.reason = "no_phi", f"{prop.phi_source.upper()} is not in the results."

@@ -107,3 +107,20 @@ def test_monte_carlo_base_case_equals_the_run_with_a_fill():
                        ml=snap.ml)
     assert_parity(fw)
     assert any("NPHI" in item for item in U.ml_not_varied([fw]))
+
+
+def test_readers_of_the_last_run_leave_imputed_rows_out():
+    from modules.ml.inputs import measured_only, modelled_rows
+    from services.lrlc_service import LrlcService
+    model, ds, model_id = filled_model("lrlc_laminated", ctype="RHOB")
+    (plain, _), _ = run_model_well(model, ds)
+    assert modelled_rows(plain) is None
+    assert measured_only(plain, plain["PHIT"].to_numpy()) is not None
+    ml_service.set_input(model, ds, "RHOB", model_id)
+    (ds.results, ds.summary), _ = run_model_well(model, ds)
+    mask = modelled_rows(ds.results)
+    assert mask.sum() == GAP.stop - GAP.start
+    assert ds.results["PHIT"].iloc[GAP].notna().all()             # computed and flagged...
+    _, _, phit, _ = LrlcService._log_arrays(ds)
+    assert np.isnan(phit[GAP]).all()                              # ...but not read by a proposal
+    assert np.isfinite(np.delete(phit, np.arange(GAP.start, GAP.stop))).any()
