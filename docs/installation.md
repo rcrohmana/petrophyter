@@ -73,3 +73,4 @@ python -m pytest -q                         # whole suite, one process (release 
 | PyOpenGL | ≥3.1.0 | GPU-accelerated rendering for pyqtgraph |
 | lasio | ≥0.31 | LAS file parsing |
 | openpyxl | ≥3.1.0 | Excel export |
+| scikit-learn | ≥1.5, <2.0 | Machine Learning tab (the rest of the application works without it) |

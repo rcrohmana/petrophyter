@@ -2,7 +2,34 @@
 
 # Version History
 
-## v1.15.0 (Build 20261115) — Current Release
+## v2.0.0 (Build 20261218) — Current Release
+
+See the [release notes](releases/v2.0.0.md) for details. Machine learning arrives as three optional tools.
+A project that uses none of them calculates as in v1.15.0, with **one message changed** (the pyrite
+"set to zero" count, below).
+
+- **Machine Learning tab** (also **Specialized → Machine Learning…**): train, register, apply, retrain and
+  discard models. Needs scikit-learn, which the installer now includes.
+- **Log imputation**: NPHI, RHOB, DT, GR and RT predicted from the other curves. A filled NPHI, RHOB or DT
+  can replace the measured curve in the analysis, per well; GR and RT fills are for display.
+- **Permeability**: `PERM_ML` trained on core permeability; **ML** is a new choice of **Primary
+  permeability** and `PERM_ML` a permeability source of the saturation-height tool.
+- **Rock types**: a classifier trained on core rock types can propagate them in place of the log cutoffs.
+  Core labels still take precedence.
+- **Validation by well**: a model is scored on wells it was not trained on; the model card shows the score
+  per well, a baseline and every warning.
+- **Samples that rest on a model** carry `ML_INPUT_FLAG`. Shale point, automatic Rw, Swirr and the fits
+  leave them out; the gas flag, pyrite volume, elastic flag and the porosity criteria of the
+  low-resistivity screening are not evaluated there. The summary states their share of net pay.
+- **Synthetic marking**: dashed curves labelled (ML) in both log views, `SYNTHETIC` in LAS descriptions,
+  provenance lines, an **ML Models** sheet and CSV sidecar, **Include ML columns** in the Export tab.
+- **Session format 3.0**, only for projects that use a model. Model descriptions are saved, trained models
+  are not; after loading they show **Needs retraining**.
+- **Uncertainty**: model outputs are held fixed in every realisation and listed as not varied.
+- **Pyrite volume**: volumes below zero by less than 1e-9 are still set to zero but no longer counted, so
+  the message no longer differs between computers. Result columns are unchanged.
+
+## v1.15.0 (Build 20261115)
 
 See the [release notes](releases/v1.15.0.md) for details. A clean-up release: the run now warns where a
 number could be wrong. **Two calculations change**: the laminated-zone check of the shoulder-bed guard
