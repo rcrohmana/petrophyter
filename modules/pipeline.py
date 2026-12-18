@@ -243,6 +243,52 @@ def _compute_vsh(calc, stats_util, data, curve_mapping, p, warnings):
         warnings.add("VSH_DEFAULTED", "VSH defaulted to 0.3 because no GR curve was available.")
     return vsh, gr_min, gr_max
 
+# ---------------------------------------------------------------------------
+# Samples with a modelled input (ML fills): what may read them
+# ---------------------------------------------------------------------------
+
+_SHALE_CURVE = {"rho_shale": "RHOB", "nphi_shale": "NPHI", "dt_shale": "DT"}
+
+
+def _ml_note(p, name, mask, index) -> None:
+    """Record the samples a consumer left out because an input there is modelled."""
+    store = p.get("_ml_masked")
+    if store is None or mask is None:
+        return
+    mask = np.asarray(mask, dtype=bool)
+    if mask.any():
+        store.setdefault(name, set()).update(np.asarray(index)[mask].tolist())
+
+
+def _ml_calc(calc, data, p):
+    """Tell ``calc`` which samples have a modelled input. No-op for a run without a fill."""
+    if p.get("ml"):
+        calc.detect_exclude = imputed_mask(data, p, ("NPHI", "RHOB"))
+        calc.estimate_exclude = imputed_mask(data, p)
+    return calc
+
+
+def _measured_frame(data, curve_mapping, p, names, consumer="shale_point"):
+    """``data`` as a well-level estimator reads it: filled curves blanked where they are modelled.
+
+    ``names`` are the shale-point parameters being estimated; the count recorded is of the
+    samples where one of their curves is modelled. Returns ``data`` itself without a fill.
+    """
+    if not p.get("ml"):
+        return data
+    any_mask = imputed_mask(data, p)
+    if any_mask is None:
+        return data
+    frame = data.copy()
+    for ctype in ("NPHI", "RHOB", "DT"):
+        mask = imputed_mask(data, p, (ctype,))
+        column = curve_mapping.get(ctype)
+        if mask is not None and column in frame.columns:
+            frame.loc[mask, column] = np.nan
+    wanted = [_SHALE_CURVE[n] for n in names if n in _SHALE_CURVE]
+    _ml_note(p, consumer, imputed_mask(data, p, wanted), data.index)
+    return frame
+
 
 def _shale_auto_names(p):
     """Shale-point parameters in AUTO mode for the scope resolved into ``p``."""
@@ -260,7 +306,8 @@ def _resolve_shale_auto(data, curve_mapping, p, gr_min, gr_max, warnings):
     names = _shale_auto_names(p)
     if not names:
         return []
-    estimate = estimate_shale_point(data, curve_mapping, p, gr_min, gr_max)
+    estimate = estimate_shale_point(_measured_frame(data, curve_mapping, p, names),
+                                    curve_mapping, p, gr_min, gr_max)
     if not is_estimate(estimate):
         warnings.add(
             "SHALE_POINT_UNAVAILABLE",
@@ -302,6 +349,7 @@ def _compute_porosity(calc, vsh, data, curve_mapping, p, warnings):
     gas_flag = None
     if p["gas_correction_enabled"] and has_density and has_neutron:
         gas_flag = calc.calculate_gas_flag(vsh, p["gas_crossover_min"], p["gas_vsh_max"])
+        _ml_note(p, "gas_flag", calc.detect_exclude, data.index)
     if has_density or has_neutron or has_sonic:
         calc.calculate_phit_neutron_density(
             dn_combination=p["dn_combination"], gas_flag=gas_flag
@@ -417,6 +465,10 @@ def _auto_rw(stats_util, calc, vsh, rt_curve, p, temp_factor=None, info=None):
         phi = calc.results.get("PHIT")
     if phi is None:
         return None
+    if calc.estimate_exclude is not None:
+        # A porosity that rests on a modelled curve does not calibrate Rw.
+        phi = phi.mask(np.asarray(calc.estimate_exclude, dtype=bool))
+        _ml_note(p, "auto_rw", calc.estimate_exclude, phi.index)
     if temp_factor is not None:
         frame = stats_util.data.copy()
         frame[rt_curve] = frame[rt_curve] / temp_factor.loc[frame.index]
@@ -573,7 +625,7 @@ def estimate_rw_rsh(
         return None
 
     warnings = IssueLog()
-    calc = PetrophysicsCalculator(data)
+    calc = _ml_calc(PetrophysicsCalculator(data), data, p)
     stats_util = StatisticsUtils(data)
     vsh, gr_min, gr_max = _compute_vsh(calc, stats_util, data, curve_mapping, p, warnings)
     _resolve_shale_auto(data, curve_mapping, p, gr_min, gr_max, warnings)
@@ -948,7 +1000,7 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
     sp["vsh_baseline_method"] = GR_MANUAL
     sp["gr_min_manual"], sp["gr_max_manual"] = float(baseline[0]), float(baseline[1])
 
-    calc = PetrophysicsCalculator(seg)
+    calc = _ml_calc(PetrophysicsCalculator(seg), seg, p)
     stats_util = StatisticsUtils(seg)
     vsh, _, _ = _compute_vsh(calc, stats_util, seg, curve_mapping, sp, warnings)
     shale_auto = [n for n in SHALE_PARAMS if n in zone_auto]
@@ -957,7 +1009,8 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
         estimate = None
         if _enough_data(seg, gr_curve):
             estimate = estimate_shale_point(
-                seg, curve_mapping, sp, sp["gr_min_manual"], sp["gr_max_manual"]
+                _measured_frame(seg, curve_mapping, sp, shale_auto), curve_mapping, sp,
+                sp["gr_min_manual"], sp["gr_max_manual"]
             )
         for name in shale_auto:
             if is_estimate(estimate):
@@ -1247,7 +1300,7 @@ def _decon_well(run, data, curve_mapping, keys, warnings):
     _issues_to_log(found, warnings)
 
 
-def _lrlc_elastic_pass(run, calc, data, curve_mapping, pay, warnings):
+def _lrlc_elastic_pass(run, calc, data, curve_mapping, pay, warnings, p=None):
     """The well-level elastic-attribute screening on the merged results (None when it did not run).
 
     Runs only when the project switch ``elastic.enabled`` is on. Writes ``AI``, ``VPVS`` and
@@ -1271,6 +1324,11 @@ def _lrlc_elastic_pass(run, calc, data, curve_mapping, pay, warnings):
             name = curve_mapping.get(kind, kind)
             arr = (pd.to_numeric(data[name], errors="coerce").to_numpy(dtype=float)
                    if _has(name, data) else None)
+            modelled = imputed_mask(data, p, (kind,)) if p and p.get("ml") else None
+            if arr is not None and modelled is not None:
+                # An acoustic attribute of a modelled curve is not a tool response.
+                arr = np.where(modelled, np.nan, arr)
+                _ml_note(p, "elastic", modelled, data.index)
         if arr is not None:
             curves[kind] = arr
             curves[f"{kind}_NAME"] = name
@@ -1397,14 +1455,21 @@ def _lrlc_env(calc, data, curve_mapping, p, vsh, zone, lrlc_run):
     rhob_curve = curve_mapping.get("RHOB", "RHOB")
     gr_curve = curve_mapping.get("GR", "GR")
     rt_curve = curve_mapping.get("RT", "RT")
+    rhob = (pd.to_numeric(data[rhob_curve], errors="coerce").to_numpy(dtype=float)
+            if _has(rhob_curve, data) else None)
+    modelled = imputed_mask(data, p, ("RHOB",)) if p.get("ml") else None
+    if rhob is not None and modelled is not None:
+        # The pyrite volume is not solved from a modelled density (its invalid path there).
+        rhob = np.where(modelled, np.nan, rhob)
+        if l2.block(lrlc_run.lrlc, "pyrite").get("enabled"):
+            _ml_note(p, "pyrite", modelled, index)
     return l2.SegEnv(
         lrlc=lrlc_run.lrlc, keys=zone_keys_for(index, zone), p=p, vsh=vsh_a, vsh_ts=vsh_ts,
         phit=column("PHIT"), phie=column("PHIE"),
         rt=pd.to_numeric(data[rt_curve], errors="coerce").to_numpy(dtype=float),
         dz=np.broadcast_to(np.asarray(_sample_dz(data), dtype=float), (n,)),
         has_gr=_has(gr_curve, data),
-        rhob=(pd.to_numeric(data[rhob_curve], errors="coerce").to_numpy(dtype=float)
-              if _has(rhob_curve, data) else None),
+        rhob=rhob,
         pef=lrlc_run.aux_array("PEF", index),
         gas=column("GAS_FLAG") if "GAS_FLAG" in res.columns else None,
         plan=lrlc_run.plan,
@@ -1537,6 +1602,8 @@ def _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warning
     swirr_method = p["swirr_method"]
     k_buckles = p["k_buckles"]
     sw_for_swirr = calc.results.get("SW", pd.Series([0.5] * len(data), index=data.index))
+    if swirr_method != "Buckles Number":
+        _ml_note(p, "swirr", calc.estimate_exclude, data.index)
     if swirr_method == "Hierarchical (Recommended)":
         calc.calculate_swirr_hierarchical(phie=phie, sw=sw_for_swirr, vsh=vsh, k_buckles=k_buckles)
     else:
@@ -1632,7 +1699,7 @@ def _lrlc_baseline(calc, data, curve_mapping, p, vsh, phie, rw, rsh, tctx, rsh_a
         calc.results["SW_BASE"] = calc.results["SW"]
         calc.results["NET_PAY_BASE_FLAG"] = calc.results["NET_PAY_FLAG"]
         return sw_for_pay
-    base = PetrophysicsCalculator(data)
+    base = _ml_calc(PetrophysicsCalculator(data), data, p)
     base.results = calc.results.copy()
     sw_base = _primary_sw(base, data, curve_mapping, p, vsh, rw, rsh, tctx, IssueLog(), rsh_auto,
                           only_primary=True)[0]
@@ -2010,7 +2077,7 @@ def run_pipeline(
     emit = progress or (lambda message, percent: None)
     p = {**PARAM_DEFAULTS, **params}
     # Counts per consumer of samples left out because an input there is modelled (ML fills).
-    ml_masked: Dict[str, int] = {}
+    ml_masked: Dict[str, set] = {}
     if p.get("ml"):
         p["curve_mapping"] = dict(curve_mapping)     # the mapping the run reads, fills included
         p["_ml_masked"] = ml_masked
@@ -2058,7 +2125,7 @@ def run_pipeline(
         plan = {z: e for z, e in (p.get("zone_plan") or {}).items() if z in present}
 
     emit("Initializing calculator...", 10)
-    calc = PetrophysicsCalculator(data)
+    calc = _ml_calc(PetrophysicsCalculator(data), data, p)
     stats_util = StatisticsUtils(data)
     rt_curve = curve_mapping.get("RT", "RT")
     has_rt = _has(rt_curve, data)
@@ -2144,7 +2211,7 @@ def run_pipeline(
         rest = ~labels.isin(zones)
         if rest.any():
             rest_data = data[rest]
-            rest_calc = PetrophysicsCalculator(rest_data)
+            rest_calc = _ml_calc(PetrophysicsCalculator(rest_data), rest_data, p)
             sp = {**p, "vsh_baseline_method": GR_MANUAL,
                   "gr_min_manual": gr_min, "gr_max_manual": gr_max}
             rest_vsh, _, _ = _compute_vsh(
@@ -2183,7 +2250,7 @@ def run_pipeline(
 
     base_dhcpv = None
     if "NET_PAY_BASE_FLAG" in calc.results.columns and pay.get("sw_base_pay") is not None:
-        fork = PetrophysicsCalculator(data)
+        fork = _ml_calc(PetrophysicsCalculator(data), data, p)
         fork.results = calc.results.copy()
         fork.calculate_hcpv(
             phie=pay["phie"], sw=pay["sw_base_pay"], depth=data["DEPTH"],
@@ -2199,7 +2266,7 @@ def run_pipeline(
         ml_flag = ml_input_flag(data, p)
         if ml_flag is not None:
             calc.results["ML_INPUT_FLAG"] = pd.Series(ml_flag, index=data.index)
-    elastic_out = (_lrlc_elastic_pass(lrlc_run, calc, data, curve_mapping, pay, warnings)
+    elastic_out = (_lrlc_elastic_pass(lrlc_run, calc, data, curve_mapping, pay, warnings, p)
                    if lrlc_run is not None else None)
     results = calc.export_results()
     renamed = getattr(calc, "renamed_inputs", [])
@@ -2276,7 +2343,8 @@ def run_pipeline(
             p, curve_mapping, calc.results, shf_stages, shf_tvd_source, warnings)
 
     if p.get("ml"):
-        summary["ml"] = ml_run_summary(p, data, calc.results, ml_masked, warnings)
+        summary["ml"] = ml_run_summary(
+            p, data, calc.results, {k: len(v) for k, v in ml_masked.items()}, warnings)
 
     if lrlc_run is not None:
         rt_measured = pd.to_numeric(data[rt_curve], errors="coerce").to_numpy(dtype=float)

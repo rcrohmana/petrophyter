@@ -557,3 +557,78 @@ def apply_to_model(model, name, params):
         _set_lrlc(model, CASES[name]["lrlc"])
     if CASES[name].get("lrlc_curves"):
         model._well.lrlc_curves = dict(CASES[name]["lrlc_curves"])
+
+
+# ---------------------------------------------------------------------------
+# Cases that consume model outputs. Each injects a fixed prediction frame built here, so the
+# goldens exercise the hand-over to a run and never depend on the scikit-learn version.
+# ---------------------------------------------------------------------------
+
+def _ml_fill_nphi(model, ds):
+    """NPHI blanked on a fifth of the well and filled from a fixed density relation."""
+    from services import ml_service
+    from tests.ml_synth import inject_output
+
+    n = len(ds.las_data)
+    gap = slice(n // 5, n // 5 + n // 4)
+    column = ds.curve_mapping["NPHI"]
+    ds.las_data.loc[ds.las_data.index[gap], column] = np.nan
+    rhob = ds.las_data[ds.curve_mapping["RHOB"]].to_numpy(dtype=float)
+    value, flag = np.full(n, np.nan), np.zeros(n, dtype=int)
+    value[gap] = np.clip((2.65 - rhob[gap]) / 1.65 + 0.03, 0.0, 0.6)
+    flag[gap] = 1
+    flag[gap.stop - 8:gap.stop] = 2
+    model_id = inject_output(model, ds, "impute", {"NPHI_ML": value, "NPHI_ML_FLAG": flag},
+                             target="NPHI")
+    ml_service.set_input(model, ds, "NPHI", model_id)
+
+
+def _ml_rock_type(model, ds):
+    """A fixed classifier label per sample; propagation mode ``ml``."""
+    from services import ml_service
+    from tests.ml_synth import inject_output
+
+    n = len(ds.las_data)
+    i = np.arange(n)
+    label = (i // 7) % 3 + 1
+    label[-10:] = 0
+    low = i % 5 == 0
+    model_id = inject_output(model, ds, "rocktype", {
+        "ROCK_TYPE_ML": label, "ROCK_TYPE_ML_P": np.where(low, 0.5, 0.9),
+        "ROCK_TYPE_ML_FLAG": np.where(label == 0, 0, np.where(low, 2, 1))})
+    ml_service.set_propagation(model, "ml", model_id)
+
+
+def _ml_perm_primary(model, ds):
+    """A fixed PERM_ML profile as the primary permeability, with saturation height on."""
+    from tests.ml_synth import inject_output
+
+    n = len(ds.las_data)
+    flag = np.ones(n, dtype=int)
+    flag[:6] = 2
+    inject_output(model, ds, "perm", {"PERM_ML": np.geomspace(0.5, 800.0, n),
+                                      "PERM_ML_FLAG": flag})
+    model.perm_primary = "ML"
+
+
+ML_CASES = {
+    "ml_fill_nphi": {"base": "mixed_depth_step", "setup": _ml_fill_nphi,
+                     "params": {"gas_correction_enabled": True, "rw_mode": "auto"}},
+    "ml_rock_type": {"base": "rock_typing_enabled", "setup": _ml_rock_type, "params": {}},
+    "ml_perm_primary": {"base": "shf_core_pc", "setup": _ml_perm_primary, "params": {}},
+}
+
+
+def build_ml_model(name):
+    """The AppModel of an ML case, its outputs injected and its settings made."""
+    from models.app_model import AppModel
+
+    spec = ML_CASES[name]
+    data, mapping, params, tops = build_case(spec["base"])
+    model = AppModel()
+    model.las_data = data
+    model.curve_mapping = mapping
+    model.formation_tops = tops
+    apply_to_model(model, spec["base"], {**params, **spec["params"]})
+    spec["setup"](model, model._well)
+    return model

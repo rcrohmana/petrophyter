@@ -1,0 +1,1029 @@
+{
+ "analysis_mode": "Whole Well",
+ "avg_phie_pay": 0.16910576614734796,
+ "avg_sw_pay": 0.18944930640081353,
+ "avg_vsh_pay": 0.18855926434485829,
+ "data_points": 100,
+ "gr_max": 88.41562199612135,
+ "gr_min": 42.68115511379288,
+ "gross_sand": 37.37373737373724,
+ "hcpv_gross": 6.565657432044237,
+ "hcpv_net_pay": 5.1227731854213205,
+ "hcpv_net_res": 5.1227731854213205,
+ "issues": [
+  {
+   "code": "RSH_AUTO_CLAMPED",
+   "severity": "warning",
+   "target": "params.rw.rsh_value",
+   "text": "auto Rsh of 58.48 ohm.m is outside the allowed range 0.5 to 50; 50 is used.",
+   "zone": null
+  },
+  {
+   "code": "ROCK_TYPES_UNCORED",
+   "severity": "warning",
+   "target": null,
+   "text": "No core labels for this well: rock types are log-derived with the project definitions.",
+   "zone": null
+  },
+  {
+   "code": "SWIRR_LIMITED",
+   "severity": "info",
+   "target": "params.swirr",
+   "text": "Hierarchical Swirr: 38 samples were limited to the measured Sw (Swirr cannot exceed Sw).",
+   "zone": null
+  },
+  {
+   "code": "SWIRR_MAXED",
+   "severity": "warning",
+   "target": "params.swirr",
+   "text": "Hierarchical Swirr: 24 samples were limited to the 0.60 maximum.",
+   "zone": null
+  },
+  {
+   "code": "ML_ROCK_TYPE_USED",
+   "severity": "info",
+   "target": "ml",
+   "text": "Rock types of 35 samples come from the classifier (model rockro); core labels still take precedence.",
+   "zone": null
+  },
+  {
+   "code": "ML_ROCK_TYPE_NO_PREDICTION",
+   "severity": "info",
+   "target": "ml",
+   "text": "2 eligible samples have no classifier label (no complete feature vector) and keep the log class.",
+   "zone": null
+  },
+  {
+   "code": "ML_ROCK_TYPE_LOW_CONFIDENCE",
+   "severity": "info",
+   "target": "ml",
+   "text": "8 of 35 classifier labels in effect (22.9%) have a low score or lie outside the training range.",
+   "zone": null
+  }
+ ],
+ "ml": {
+  "rock_type": {
+   "available": true,
+   "model_id": "rockrock0001",
+   "n_low_confidence": 8,
+   "n_ml": 35,
+   "n_no_prediction": 2
+  }
+ },
+ "net_pay": 37.37373737373724,
+ "net_reservoir": 37.37373737373724,
+ "ng_pay": 1.0,
+ "ng_reservoir": 1.0,
+ "param_sources": {
+  "(well)": {
+   "a": {
+    "source": "project",
+    "value": 0.62
+   },
+   "dn_combination": {
+    "source": "project",
+    "value": "Average"
+   },
+   "dt_fluid": {
+    "source": "project",
+    "value": 189.0
+   },
+   "dt_matrix": {
+    "source": "project",
+    "value": 55.5
+   },
+   "dt_shale": {
+    "source": "project",
+    "value": 100.0
+   },
+   "dw_rwb": {
+    "source": "project",
+    "value": 0.2
+   },
+   "dw_swb": {
+    "source": "project",
+    "value": 0.1
+   },
+   "gas_correction_enabled": {
+    "source": "project",
+    "value": false
+   },
+   "gas_crossover_min": {
+    "source": "project",
+    "value": 0.02
+   },
+   "gas_vsh_max": {
+    "source": "project",
+    "value": 0.4
+   },
+   "gr_baseline": {
+    "source": "auto",
+    "value": [
+     42.68115511379288,
+     88.41562199612135
+    ]
+   },
+   "k_buckles": {
+    "source": "project",
+    "value": 0.02
+   },
+   "lithology_preset": {
+    "source": "project",
+    "value": "Sandstone (Humble)"
+   },
+   "m": {
+    "source": "project",
+    "value": 2.15
+   },
+   "n": {
+    "source": "project",
+    "value": 2.0
+   },
+   "nphi_matrix": {
+    "source": "project",
+    "value": null
+   },
+   "nphi_shale": {
+    "source": "project",
+    "value": 0.35
+   },
+   "perm_C": {
+    "source": "project",
+    "value": 8581.0
+   },
+   "perm_P": {
+    "source": "project",
+    "value": 4.4
+   },
+   "perm_Q": {
+    "source": "project",
+    "value": 2.0
+   },
+   "perm_primary": {
+    "source": "project",
+    "value": "Rock type"
+   },
+   "phi_cutoff": {
+    "source": "project",
+    "value": 0.08
+   },
+   "rho_fluid": {
+    "source": "project",
+    "value": 1.0
+   },
+   "rho_matrix": {
+    "source": "project",
+    "value": 2.65
+   },
+   "rho_shale": {
+    "source": "project",
+    "value": 2.45
+   },
+   "rsh": {
+    "source": "auto",
+    "value": 50.0
+   },
+   "rw": {
+    "source": "project",
+    "value": 0.05
+   },
+   "rw_ref_temp": {
+    "source": "project",
+    "value": 75.0
+   },
+   "surface_temp": {
+    "source": "project",
+    "value": 80.0
+   },
+   "sw_cutoff": {
+    "source": "project",
+    "value": 0.6
+   },
+   "temp_correction": {
+    "source": "project",
+    "value": false
+   },
+   "temp_gradient": {
+    "source": "project",
+    "value": 1.5
+   },
+   "vsh_cutoff": {
+    "source": "project",
+    "value": 0.4
+   },
+   "ws_b": {
+    "source": "project",
+    "value": 1.0
+   },
+   "ws_qv": {
+    "source": "project",
+    "value": 0.2
+   }
+  },
+  "LOWER": {
+   "a": {
+    "source": "project",
+    "value": 0.62
+   },
+   "dn_combination": {
+    "source": "project",
+    "value": "Average"
+   },
+   "dt_fluid": {
+    "source": "project",
+    "value": 189.0
+   },
+   "dt_matrix": {
+    "source": "project",
+    "value": 55.5
+   },
+   "dt_shale": {
+    "source": "project",
+    "value": 100.0
+   },
+   "dw_rwb": {
+    "source": "project",
+    "value": 0.2
+   },
+   "dw_swb": {
+    "source": "project",
+    "value": 0.1
+   },
+   "gas_correction_enabled": {
+    "source": "project",
+    "value": false
+   },
+   "gas_crossover_min": {
+    "source": "project",
+    "value": 0.02
+   },
+   "gas_vsh_max": {
+    "source": "project",
+    "value": 0.4
+   },
+   "gr_baseline": {
+    "source": "auto",
+    "value": [
+     42.68115511379288,
+     88.41562199612135
+    ]
+   },
+   "k_buckles": {
+    "source": "project",
+    "value": 0.02
+   },
+   "lithology_preset": {
+    "source": "project",
+    "value": "Sandstone (Humble)"
+   },
+   "m": {
+    "source": "project",
+    "value": 2.15
+   },
+   "n": {
+    "source": "project",
+    "value": 2.0
+   },
+   "nphi_matrix": {
+    "source": "project",
+    "value": null
+   },
+   "nphi_shale": {
+    "source": "project",
+    "value": 0.35
+   },
+   "perm_C": {
+    "source": "project",
+    "value": 8581.0
+   },
+   "perm_P": {
+    "source": "project",
+    "value": 4.4
+   },
+   "perm_Q": {
+    "source": "project",
+    "value": 2.0
+   },
+   "perm_primary": {
+    "source": "project",
+    "value": "Rock type"
+   },
+   "phi_cutoff": {
+    "source": "project",
+    "value": 0.08
+   },
+   "rho_fluid": {
+    "source": "project",
+    "value": 1.0
+   },
+   "rho_matrix": {
+    "source": "project",
+    "value": 2.65
+   },
+   "rho_shale": {
+    "source": "project",
+    "value": 2.45
+   },
+   "rsh": {
+    "source": "auto",
+    "value": 50.0
+   },
+   "rw": {
+    "source": "project",
+    "value": 0.05
+   },
+   "rw_ref_temp": {
+    "source": "project",
+    "value": 75.0
+   },
+   "surface_temp": {
+    "source": "project",
+    "value": 80.0
+   },
+   "sw_cutoff": {
+    "source": "project",
+    "value": 0.6
+   },
+   "temp_correction": {
+    "source": "project",
+    "value": false
+   },
+   "temp_gradient": {
+    "source": "project",
+    "value": 1.5
+   },
+   "vsh_cutoff": {
+    "source": "project",
+    "value": 0.4
+   },
+   "ws_b": {
+    "source": "project",
+    "value": 1.0
+   },
+   "ws_qv": {
+    "source": "project",
+    "value": 0.2
+   }
+  },
+  "UPPER": {
+   "a": {
+    "source": "project",
+    "value": 0.62
+   },
+   "dn_combination": {
+    "source": "project",
+    "value": "Average"
+   },
+   "dt_fluid": {
+    "source": "project",
+    "value": 189.0
+   },
+   "dt_matrix": {
+    "source": "project",
+    "value": 55.5
+   },
+   "dt_shale": {
+    "source": "project",
+    "value": 100.0
+   },
+   "dw_rwb": {
+    "source": "project",
+    "value": 0.2
+   },
+   "dw_swb": {
+    "source": "project",
+    "value": 0.1
+   },
+   "gas_correction_enabled": {
+    "source": "project",
+    "value": false
+   },
+   "gas_crossover_min": {
+    "source": "project",
+    "value": 0.02
+   },
+   "gas_vsh_max": {
+    "source": "project",
+    "value": 0.4
+   },
+   "gr_baseline": {
+    "source": "auto",
+    "value": [
+     42.68115511379288,
+     88.41562199612135
+    ]
+   },
+   "k_buckles": {
+    "source": "project",
+    "value": 0.02
+   },
+   "lithology_preset": {
+    "source": "project",
+    "value": "Sandstone (Humble)"
+   },
+   "m": {
+    "source": "project",
+    "value": 2.15
+   },
+   "n": {
+    "source": "project",
+    "value": 2.0
+   },
+   "nphi_matrix": {
+    "source": "project",
+    "value": null
+   },
+   "nphi_shale": {
+    "source": "project",
+    "value": 0.35
+   },
+   "perm_C": {
+    "source": "project",
+    "value": 8581.0
+   },
+   "perm_P": {
+    "source": "project",
+    "value": 4.4
+   },
+   "perm_Q": {
+    "source": "project",
+    "value": 2.0
+   },
+   "perm_primary": {
+    "source": "project",
+    "value": "Rock type"
+   },
+   "phi_cutoff": {
+    "source": "project",
+    "value": 0.08
+   },
+   "rho_fluid": {
+    "source": "project",
+    "value": 1.0
+   },
+   "rho_matrix": {
+    "source": "project",
+    "value": 2.65
+   },
+   "rho_shale": {
+    "source": "project",
+    "value": 2.45
+   },
+   "rsh": {
+    "source": "auto",
+    "value": 50.0
+   },
+   "rw": {
+    "source": "project",
+    "value": 0.05
+   },
+   "rw_ref_temp": {
+    "source": "project",
+    "value": 75.0
+   },
+   "surface_temp": {
+    "source": "project",
+    "value": 80.0
+   },
+   "sw_cutoff": {
+    "source": "project",
+    "value": 0.6
+   },
+   "temp_correction": {
+    "source": "project",
+    "value": false
+   },
+   "temp_gradient": {
+    "source": "project",
+    "value": 1.5
+   },
+   "vsh_cutoff": {
+    "source": "project",
+    "value": 0.4
+   },
+   "ws_b": {
+    "source": "project",
+    "value": 1.0
+   },
+   "ws_qv": {
+    "source": "project",
+    "value": 0.2
+   }
+  }
+ },
+ "phih_pay": 6.320114492375608,
+ "rock_types": {
+  "agreement": {
+   "confusion": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ],
+   "fraction": null,
+   "n": 0
+  },
+  "basis": "pooled",
+  "by_rt": [
+   {
+    "avg_phie_pay": 0.1861647776187185,
+    "avg_sw_pay": 0.14750200101833263,
+    "avg_vsh_pay": 0.1579344094787525,
+    "fzi": 0.5011872336272722,
+    "gross_sand": 14.141414141414202,
+    "hcpv_net_pay": 2.244314551122782,
+    "net_pay": 14.141414141414202,
+    "net_reservoir": 14.141414141414202,
+    "ng_pay": 1.0,
+    "ng_reservoir": 1.0,
+    "pct_core": 0.0,
+    "pct_ml": 100.0,
+    "perm_geomean": 2.3829633110511588,
+    "phih_pay": 2.632633218850576,
+    "rt": 1,
+    "samples": 14
+   },
+   {
+    "avg_phie_pay": 0.14532624588232487,
+    "avg_sw_pay": 0.2153349183695189,
+    "avg_vsh_pay": 0.2779377596365709,
+    "fzi": 2.2387211385683394,
+    "gross_sand": 11.111111111110915,
+    "hcpv_net_pay": 1.2670270065367086,
+    "net_pay": 11.111111111110915,
+    "net_reservoir": 11.111111111110915,
+    "ng_pay": 1.0,
+    "ng_reservoir": 1.0,
+    "pct_core": 0.0,
+    "pct_ml": 90.9090909090909,
+    "perm_geomean": 19.595195119275253,
+    "phih_pay": 1.6147360653591367,
+    "rt": 2,
+    "samples": 11
+   },
+   {
+    "avg_phie_pay": 0.17100147967368634,
+    "avg_sw_pay": 0.22256164365337894,
+    "avg_vsh_pay": 0.1423579743379135,
+    "fzi": 7.079457843841379,
+    "gross_sand": 12.121212121212125,
+    "hcpv_net_pay": 1.6114316277618284,
+    "net_pay": 12.121212121212125,
+    "net_reservoir": 12.121212121212125,
+    "ng_pay": 1.0,
+    "ng_reservoir": 1.0,
+    "pct_core": 0.0,
+    "pct_ml": 91.66666666666667,
+    "perm_geomean": 327.94841105338594,
+    "phih_pay": 2.0727452081658955,
+    "rt": 3,
+    "samples": 12
+   }
+  ],
+  "by_zone_rt": [
+   {
+    "avg_phie_pay": NaN,
+    "avg_sw_pay": NaN,
+    "avg_vsh_pay": NaN,
+    "fzi": null,
+    "gross_sand": 0.0,
+    "hcpv_net_pay": 0.0,
+    "net_pay": 0.0,
+    "net_reservoir": 0.0,
+    "ng_pay": 0.0,
+    "ng_reservoir": 0.0,
+    "pct_core": 0.0,
+    "pct_ml": 0.0,
+    "perm_geomean": null,
+    "phih_pay": 0.0,
+    "rt": 0,
+    "samples": 31,
+    "zone": "UPPER"
+   },
+   {
+    "avg_phie_pay": 0.15520837254915346,
+    "avg_sw_pay": 0.2052745903908461,
+    "avg_vsh_pay": 0.2183132802407902,
+    "fzi": 0.5011872336272722,
+    "gross_sand": 4.0404040404040416,
+    "hcpv_net_pay": 0.49837590888442895,
+    "net_pay": 4.0404040404040416,
+    "net_reservoir": 4.0404040404040416,
+    "ng_pay": 1.0,
+    "ng_reservoir": 1.0,
+    "pct_core": 0.0,
+    "pct_ml": 100.0,
+    "perm_geomean": 1.2849079581390719,
+    "phih_pay": 0.6271045355521353,
+    "rt": 1,
+    "samples": 4,
+    "zone": "UPPER"
+   },
+   {
+    "avg_phie_pay": 0.13794344090548144,
+    "avg_sw_pay": 0.20220457398835961,
+    "avg_vsh_pay": 0.3820975584103441,
+    "fzi": 2.2387211385683394,
+    "gross_sand": 2.020202020201907,
+    "hcpv_net_pay": 0.22232453778322006,
+    "net_pay": 2.020202020201907,
+    "net_reservoir": 2.020202020201907,
+    "ng_pay": 1.0,
+    "ng_reservoir": 1.0,
+    "pct_core": 0.0,
+    "pct_ml": 100.0,
+    "perm_geomean": 17.930592302945144,
+    "phih_pay": 0.278673617990856,
+    "rt": 2,
+    "samples": 2,
+    "zone": "UPPER"
+   },
+   {
+    "avg_phie_pay": 0.10570064140960224,
+    "avg_sw_pay": 0.3805389317676489,
+    "avg_vsh_pay": 0.30162786499655836,
+    "fzi": 7.079457843841379,
+    "gross_sand": 3.0303030303031164,
+    "hcpv_net_pay": 0.1984164613346629,
+    "net_pay": 3.0303030303031164,
+    "net_reservoir": 3.0303030303031164,
+    "ng_pay": 1.0,
+    "ng_reservoir": 1.0,
+    "pct_core": 0.0,
+    "pct_ml": 100.0,
+    "perm_geomean": 72.03660277887172,
+    "phih_pay": 0.3203049739685007,
+    "rt": 3,
+    "samples": 3,
+    "zone": "UPPER"
+   },
+   {
+    "avg_phie_pay": NaN,
+    "avg_sw_pay": NaN,
+    "avg_vsh_pay": NaN,
+    "fzi": null,
+    "gross_sand": 0.0,
+    "hcpv_net_pay": 0.0,
+    "net_pay": 0.0,
+    "net_reservoir": 0.0,
+    "ng_pay": 0.0,
+    "ng_reservoir": 0.0,
+    "pct_core": 0.0,
+    "pct_ml": 0.0,
+    "perm_geomean": null,
+    "phih_pay": 0.0,
+    "rt": 0,
+    "samples": 32,
+    "zone": "LOWER"
+   },
+   {
+    "avg_phie_pay": 0.19854733964654447,
+    "avg_sw_pay": 0.12943721185435583,
+    "avg_vsh_pay": 0.13378286117393753,
+    "fzi": 0.5011872336272722,
+    "gross_sand": 10.10101010101016,
+    "hcpv_net_pay": 1.745938642238353,
+    "net_pay": 10.10101010101016,
+    "net_reservoir": 10.10101010101016,
+    "ng_pay": 1.0,
+    "ng_reservoir": 1.0,
+    "pct_core": 0.0,
+    "pct_ml": 100.0,
+    "perm_geomean": 3.0508123135863188,
+    "phih_pay": 2.005528683298441,
+    "rt": 1,
+    "samples": 10,
+    "zone": "LOWER"
+   },
+   {
+    "avg_phie_pay": 0.14696686921051222,
+    "avg_sw_pay": 0.2180736231219585,
+    "avg_vsh_pay": 0.2547911376868446,
+    "fzi": 2.2387211385683394,
+    "gross_sand": 9.090909090909008,
+    "hcpv_net_pay": 1.044702468753489,
+    "net_pay": 9.090909090909008,
+    "net_reservoir": 9.090909090909008,
+    "ng_pay": 1.0,
+    "ng_reservoir": 1.0,
+    "pct_core": 0.0,
+    "pct_ml": 88.88888888888889,
+    "perm_geomean": 19.985607795941817,
+    "phih_pay": 1.3360624473682807,
+    "rt": 2,
+    "samples": 9,
+    "zone": "LOWER"
+   },
+   {
+    "avg_phie_pay": 0.19276842576171518,
+    "avg_sw_pay": 0.19368710050513255,
+    "avg_vsh_pay": 0.08926801078502991,
+    "fzi": 7.079457843841379,
+    "gross_sand": 9.090909090909008,
+    "hcpv_net_pay": 1.413015166427166,
+    "net_pay": 9.090909090909008,
+    "net_reservoir": 9.090909090909008,
+    "ng_pay": 1.0,
+    "ng_reservoir": 1.0,
+    "pct_core": 0.0,
+    "pct_ml": 88.88888888888889,
+    "perm_geomean": 543.5293079603517,
+    "phih_pay": 1.7524402341973948,
+    "rt": 3,
+    "samples": 9,
+    "zone": "LOWER"
+   }
+  ],
+  "counts": {
+   "core": 0,
+   "log": 2,
+   "ml": 35,
+   "near_boundary": 0,
+   "outside_range": 0,
+   "perm_rt_missing": 0,
+   "x_nan": 0,
+   "x_perm": 0,
+   "x_phie": 0,
+   "x_vsh": 63
+  },
+  "fit_scope": "project",
+  "lorenz": {
+   "basis": "PERM_RT",
+   "coefficient": 0.715991500127778,
+   "units": [
+    {
+     "bottom": 1041.919191919192,
+     "class": "intermediate",
+     "flow_fraction": 0.19756264194185777,
+     "slope": 0.7842567377210782,
+     "storage_fraction": 0.25191067215557816,
+     "thickness": 11.111111111111029,
+     "top": 999.4949494949494
+    },
+    {
+     "bottom": 1048.9898989898988,
+     "class": "barrier",
+     "flow_fraction": 0.003863168036737308,
+     "slope": 0.01918877473666542,
+     "storage_fraction": 0.2013243726998194,
+     "thickness": 6.060606060606119,
+     "top": 1041.919191919192
+    },
+    {
+     "bottom": 1056.0606060606062,
+     "class": "baffle",
+     "flow_fraction": 0.04049404473921478,
+     "slope": 0.23881567494301423,
+     "storage_fraction": 0.16956192154839667,
+     "thickness": 7.070707070707158,
+     "top": 1048.9898989898988
+    },
+    {
+     "bottom": 1062.1212121212122,
+     "class": "speed",
+     "flow_fraction": 0.7171458622185423,
+     "slope": 3.65220918078763,
+     "storage_fraction": 0.19635947086247774,
+     "thickness": 6.0606060606060055,
+     "top": 1056.0606060606062
+    },
+    {
+     "bottom": 1100.5050505050503,
+     "class": "baffle",
+     "flow_fraction": 0.04093428306364788,
+     "slope": 0.2263518946699753,
+     "storage_fraction": 0.18084356273372804,
+     "thickness": 7.070707070706931,
+     "top": 1062.1212121212122
+    }
+   ]
+  },
+  "method": "fzi",
+  "notes": [
+   "pooled",
+   "Rock types are log-derived with the project definitions (no core label used)."
+  ],
+  "unassigned": {
+   "avg_phie_pay": NaN,
+   "avg_sw_pay": NaN,
+   "avg_vsh_pay": NaN,
+   "fzi": null,
+   "gross_sand": 0.0,
+   "hcpv_net_pay": 0.0,
+   "net_pay": 0.0,
+   "net_reservoir": 0.0,
+   "ng_pay": 0.0,
+   "ng_reservoir": 0.0,
+   "pct_core": 0.0,
+   "pct_ml": 0.0,
+   "perm_geomean": null,
+   "phih_pay": 0.0,
+   "rt": 0,
+   "samples": 63
+  }
+ },
+ "rsh": 50.0,
+ "rsh_shale_samples": 30,
+ "rsh_source": "auto",
+ "rw": 0.05,
+ "rw_source": "manual",
+ "selected_formations": [],
+ "solver_diagnostics": {
+  "SW_SIMAN": {
+   "at_lower_bound": 0,
+   "at_upper_bound": 11,
+   "bvh_exceeds_phie": 0,
+   "failed": 0,
+   "no_phit": 0,
+   "no_porosity": 8,
+   "no_root": 0,
+   "phie_above_phit": 0,
+   "zones": {
+    "LOWER": {
+     "at_lower_bound": 0,
+     "at_upper_bound": 4,
+     "bvh_exceeds_phie": 0,
+     "failed": 0,
+     "no_phit": 0,
+     "no_porosity": 4,
+     "no_root": 0,
+     "phie_above_phit": 0,
+     "samples": 60
+    },
+    "UPPER": {
+     "at_lower_bound": 0,
+     "at_upper_bound": 7,
+     "bvh_exceeds_phie": 0,
+     "failed": 0,
+     "no_phit": 0,
+     "no_porosity": 4,
+     "no_root": 0,
+     "phie_above_phit": 0,
+     "samples": 40
+    }
+   }
+  }
+ },
+ "swirr_diagnostics": {
+  "fallback_samples": 0,
+  "floor_samples": 0,
+  "limited_by_sw": 38,
+  "limited_to_max": 24,
+  "method_used": "Hierarchical (Recommended)",
+  "samples": 100
+ },
+ "swirr_mean": 0.3320393428612109,
+ "swirr_method": "Hierarchical (Recommended)",
+ "warnings": [
+  "auto Rsh of 58.48 ohm.m is outside the allowed range 0.5 to 50; 50 is used.",
+  "No core labels for this well: rock types are log-derived with the project definitions.",
+  "Hierarchical Swirr: 24 samples were limited to the 0.60 maximum."
+ ],
+ "zone_diagnostics": {
+  "LOWER": {
+   "cutoffs": {
+    "phi_cutoff": 0.08,
+    "sw_cutoff": 0.6,
+    "vsh_cutoff": 0.4
+   },
+   "gross": 28.282828282828177,
+   "limiting": "vsh_cutoff",
+   "net_pay": 28.282828282828177,
+   "net_reservoir": 28.282828282828177,
+   "pass_phi": 0.55,
+   "pass_sw": 0.7833333333333333,
+   "pass_vsh": 0.4666666666666667,
+   "status": "ok",
+   "valid": 60
+  },
+  "UPPER": {
+   "cutoffs": {
+    "phi_cutoff": 0.08,
+    "sw_cutoff": 0.6,
+    "vsh_cutoff": 0.4
+   },
+   "gross": 9.090909090909065,
+   "limiting": "vsh_cutoff",
+   "net_pay": 9.090909090909065,
+   "net_reservoir": 9.090909090909065,
+   "pass_phi": 0.35,
+   "pass_sw": 0.575,
+   "pass_vsh": 0.225,
+   "status": "ok",
+   "valid": 40
+  }
+ },
+ "zones": [
+  {
+   "avg_phie_pay": 0.13486914402626451,
+   "avg_sw_pay": 0.2503633013303194,
+   "avg_vsh_pay": 0.28248131475261273,
+   "bottom": 1039.3939393939395,
+   "gross_sand": 9.090909090909065,
+   "hcpv_net_pay": 0.9191169080023119,
+   "net_pay": 9.090909090909065,
+   "net_reservoir": 9.090909090909065,
+   "ng_pay": 1.0,
+   "ng_reservoir": 1.0,
+   "params": {
+    "a": {
+     "source": "project",
+     "value": 0.62
+    },
+    "m": {
+     "source": "project",
+     "value": 2.15
+    },
+    "n": {
+     "source": "project",
+     "value": 2.0
+    },
+    "phi_cutoff": {
+     "source": "project",
+     "value": 0.08
+    },
+    "rsh": {
+     "source": "auto",
+     "value": 50.0
+    },
+    "rw": {
+     "source": "project",
+     "value": 0.05
+    },
+    "sw_cutoff": {
+     "source": "project",
+     "value": 0.6
+    },
+    "vsh_cutoff": {
+     "source": "project",
+     "value": 0.4
+    }
+   },
+   "phih_pay": 1.226083127511492,
+   "samples": 40,
+   "top": 1000.0,
+   "zone": "UPPER"
+  },
+  {
+   "avg_phie_pay": 0.18011039468626763,
+   "avg_sw_pay": 0.17478790837183222,
+   "avg_vsh_pay": 0.15837003385665147,
+   "bottom": 1100.0,
+   "gross_sand": 28.282828282828177,
+   "hcpv_net_pay": 4.203656277419007,
+   "net_pay": 28.282828282828177,
+   "net_reservoir": 28.282828282828177,
+   "ng_pay": 1.0,
+   "ng_reservoir": 1.0,
+   "params": {
+    "a": {
+     "source": "project",
+     "value": 0.62
+    },
+    "m": {
+     "source": "project",
+     "value": 2.15
+    },
+    "n": {
+     "source": "project",
+     "value": 2.0
+    },
+    "phi_cutoff": {
+     "source": "project",
+     "value": 0.08
+    },
+    "rsh": {
+     "source": "auto",
+     "value": 50.0
+    },
+    "rw": {
+     "source": "project",
+     "value": 0.05
+    },
+    "sw_cutoff": {
+     "source": "project",
+     "value": 0.6
+    },
+    "vsh_cutoff": {
+     "source": "project",
+     "value": 0.4
+    }
+   },
+   "phih_pay": 5.094031364864116,
+   "samples": 60,
+   "top": 1040.4040404040404,
+   "zone": "LOWER"
+  }
+ ]
+}

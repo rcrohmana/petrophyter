@@ -102,3 +102,20 @@ def test_monte_carlo_base_case_equals_the_run():
     assert_parity(fw)
     assert U.ml_not_varied([fw]) == ("ML permeability",)
     assert "ML permeability" in U.not_varied_text(ml=U.ml_not_varied([fw]))
+
+
+def test_the_ml_choice_is_enabled_only_with_an_applied_model(qtbot):
+    from services.ml_service import perm_output_available
+    from ui.widgets.parameter_groups import PermParamsGroup
+    widget = PermParamsGroup()
+    qtbot.addWidget(widget)
+    item = widget.primary_combo.model().item(widget.primary_combo.findData("ML"))
+    assert item is not None and not item.isEnabled()
+    model, ds = case_model()
+    assert not perm_output_available(model, ds)
+    inject_output(model, ds, "perm", perm_columns(ds))
+    assert perm_output_available(model, ds)
+    widget.set_ml_perm_available(True)
+    assert item.isEnabled()
+    ds.data_version += 1                                         # the well's data changed
+    assert not perm_output_available(model, ds)

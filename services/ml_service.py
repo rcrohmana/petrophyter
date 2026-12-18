@@ -155,6 +155,13 @@ def can_feed_run(model, ds, model_id: str, prefix: str) -> bool:
     return output_available(record, model_id, ds.data_version)
 
 
+def perm_output_available(model, ds) -> bool:
+    """True when ``ds`` holds a current ``PERM_ML`` a run may take as a permeability."""
+    record = (getattr(ds, "ml_applied", None) or {}).get("PERM") or {} if ds is not None else {}
+    model_id = record.get("model_id")
+    return bool(model_id) and can_feed_run(model, ds, model_id, "PERM")
+
+
 def set_input(model, ds, ctype: str, model_id: Optional[str]) -> None:
     """Use (or stop using, with ``model_id`` None) a filled curve in the analysis of ``ds``."""
     ctype = str(ctype).upper()

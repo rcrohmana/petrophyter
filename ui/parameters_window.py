@@ -308,6 +308,12 @@ class ParametersWindow(QDialog):
         """The "Rock type" primary permeability follows the rock typing switch."""
         self.perm_params_widget.set_rock_typing_available(
             bool(getattr(self.model, "rock_typing_enabled", False)))
+        self.perm_params_widget.set_ml_perm_available(self._ml_perm_available())
+
+    def _ml_perm_available(self) -> bool:
+        """The active well holds a current model permeability a run may take."""
+        from services.ml_service import perm_output_available
+        return perm_output_available(self.model, self.model.active_well)
 
     # ---- U12: changes since the last run, Revert ----
     def current_changes(self):
@@ -847,6 +853,7 @@ class ParametersWindow(QDialog):
         perm.set_perm_choices(flat.get("perm_primary") or "Timur",
                               flat.get("rt_log_perm") or "Timur")
         perm.set_rock_typing_available(bool(getattr(self.model, "rock_typing_enabled", False)))
+        perm.set_ml_perm_available(self._ml_perm_available())
         self.swir_params_widget.k_buckles_spin.setValue(
             num("k_buckles", self.swir_params_widget.k_buckles_spin.value()))
         cut = self.cutoff_params_widget

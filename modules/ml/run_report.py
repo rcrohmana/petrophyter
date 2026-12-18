@@ -12,6 +12,18 @@ import pandas as pd
 
 from modules.ml.inputs import active_inputs, filled_types, flag_name
 
+# Consumers that leave imputed samples out (well-level estimators) and that are not evaluated
+# there (direct detections); the keys are the ones the pipeline records.
+ESTIMATOR_LABELS = {
+    "shale_point": "the shale-point estimate", "auto_rw": "the automatic Rw",
+    "swirr": "the Swirr estimate", "ts_endpoints": "the Thomas-Stieber end points",
+    "core_calibration": "the core calibration",
+}
+DETECTION_LABELS = {
+    "gas_flag": "the gas flag", "pyrite": "the pyrite volume", "elastic": "the elastic flag",
+    "screening": "the low-resistivity screening",
+}
+
 OUT_OF_DOMAIN_WARN = 0.25
 LOW_CONFIDENCE_WARN = 0.25
 
@@ -130,5 +142,17 @@ def ml_run_summary(p, data: pd.DataFrame, results: pd.DataFrame, masked: Optiona
         for reason in weak.get(str(model_id), []):
             warnings.add("ML_MODEL_WEAK", f"Model {_short(model_id)}: {reason}.")
     if masked:
-        out["masked"] = {k: int(v) for k, v in masked.items()}
+        out["masked"] = {k: int(v) for k, v in sorted(masked.items())}
+        estimators = [f"{ESTIMATOR_LABELS.get(k, k)} ({v})" for k, v in out["masked"].items()
+                      if k not in DETECTION_LABELS]
+        detections = [f"{DETECTION_LABELS[k]} ({v})" for k, v in out["masked"].items()
+                      if k in DETECTION_LABELS]
+        if estimators:
+            warnings.add("ML_ESTIMATOR_MASKED",
+                         "Samples with an imputed input were left out of: "
+                         + ", ".join(estimators) + ".", severity="info")
+        if detections:
+            warnings.add("ML_INDICATOR_SKIPPED",
+                         "Not evaluated on samples with an imputed input: "
+                         + ", ".join(detections) + ".", severity="info")
     return out

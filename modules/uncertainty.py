@@ -26,7 +26,8 @@ from modules.las_utils import mask_nonpositive
 from modules.lrlc.chain import rerun_chain
 from modules.petrophysics import PetrophysicsCalculator, depth_increments, pay_summary
 from modules.pipeline import (
-    PARAM_DEFAULTS, PipelineError, _filter_formations, _primary_sw, _sw_effective_inputs,
+    PARAM_DEFAULTS, PipelineError, _filter_formations, _ml_calc, _primary_sw,
+    _sw_effective_inputs,
     run_pipeline,
 )
 
@@ -665,7 +666,7 @@ def freeze_well(key, name, data, curve_mapping, params, formation_tops=None, ml=
     segments: List[_Segment] = []
     for b in capture:
         seg_data = filt.iloc[b.positions]
-        calc = PetrophysicsCalculator(seg_data)
+        calc = _ml_calc(PetrophysicsCalculator(seg_data), seg_data, b.params)
         calc.results["PHIE"] = pd.Series(b.phie, index=seg_data.index)
         calc.results["PHIT"] = pd.Series(b.phit, index=seg_data.index)
         seg = _Segment(
