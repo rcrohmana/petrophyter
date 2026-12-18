@@ -290,6 +290,12 @@ unwanted_dlls = [
     'qt6datavis',
 ]
 
+def is_qt_file(normalized_name):
+    """True for a file that belongs to Qt (path lower-cased, forward slashes)."""
+    filename = normalized_name.rsplit("/", 1)[-1]
+    return "pyqt6/" in normalized_name or filename.startswith("qt6")
+
+
 def should_exclude_binary(name):
     """Check if a binary/plugin should be excluded."""
     name_lower = name.lower()
@@ -302,6 +308,12 @@ def should_exclude_binary(name):
         if filename.startswith(("msvcp140", "vcruntime140")):
             return True
     
+    # The patterns below are Qt names. They apply to Qt files only: a bare 'position'
+    # also matches sklearn/decomposition, and dropping its compiled modules breaks
+    # every scikit-learn import in the built app.
+    if not is_qt_file(normalized_name):
+        return False
+
     # Check plugin directories
     for plugin in unwanted_plugins:
         if plugin in name_lower:
@@ -333,10 +345,11 @@ def should_exclude_data(name):
         if pattern in name_lower:
             return True
     
-    # Check plugin directories
-    for plugin in unwanted_plugins:
-        if plugin in name_lower:
-            return True
+    # Check plugin directories (Qt files only, see should_exclude_binary)
+    if is_qt_file(normalized):
+        for plugin in unwanted_plugins:
+            if plugin in name_lower:
+                return True
     
     return False
 
