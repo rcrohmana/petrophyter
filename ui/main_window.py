@@ -41,7 +41,7 @@ from services.load_service import (
 from services.export_service import ExportService
 from services.issues import collect_issues, issue_counts
 from services.session_service import (
-    SessionService, is_v2_session, relocate_missing_sources, session_level_notes,
+    SessionService, is_project_session, relocate_missing_sources, session_level_notes,
     validate_session,
 )
 from modules.fingerprint import fingerprint_file
@@ -2534,7 +2534,7 @@ class MainWindow(QMainWindow):
         # Asked only once the file is known to be loadable; nothing is replaced before this.
         if not self._confirm_discard("load"):
             return
-        if is_v2_session(session_data):
+        if is_project_session(session_data):
             # A v2.0 session is a whole project: it replaces the loaded wells, but only
             # once every well is built. Here nothing of the open project is touched; the
             # swap (batch cancel, reset, parameters, wells) is in _on_restore_completed.

@@ -137,7 +137,7 @@ def test_an_unmarked_run_is_unchanged():
 
 # ---- session format ------------------------------------------------------------------------
 def test_session_version_constant():
-    assert SessionService.SESSION_VERSION == "2.9"
+    assert SessionService.SESSION_VERSION == "3.0"
 
 
 def test_the_mark_is_written_as_2_9_and_round_trips(three_wells, tmp_path):  # noqa: F811
