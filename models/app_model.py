@@ -1011,7 +1011,95 @@ class AppModel(QObject):
             flat["shf"] = self._shf_params(ds)
         if (self.project.lrlc or {}).get("enabled"):
             flat["lrlc"] = self._lrlc_params(ds)
+        ml = self._ml_params(ds, flat)
+        if ml:
+            flat["ml"] = ml
         return copy.deepcopy(flat)
+
+    def _ml_params(self, ds: WellDataset, flat: dict) -> Optional[dict]:
+        """What a run of this well consumes from the ML tools, or None (the key is then absent).
+
+        Three hand-overs: a filled NPHI, RHOB or DT (``ds.ml_inputs``), ML rock-type propagation
+        (project setting, with rock typing on) and ``PERM_ML`` (primary permeability ``ML`` or the
+        saturation-height permeability source). Strings and booleans only: the model id, the
+        apply record and whether a current output exists, so the stale-tracking hash follows a
+        retrain, a re-apply with other options and a remapped feature curve.
+        """
+        from types import SimpleNamespace
+
+        from modules.ml import RUN_INPUT_TYPES
+        from modules.ml.config import PERM_ML_COLUMN, PERM_PRIMARY_ML, propagation
+        from modules.ml.features import FeatureSpec, resolved_mnemonics
+        from modules.ml.inputs import output_available
+
+        ml = getattr(self.project, "ml", None) or {}
+        specs = ml.get("specs") or {}
+        inputs = getattr(ds, "ml_inputs", None) or {}
+        mode = propagation(ml)
+        want_rt = mode["mode"] == "ml" and bool(flat.get("rock_types"))
+        shf_perm = str((flat.get("shf") or {}).get("perm_source") or "")
+        want_perm = flat.get("perm_primary") == PERM_PRIMARY_ML or shf_perm == PERM_ML_COLUMN
+        if not (inputs or want_rt or want_perm):
+            return None
+        applied = getattr(ds, "ml_applied", None) or {}
+        shim = SimpleNamespace(
+            data=ds.las_data, curve_mapping=ds.curve_mapping, results=ds.results,
+            aux_curves={k: v for k, v in (ds.lrlc_curves or {}).items() if v},
+            ml_outputs=getattr(ds, "ml_outputs", None))
+
+        def entry(prefix, model_id, extra=False):
+            spec = specs.get(model_id) if model_id else None
+            record = applied.get(prefix) or {}
+            ok = False
+            if spec and not spec.get("display_only") and not record.get("display_only") \
+                    and ds.las_data is not None:
+                now = resolved_mnemonics(shim, spec.get("features") or [],
+                                         FeatureSpec.from_dict(spec.get("feature_spec")))
+                ok = output_available(record, model_id, ds.data_version, now)
+            out = {"model_id": model_id or "", "available": bool(ok),
+                   "apply": str(record.get("apply") or "") if record.get("model_id") == model_id else ""}
+            if extra:
+                out["uses_rt"] = bool((spec or {}).get("uses_rt"))
+            return out
+
+        block: dict = {}
+        fills = {t: entry(t, (inputs[t] or {}).get("model_id")) for t in RUN_INPUT_TYPES if t in inputs}
+        if fills:
+            block["inputs"] = fills
+        if want_rt:
+            rt = entry("ROCK_TYPE", mode["model_id"], extra=True)
+            spec = specs.get(mode["model_id"]) or {}
+            if rt["available"] and spec.get("inputs_hash") != self._rock_types_content_hash():
+                rt["available"] = False            # the definitions changed since training
+            block["rock_type"] = rt
+        if want_perm:
+            model_id = (applied.get("PERM") or {}).get("model_id")
+            if model_id not in specs:
+                model_id = next((k for k, v in specs.items()
+                                 if v.get("task") == "perm" and not v.get("display_only")), None)
+            block["perm"] = entry("PERM", model_id, extra=True)
+        # Why a consumed model should be named in the run (single-well validation, a baseline
+        # it does not beat, a thin training set); read by the run report.
+        from modules.ml.registry import MLSpec
+        ids = [e["model_id"] for e in list(fills.values()) + [block.get("rock_type") or {},
+                                                              block.get("perm") or {}]
+               if e.get("model_id") in specs]
+        weak = {m: MLSpec.from_dict(specs[m]).weak_reasons for m in dict.fromkeys(ids)}
+        weak = {m: r for m, r in weak.items() if r}
+        if weak:
+            block["weak"] = weak
+        return block or None
+
+    def _rock_types_content_hash(self) -> str:
+        """Content hash of the rock-type definitions, cached per revision."""
+        from modules.ml.registry import rock_types_hash
+
+        rev = self.project.rock_types_rev
+        cached = getattr(self, "_rt_hash_cache", None)
+        if cached is None or cached[0] != rev:
+            cached = (rev, rock_types_hash(self.project.rock_types))
+            self._rt_hash_cache = cached
+        return cached[1]
 
     def _lrlc_params(self, ds: WellDataset) -> dict:
         """LRLC settings for one well; only carried while the feature is on.

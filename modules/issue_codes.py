@@ -150,6 +150,19 @@ ISSUE_CODES: Dict[str, Tuple[str, Optional[str]]] = {
     "LRLC_ELASTIC_INVALID": ("warning", "lrlc.screening.elastic"),
     "LRLC_ELASTIC_NO_SHALE": ("warning", "lrlc.screening.elastic"),
     "LRLC_ELASTIC_NO_WET": ("warning", "lrlc.screening.elastic"),
+    # Machine learning: what a run consumed from a model
+    "ML_INPUT_USED": ("info", "ml"),
+    "ML_INPUT_UNAVAILABLE": ("warning", "ml"),
+    "ML_INPUT_OUT_OF_DOMAIN": ("info", "ml"),
+    "ML_ESTIMATOR_MASKED": ("info", "ml"),
+    "ML_INDICATOR_SKIPPED": ("info", "ml"),
+    "ML_ROCK_TYPE_USED": ("info", "ml"),
+    "ML_ROCK_TYPE_UNAVAILABLE": ("warning", "ml"),
+    "ML_ROCK_TYPE_NO_PREDICTION": ("info", "ml"),
+    "ML_ROCK_TYPE_LOW_CONFIDENCE": ("info", "ml"),
+    "ML_PERM_USED": ("info", "ml"),
+    "ML_PERM_OUT_OF_DOMAIN": ("info", "ml"),
+    "ML_MODEL_WEAK": ("warning", "ml"),
 }
 
 

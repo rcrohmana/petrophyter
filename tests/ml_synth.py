@@ -76,3 +76,60 @@ def label_wells(wells, n_rt=3):
 
 def wells3(core=True):
     return [make_well(f"W{i}", seed=10 + i, core=core) for i in (1, 2, 3)]
+
+
+def model_with_well(frame, names=None):
+    """An AppModel whose active well holds ``frame`` with the standard mapping."""
+    from models.app_model import AppModel
+
+    model = AppModel()
+    model.las_data = frame
+    model._well.curve_mapping = mapping(names)
+    return model, model._well
+
+
+def inject_output(model, ds, task, columns, target="", uses_rt=False, model_id=None,
+                  features=("GR", "RHOB", "NPHI", "DT"), card=None):
+    """Put a fixed prediction on ``ds`` as if a registered model had been applied (no sklearn).
+
+    ``columns`` is ``{column: array}`` on the rows of ``ds.las_data``. Returns the model id.
+    """
+    from types import SimpleNamespace
+
+    from modules.ml.features import FeatureSpec, resolved_mnemonics
+    from modules.ml.inputs import apply_record_hash
+    from modules.ml.workflow import DEFAULT_APPLY
+
+    prefix = {"impute": target, "perm": "PERM", "rocktype": "ROCK_TYPE"}[task]
+    model_id = model_id or f"{task[:4]}{prefix.lower()[:4]}0001"[:12].ljust(12, "0")
+    features = [f for f in features if f != target]
+    spec = {"model_id": model_id, "task": task, "target": target or prefix, "family": "hgb",
+            "features": list(features), "feature_spec": FeatureSpec().to_dict(),
+            "uses_rt": bool(uses_rt), "display_only": False, "training_wells": [],
+            "inputs_hash": model._rock_types_content_hash() if task == "rocktype" else "",
+            "card": card or {"scheme": "lowo"}}
+    model.project.ml["specs"][model_id] = spec
+    shim = SimpleNamespace(data=ds.las_data, curve_mapping=ds.curve_mapping, results=None,
+                           aux_curves={}, ml_outputs=None)
+    mnemonics = resolved_mnemonics(shim, features, FeatureSpec())
+    out = ds.ml_outputs
+    if out is None:
+        out = pd.DataFrame({"DEPTH": ds.las_data["DEPTH"].to_numpy()})
+    for name, values in columns.items():
+        out[name] = np.asarray(values)
+    ds.ml_outputs = out
+    ds.ml_applied = {**(ds.ml_applied or {}), prefix: {
+        "model_id": model_id, "apply": apply_record_hash(model_id, DEFAULT_APPLY, mnemonics),
+        "options": dict(DEFAULT_APPLY), "mnemonics": mnemonics, "data_version": ds.data_version,
+        "columns": list(columns), "display_only": False}}
+    return model_id
+
+
+def run_model_well(model, ds, capture=None):
+    """Run the pipeline for ``ds`` exactly as the worker does (snapshot, then run)."""
+    from modules.pipeline import run_pipeline
+    from services.analysis_service import snapshot_well
+
+    snap = snapshot_well(model, ds)
+    return run_pipeline(snap.data, snap.curve_mapping, snap.params,
+                        formation_tops=snap.formation_tops, capture=capture, ml=snap.ml), snap

@@ -77,7 +77,7 @@ class UncertaintyWorker(QRunnable):
                 try:
                     frozen.append(unc.freeze_well(
                         snap.key, snap.display_name, snap.data, snap.curve_mapping,
-                        snap.params, snap.formation_tops))
+                        snap.params, snap.formation_tops, ml=snap.ml))
                 except unc.UncertaintyExcluded as e:
                     excluded.append({"key": snap.key, "name": snap.display_name, "reason": str(e)})
                 except Exception as e:  # noqa: BLE001 - any failure on one well excludes it

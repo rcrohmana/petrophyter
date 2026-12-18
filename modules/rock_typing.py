@@ -760,6 +760,9 @@ def smlp_units(curve, eps=0.02, min_thickness_ft=5.0) -> List[dict]:
 # Pipeline hook: rock type per log sample (spec section 6)
 # ---------------------------------------------------------------------------
 SOURCE_CODES = ("core", "log", "x_vsh", "x_phie", "x_perm", "x_nan")
+# Label from the ML classifier (ML propagation only). Not a member of SOURCE_CODES: the summary
+# writes one count per member, and wells without ML propagation keep today's key set.
+ML_SOURCE = "ml"
 RANGE_MARGIN = 0.5          # log10 units beyond the fitted feature range
 DEFAULT_CORE_MAX_DIST = 2.0
 
@@ -819,7 +822,7 @@ def _nearest_core(depth, core_depth, core_rt, max_dist):
     return np.where(hit, cr[near], 0).astype(int), hit
 
 
-def apply_rock_types(calc, data, p, vsh, zone=None, warnings=None) -> None:
+def apply_rock_types(calc, data, p, vsh, zone=None, warnings=None, ml=None) -> None:
     """Rock type per log sample onto ``calc.results`` (pipeline hook, spec 6.1 to 6.4).
 
     Does nothing unless ``p["rock_typing_enabled"]`` and ``p["rock_types"]`` (the definitions
@@ -833,6 +836,11 @@ def apply_rock_types(calc, data, p, vsh, zone=None, warnings=None) -> None:
     R35 (um) when ``settings.r35_column``. Eligibility priority: x_vsh, x_phie, x_perm, x_nan.
     A core label replaces the log class of an eligible sample within ``core_max_dist`` of a
     labelled core sample. ``calc.rock_type_info`` (DataFrame: log_rt, outside) feeds the summary.
+
+    ``ml`` (None unless ML propagation is on and a classifier output is current) is a frame on
+    the rows of ``data`` with ``ROCK_TYPE_ML``: an eligible sample with an ML label above 0 takes
+    it with source ``ml``, between the log step and the core step, so core labels still win and
+    the ``x_*`` exclusions stay unassigned. The ML columns are written to the results.
     """
     rt = p.get("rock_types")
     if not p.get("rock_typing_enabled") or not rt or not _definition_sets(rt):
@@ -876,6 +884,18 @@ def apply_rock_types(calc, data, p, vsh, zone=None, warnings=None) -> None:
     log_rt = rock.copy()
     source[eligible] = "log"
 
+    ml_columns = {}
+    if ml is not None and "ROCK_TYPE_ML" in ml.columns:
+        seg = ml.reindex(index)
+        label = pd.to_numeric(seg["ROCK_TYPE_ML"], errors="coerce").fillna(0).to_numpy().astype(int)
+        take = eligible & (label > 0)
+        rock[take] = label[take]
+        margin[take] = np.nan                  # the margin belongs to the log-derived feature
+        source[take] = ML_SOURCE
+        for name in ("ROCK_TYPE_ML", "ROCK_TYPE_ML_P", "ROCK_TYPE_ML_FLAG"):
+            if name in seg.columns:
+                ml_columns[name] = seg[name].to_numpy()
+
     core = p.get("rock_core") or {}
     core_depth = np.asarray(core.get("depth") or [], dtype=float)
     core_rt = np.asarray(core.get("rt") or [], dtype=int)
@@ -902,6 +922,7 @@ def apply_rock_types(calc, data, p, vsh, zone=None, warnings=None) -> None:
             out["PERM_RT"] = np.where(rock > 0, perm_from_fzi(fz_rt, phie), np.nan)
     if s["r35_column"]:
         out["R35"] = winland_r35(k, phie)
+    out.update(ml_columns)
     for name, values in out.items():
         res[name] = pd.Series(values, index=index)
     calc.rock_type_info = pd.DataFrame({"log_rt": log_rt, "outside": outside}, index=index)
@@ -914,7 +935,7 @@ def _positive_geomean(values) -> Optional[float]:
 
 
 def rock_type_rows(results, vsh, phie, sw, dz, labels, rt, info=None, perm_col="PERM_TIMUR",
-                   hcpv_col="dHCPV_NET_PAY") -> dict:
+                   hcpv_col="dHCPV_NET_PAY", ml_mode=False) -> dict:
     """``summary["rock_types"]``: pay, HCPV and counts per rock type (spec 6.5).
 
     ``results`` is the run's result frame (flags, ROCK_TYPE, ROCK_TYPE_SOURCE, RT_MARGIN,
@@ -924,6 +945,8 @@ def rock_type_rows(results, vsh, phie, sw, dz, labels, rt, info=None, perm_col="
     ``calc.rock_type_info``; ``perm_col`` the primary permeability column.
     Every sample is in exactly one of ``by_rt`` and ``unassigned``, so the sums of net pay and
     HCPV over both equal the well totals. ``pct_core`` is a percentage of the group's samples.
+    With ``ml_mode`` (ML propagation in effect) each row also has ``pct_ml`` and ``counts`` has
+    ``ml``; without it neither key is written.
     """
     s = _settings(rt.get("settings"))
     n = len(results)
@@ -954,6 +977,9 @@ def rock_type_rows(results, vsh, phie, sw, dz, labels, rt, info=None, perm_col="
                       if 1 <= code <= len(fzi_list) and fzi_list[code - 1] is not None else None)
         count = int(mask.sum())
         row["pct_core"] = float(100.0 * (mask & (source == "core")).sum() / count) if count else 0.0
+        if ml_mode:
+            row["pct_ml"] = (float(100.0 * (mask & (source == ML_SOURCE)).sum() / count)
+                             if count else 0.0)
         return row
 
     by_rt = [measures(rock == c, c, base) for c in range(1, n_types + 1)]
@@ -973,6 +999,8 @@ def rock_type_rows(results, vsh, phie, sw, dz, labels, rt, info=None, perm_col="
                 by_zone.append(row)
     assigned = rock > 0
     counts = {c: int((source == c).sum()) for c in SOURCE_CODES}
+    if ml_mode:
+        counts[ML_SOURCE] = int((source == ML_SOURCE).sum())
     with np.errstate(invalid="ignore"):
         counts["near_boundary"] = int((assigned & (margin < s["margin_min"])).sum())
     counts["outside_range"] = int(info["outside"].sum()) if info is not None else 0

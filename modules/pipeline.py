@@ -30,6 +30,8 @@ from modules.lrlc.rt_cutoff import SwInputs
 from modules.lrlc.stage import (
     LrlcRun, apply_lrlc_stage, build_aux, lrlc_summary, resolved_for, zone_keys_for)
 from modules.lrlc.variable_mn import build_mn_curves, curve_percentiles, mn_issues
+from modules.ml.inputs import imputed_mask, input_flag as ml_input_flag
+from modules.ml.run_report import ml_run_summary
 from modules.param_scopes import (
     GR_MANUAL, OPTIONAL_SOURCE_PARAMS, PROJECT, PROJECT_ZONE, SPECS, UNZONED,
     ZONE_AUTO_MIN_FT, ZONE_AUTO_MIN_SAMPLES, arps_factor, flat_value, formation_temperature,
@@ -915,7 +917,7 @@ def _capture_basis(capture, zone, positions, sp, rw, rsh, rsh_auto, tctx, rw_qua
 
 
 def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=None,
-                 capture=None, positions=None, tvd=None, lrlc_run=None):
+                 capture=None, positions=None, tvd=None, lrlc_run=None, ml=None):
     """Compute one planned zone segment; returns ``(calc, pay, sources_table)``.
 
     ``well`` holds the well-level resolved numbers (GR baseline, Rw, Rsh) and
@@ -997,7 +999,7 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
     sp["rw"], sp["rsh"] = values["rw"], values["rsh"]
     sp["rw_mode"] = sp["rsh_mode"] = "manual"
     pay = _saturation_to_pay(calc, seg, curve_mapping, sp, vsh, values["rw"], values["rsh"],
-                             tctx, warnings, rsh_auto, zone, tvd, lrlc_run=lrlc_run)
+                             tctx, warnings, rsh_auto, zone, tvd, lrlc_run=lrlc_run, ml=ml)
     if capture is not None:
         _capture_basis(capture, zone, positions, sp, values["rw"], values["rsh"],
                        rsh_auto, tctx, rw_quality, pay, pay.get("sw_hold"))
@@ -1040,7 +1042,7 @@ def _well_sources(p, rw_source, rsh_source, shale_failed=()):
 # ---------------------------------------------------------------------------
 # Saturation, Swirr, permeability, pay flags
 # ---------------------------------------------------------------------------
-def _primary_perm(p):
+def _primary_perm(p, results=None):
     """``(column, reason)``: the permeability that feeds FLOW_UNIT and the quality flags.
 
     ``reason`` is why "Rock type" fell back to Timur, else None.
@@ -1051,6 +1053,15 @@ def _primary_perm(p):
     if choice == "Rock type":
         reason = rock_typing_unavailable(p)
         return ("PERM_RT", None) if reason is None else ("PERM_TIMUR", reason)
+    if choice == "ML":
+        # PERM_ML is handed over by the ML tools; ``results`` is None only for readers that
+        # run after the column was written (the summary), where the block says what was used.
+        if results is not None:
+            ok = "PERM_ML" in results.columns and results["PERM_ML"].notna().any()
+        else:
+            ok = bool(((p.get("ml") or {}).get("perm") or {}).get("available"))
+        return ("PERM_ML", None) if ok else (
+            "PERM_TIMUR", "no current ML permeability for this well; apply the model again")
     return "PERM_TIMUR", None
 
 
@@ -1481,7 +1492,7 @@ def _shf_all_only(p) -> bool:
 
 
 def _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warnings,
-                       rsh_auto=False, zone=None, tvd=None, lrlc_run=None):
+                       rsh_auto=False, zone=None, tvd=None, lrlc_run=None, ml=None):
     """Sw, Swirr, permeability and pay flags on ``calc``.
 
     ``rw`` is a number (at the reference temperature when the Arps correction is
@@ -1492,7 +1503,8 @@ def _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warning
     rock-type set; it is only read when rock typing is on. ``tvd`` (TVD per sample of the
     whole well, resolved once) is read only when saturation height is on. ``lrlc_run`` (None
     for every run without LRLC) switches on the Rt chain at the head and the LRLC stage at the
-    tail.
+    tail. ``ml`` (None for every run without an ML hand-over) is the well's frame of
+    ``PERM_ML*`` and ``ROCK_TYPE_ML*`` columns; this segment's rows are copied to the results.
     """
     rt_values, chain_out, eff = None, None, None
     qv_values, sand_basis, l2_env = None, None, None
@@ -1541,11 +1553,19 @@ def _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warning
 
     perm_timur = calc.calculate_permeability_timur(phie, swirr)
     calc.calculate_permeability_wyllie_rose(phie, swirr, p["perm_C"], p["perm_P"], p["perm_Q"])
-    apply_rock_types(calc, data, p, vsh, zone, warnings)
-    perm_column, fallback = _primary_perm(p)
+    seg_ml = ml.reindex(data.index) if ml is not None else None
+    if seg_ml is not None and "PERM_ML" in seg_ml.columns:
+        for name in ("PERM_ML", "PERM_ML_FLAG"):
+            if name in seg_ml.columns:
+                calc.results[name] = seg_ml[name]
+    rt_ml = seg_ml if (seg_ml is not None and ((p.get("ml") or {}).get("rock_type") or {})
+                       .get("available")) else None
+    apply_rock_types(calc, data, p, vsh, zone, warnings, ml=rt_ml)
+    perm_column, fallback = _primary_perm(p, calc.results)
     if fallback is not None:
+        choice = p.get("perm_primary") or "Rock type"
         warnings.add("PERM_PRIMARY_FALLBACK",
-                     f"Primary permeability 'Rock type' not used ({fallback}); Timur is used.")
+                     f"Primary permeability '{choice}' not used ({fallback}); Timur is used.")
     perm_primary = perm_timur if perm_column == "PERM_TIMUR" else calc.results[perm_column]
     calc.classify_flow_units(perm_primary)
     calc.get_permeability_quality_flags(perm_primary, swirr, phie)
@@ -1934,7 +1954,8 @@ def _shf_well_summary(p, curve_mapping, results, stages, tvd_source, warnings) -
     for code, text, severity in shf_count_issues(counts, requested, refused):
         warnings.add(code, text, severity=severity)
     if requested and not refused:
-        from_rt = perm_from_resistivity(first.perm_column if first else None, results)
+        from_rt = perm_from_resistivity(first.perm_column if first else None, results,
+                                        p.get("ml"))
         if from_rt is not None:
             warnings.add("SHF_PERM_FROM_RT", perm_from_resistivity_text(first.perm_column, from_rt))
     if fluids_at_defaults(shf, fluids):
@@ -1956,6 +1977,7 @@ def run_pipeline(
     progress: Optional[ProgressFn] = None,
     formation_tops=None,
     capture: Optional[list] = None,
+    ml: Optional[pd.DataFrame] = None,
 ) -> Tuple[pd.DataFrame, Dict]:
     """Run the full deterministic evaluation.
 
@@ -1987,6 +2009,11 @@ def run_pipeline(
     """
     emit = progress or (lambda message, percent: None)
     p = {**PARAM_DEFAULTS, **params}
+    # Counts per consumer of samples left out because an input there is modelled (ML fills).
+    ml_masked: Dict[str, int] = {}
+    if p.get("ml"):
+        p["curve_mapping"] = dict(curve_mapping)     # the mapping the run reads, fills included
+        p["_ml_masked"] = ml_masked
 
     emit("Preparing data...", 5)
     if data is None:
@@ -2086,7 +2113,7 @@ def run_pipeline(
     if not plan:
         emit("Calculating Swirr...", 65)
         pay = _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warnings,
-                                 rsh_auto, labels, shf_tvd, lrlc_run=lrlc_run)
+                                 rsh_auto, labels, shf_tvd, lrlc_run=lrlc_run, ml=ml)
         shf_stages = [pay["shf"]]
         if capture is not None:
             _capture_basis(capture, None, np.arange(len(data)), dict(p), rw, rsh, rsh_auto, tctx,
@@ -2107,7 +2134,7 @@ def run_pipeline(
             emit(f"Calculating zone {zone}...", 55 + int(25 * i / len(zones)))
             seg_calc, seg_pay, table = _zone_curves(
                 data[labels == zone], curve_mapping, p, plan[zone], well, tctx, warnings, zone,
-                capture, np.flatnonzero((labels == zone).to_numpy()), shf_tvd, lrlc_run,
+                capture, np.flatnonzero((labels == zone).to_numpy()), shf_tvd, lrlc_run, ml,
             )
             parts.append(seg_calc.results)
             pays.append(seg_pay)
@@ -2126,7 +2153,7 @@ def run_pipeline(
             _compute_porosity(rest_calc, rest_vsh, rest_data, curve_mapping, sp, warnings)
             rest_pay = _saturation_to_pay(rest_calc, rest_data, curve_mapping, sp, rest_vsh,
                                           rw, rsh, tctx, warnings, rsh_auto, labels[rest], shf_tvd,
-                                          lrlc_run=lrlc_run)
+                                          lrlc_run=lrlc_run, ml=ml)
             pays.append(rest_pay)
             if capture is not None:
                 _capture_basis(capture, None, np.flatnonzero(rest.to_numpy()), sp, rw, rsh,
@@ -2168,6 +2195,10 @@ def run_pipeline(
     emit("Finalizing results...", 95)
     if labels is not None:
         calc.results["ZONE"] = labels
+    if p.get("ml"):
+        ml_flag = ml_input_flag(data, p)
+        if ml_flag is not None:
+            calc.results["ML_INPUT_FLAG"] = pd.Series(ml_flag, index=data.index)
     elastic_out = (_lrlc_elastic_pass(lrlc_run, calc, data, curve_mapping, pay, warnings)
                    if lrlc_run is not None else None)
     results = calc.export_results()
@@ -2234,7 +2265,8 @@ def run_pipeline(
             info = pd.concat(infos).reindex(data.index) if infos else None
             summary["rock_types"] = rock_type_rows(
                 calc.results, pay["vsh"], pay["phie"], pay["sw"], _sample_dz(data), labels,
-                p["rock_types"], info, _primary_perm(p)[0])
+                p["rock_types"], info, _primary_perm(p, calc.results)[0],
+                ml_mode=bool((p.get("ml") or {}).get("rock_type")))
     elif p["rock_typing_enabled"]:
         warnings.add("ROCK_TYPES_NO_DEFINITIONS",
                      "Rock typing is on but no definitions are applied; no rock types computed.")
@@ -2242,6 +2274,9 @@ def run_pipeline(
     if p.get("shf"):
         summary["shf"] = _shf_well_summary(
             p, curve_mapping, calc.results, shf_stages, shf_tvd_source, warnings)
+
+    if p.get("ml"):
+        summary["ml"] = ml_run_summary(p, data, calc.results, ml_masked, warnings)
 
     if lrlc_run is not None:
         rt_measured = pd.to_numeric(data[rt_curve], errors="coerce").to_numpy(dtype=float)

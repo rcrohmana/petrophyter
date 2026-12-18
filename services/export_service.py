@@ -946,7 +946,8 @@ def uncertainty_header_frame(result, stale: bool) -> pd.DataFrame:
         ("Sampling", str(result.sampling)),
         ("Convention", P90_CONVENTION),
         ("Not varied", not_varied_text(bool(getattr(result, "shf_pay", False)),
-                                       tuple(getattr(result, "lrlc_items", ()) or ()))),
+                                       tuple(getattr(result, "lrlc_items", ()) or ()),
+                                       tuple(getattr(result, "ml_items", ()) or ()))),
     ]
     if getattr(result, "lrlc_laminated", False):
         rows.append(("Rsh", RSH_LAMINATED_NOTE))

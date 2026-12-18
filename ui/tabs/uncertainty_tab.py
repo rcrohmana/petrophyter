@@ -265,7 +265,8 @@ class UncertaintyTab(QWidget):
         has = result is not None
         text = "Not varied: " + not_varied_text(
             bool(getattr(result, "shf_pay", False)),
-            tuple(getattr(result, "lrlc_items", ()) or ()))
+            tuple(getattr(result, "lrlc_items", ()) or ()),
+            tuple(getattr(result, "ml_items", ()) or ()))
         if getattr(result, "lrlc_laminated", False):
             text += ". " + RSH_LAMINATED_NOTE
         self.not_varied_label.setText(text)
