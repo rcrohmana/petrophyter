@@ -151,3 +151,5 @@ A session never restores results. After loading a 1.x session, wells whose effec
 3. Choose **Session → Load Session…** (`Ctrl+Shift+O`) later to re-open the project, then **Analysis → Run All Wells** (`Ctrl+Shift+R`).
 
 See the [User Guide](user-guide.md#sessions) for how sessions fit into the overall workflow.
+
+**Format 3.0: machine-learning models.** A session is written as format **3.0** only when the project holds a registered model or a setting that uses one. It then stores the description of each model (task, target, features, training wells, settings, validation scores) under `ml`, and per well which filled curves the analysis takes. The trained models themselves are **not saved**: after loading, the models show **Needs retraining** and the load banner offers to retrain them. A project without models is still written in its 2.x format, so older versions open it as before. A version that does not know format 3.0 refuses the file.
