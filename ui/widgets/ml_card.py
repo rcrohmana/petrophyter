@@ -19,7 +19,7 @@ CLASS_COLUMNS = ("Held-out", "Samples", "Macro F1", "Balanced accuracy", "Accura
 PLOT_MAX_POINTS = 5000      # held-out samples drawn per plot; more are thinned evenly
 PLOT_MIN_HEIGHT = 320
 PLOTS_NOT_KEPT = ("The predicted-vs-observed and residual plots need the held-out predictions, "
-                  "which are not saved in the session file. Rebuild the model to see them.")
+                  "which are not saved in the session file. Retrain the model to see them.")
 WELL_COLOR_KEYS = ("PAY", "SW_ARCHIE", "BVW", "LRLC_FLAG", "GR", "NPHI", "RHOB", "DT")
 HEADLINE_KEY = {"impute": "rmse", "perm": "rmse", "rocktype": "macro_f1"}
 
