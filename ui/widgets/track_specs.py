@@ -294,7 +294,8 @@ def rock_type_bands(depth, rock_type, margin=None, source=None, margin_min: floa
 
     Band edges sit halfway between samples; the first and last sample extend by half a
     step. ``rock_type`` 0 (or NaN) is unassigned. ``faded`` marks bands that are weak:
-    ``margin`` below ``margin_min``, or ``source`` "log" (assigned from the log, not core).
+    ``margin`` below ``margin_min``, or ``source`` "log" or "ml" (assigned from the log or by a
+    model, not from core).
     Runs break where the rock type or the faded flag changes.
     """
     depth = np.asarray(depth, dtype=float)
@@ -307,7 +308,7 @@ def rock_type_bands(depth, rock_type, margin=None, source=None, margin_min: floa
         m = np.asarray(margin, dtype=float)
         faded |= np.isfinite(m) & (m < margin_min)
     if source is not None:
-        faded |= np.asarray([str(v) == "log" for v in source])
+        faded |= np.asarray([str(v) in ("log", "ml") for v in source])
     faded &= rt > 0
     if n == 1:
         edges = np.array([depth[0], depth[0]])

@@ -170,8 +170,8 @@ def test_a_session_without_the_mark_is_still_written_as_2_8(three_wells, tmp_pat
     assert session_version_for(model) == "2.8"
 
 
-def test_a_newer_format_notice_for_2_10(tmp_path):
+def test_a_newer_minor_format_gives_a_notice(tmp_path):
     path = tmp_path / "v.json"
-    path.write_text(json.dumps({"_session_version": "2.10", "rw": 0.1}))
+    path.write_text(json.dumps({"_session_version": "3.10", "rw": 0.1}))
     svc = SessionService()
     assert svc.load_session(str(path)) is not None and svc.last_notice

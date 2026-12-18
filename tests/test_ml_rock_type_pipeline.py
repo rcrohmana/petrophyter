@@ -114,3 +114,10 @@ def test_monte_carlo_base_case_equals_the_run_with_ml_rock_types():
                        ml=snap.ml)
     assert_parity(fw)
     assert "ML rock types" in U.ml_not_varied([fw])
+
+
+def test_model_assigned_bands_are_drawn_weak_like_log_assigned_ones():
+    from ui.widgets.track_specs import rock_type_bands, rock_type_readout
+    bands = rock_type_bands([1.0, 2.0, 3.0], [2, 2, 2], source=["core", "ml", "log"])
+    assert [b[3] for b in bands] == [False, True]
+    assert rock_type_readout({"ROCK_TYPE": 2.0}, "ml").endswith("source: ml")
