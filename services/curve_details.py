@@ -56,6 +56,10 @@ def curve_detail_rows(ds) -> List[Dict]:
             if len(finite):
                 row["range"] = (float(finite.min()), float(finite.max()))
             row["unit"] = str((units.get(curve) or {}).get("unit") or "").strip()
+        fill = (getattr(ds, "ml_inputs", None) or {}).get(ctype)
+        if isinstance(fill, dict) and fill.get("model_id"):
+            # The mapping still names the measured curve; the analysis fills its gaps.
+            row["ml_fill"] = str(fill["model_id"])
         rows.append(row)
     return rows
 
@@ -65,7 +69,11 @@ def detail_cells(row: Dict) -> List[str]:
     coverage = "" if row["coverage"] is None else f"{row['coverage'] * 100:.1f} %"
     span = "" if row["range"] is None else f"{_fmt(row['range'][0])} – {_fmt(row['range'][1])}"
     unit = row["unit"] or ("—" if row["curve"] != "None" else "")
-    return [row["type"], row["curve"], unit, coverage, span, row["mapping"]]
+    mapping = row["mapping"]
+    if row.get("ml_fill"):
+        note = f"gaps filled by model {row['ml_fill'][:6]}"
+        mapping = f"{mapping} · {note}" if mapping else note
+    return [row["type"], row["curve"], unit, coverage, span, mapping]
 
 
 def detail_tooltip(row: Dict) -> str:
@@ -80,4 +88,7 @@ def detail_tooltip(row: Dict) -> str:
         parts.append(f"Values on fewer than {LOW_COVERAGE:.0%} of the well's samples")
     if row["curve"] != "None" and not row["unit"]:
         parts.append("The file gives no unit for this curve")
+    if row.get("ml_fill"):
+        parts.append("The analysis reads the measured curve and, where it has no value, the "
+                     f"curve of model {row['ml_fill'][:6]}. Change this in the Machine Learning tab")
     return ". ".join(parts)

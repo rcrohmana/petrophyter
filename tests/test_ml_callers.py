@@ -67,3 +67,14 @@ def test_saturation_height_log_fit_leaves_imputed_samples_out():
     flagged = (ds.results["ML_INPUT_FLAG"] > 0)
     assert flagged.any() and left_out > 0
     assert n_filled > 0 and n_measured > 0
+
+
+def test_curve_mapping_page_shows_the_fill_read_only():
+    from services.curve_details import curve_detail_rows, detail_cells, detail_tooltip
+    model, ds, model_id, _ = model_with_fill()
+    row = next(r for r in curve_detail_rows(ds) if r["type"] == "NPHI")
+    assert row["curve"] == "NPHI"                                 # the measured curve
+    assert detail_cells(row)[-1].endswith(f"gaps filled by model {model_id[:6]}")
+    assert "Machine Learning tab" in detail_tooltip(row)
+    other = next(r for r in curve_detail_rows(ds) if r["type"] == "RHOB")
+    assert "ml_fill" not in other and "filled" not in detail_cells(other)[-1]

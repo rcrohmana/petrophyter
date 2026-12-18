@@ -86,3 +86,34 @@ def test_columns_no_run_consumed_can_be_added_and_stale_ones_are_left_out():
     assert "PERM_ML" in out.columns and len(out) == len(ds.results)
     assert "PERM_ML" not in with_ml_columns(ds, ds.results, stale=["PERM"]).columns
     assert "PERM_ML" not in ds.results.columns                    # the results are not changed
+
+
+def test_export_tab_offers_the_ml_columns_and_leaves_stale_ones_out(qtbot, tmp_path):
+    from ui.tabs.export_tab import ExportTab
+    model, ds = ran("ml_fill_nphi")
+    model.calculated = True
+    n = len(ds.las_data)
+    inject_output(model, ds, "perm", {"PERM_ML": np.full(n, 10.0),
+                                      "PERM_ML_FLAG": np.ones(n, dtype=int)})
+    tab = ExportTab(model)
+    qtbot.addWidget(tab)
+    tab.update_display()
+    assert not tab.ml_check.isHidden() and tab.ml_check.isChecked()
+    tab._prepare_ml()
+    service = tab._service
+    assert service.ml_stale == {ds.key: []}
+    assert service.export_csv_wells([ds], str(tmp_path / "with.csv"))
+    assert "PERM_ML" in pd.read_csv(tmp_path / "with.csv").columns
+    tab.ml_check.setChecked(False)
+    tab._prepare_ml()
+    assert service.ml_stale is None
+    assert service.export_csv_wells([ds], str(tmp_path / "without.csv"))
+    assert "PERM_ML" not in pd.read_csv(tmp_path / "without.csv").columns
+    # A stale output is left out and the tab says so.
+    tab.ml_check.setChecked(True)
+    del model.project.ml["specs"][ds.ml_applied["PERM"]["model_id"]]
+    tab.update_display()
+    tab._prepare_ml()
+    assert "PERM" in service.ml_stale[ds.key] and "left out" in tab.ml_note.text()
+    assert service.export_csv_wells([ds], str(tmp_path / "stale.csv"))
+    assert "PERM_ML" not in pd.read_csv(tmp_path / "stale.csv").columns
