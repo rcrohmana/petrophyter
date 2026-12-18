@@ -38,3 +38,5 @@ Petrophyter is dual-licensed. The applicable license depends on which parts of t
 ## Third-Party Licenses
 
 See [NOTICE](../NOTICE) for the complete list of third-party components and their licenses.
+
+The machine-learning tools use scikit-learn, joblib and threadpoolctl (all BSD 3-Clause). They ship in the release build; the licence text of each pinned version (scikit-learn 1.9.0, joblib 1.5.3, threadpoolctl 3.6.0) is to be confirmed against the package metadata before a release.

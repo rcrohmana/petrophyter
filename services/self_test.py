@@ -283,6 +283,46 @@ def step_lrlc() -> str:
             f"ohm.m, Shell gate ok, deconvolution bed {recovered[0]:.0f} ohm.m, AI = {ai:.1f}, chain ok")
 
 
+def step_ml() -> str:
+    """scikit-learn, joblib and threadpoolctl import; a 20-row HGB and a small RF fit and predict (n_jobs=1) and a training set builds from the synthetic well."""
+    import modules.ml as ml
+
+    frozen = bool(getattr(sys, "frozen", False))
+    if not ml.HAS_SKLEARN and not frozen:
+        return "scikit-learn not installed"
+    # In a frozen app a missing or broken scikit-learn fails the step (the imports raise).
+    import joblib  # noqa: F401
+    import numpy as np
+    import sklearn
+    import threadpoolctl  # noqa: F401
+
+    from modules.ml.dataset import WellInput, build_imputation_set
+    from modules.ml.features import FeatureSpec
+    from modules.ml.models import make_estimator
+
+    rng = np.random.default_rng(3)
+    X = rng.random((20, 3))
+    y = 2.0 * X[:, 0] + X[:, 1]
+    for family, params in (("hgb", {"max_iter": 10, "min_samples_leaf": 2, "early_stopping": False}),
+                           ("rf", {"n_estimators": 5, "min_samples_leaf": 1})):
+        est = make_estimator(family, "perm", params)
+        if hasattr(est, "n_jobs"):
+            est.set_params(n_jobs=1)
+        est.fit(X, y)
+        pred = est.predict(X)
+        if pred.shape != (20,) or not np.all(np.isfinite(pred)):
+            raise RuntimeError(f"{family} returned an unexpected prediction {pred.shape}")
+
+    data = synthetic_well()
+    well = WellInput(key="SELFTEST", display_name="SELFTEST", data=data,
+                     curve_mapping=dict(_FULL_MAPPING))
+    spec = FeatureSpec(curves=("GR", "RHOB", "DT", "RT"))
+    ts = build_imputation_set([well], "NPHI", ("GR", "RHOB", "DT", "RT"), spec)
+    if len(ts) == 0:
+        raise RuntimeError("the imputation training set is empty")
+    return f"scikit-learn {sklearn.__version__}"
+
+
 def step_pipeline() -> str:
     from modules.pipeline import run_pipeline
 
@@ -336,6 +376,7 @@ STEPS: List[Tuple[str, Callable[[], str]]] = [
     ("uncertainty", step_uncertainty),
     ("saturation-height", step_shf),
     ("lrlc", step_lrlc),
+    ("ml", step_ml),
     ("pipeline", step_pipeline),
     ("main window", step_window),
 ]

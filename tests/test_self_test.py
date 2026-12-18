@@ -18,7 +18,19 @@ def test_numeric_steps_pass_in_process():
     detail = self_test.step_lrlc()
     for fragment in ("m/n arrays = scalars", "invasion Rt = 20.00 ohm.m", "Shell gate ok", "chain ok"):
         assert fragment in detail
+    ml_detail = self_test.step_ml()
+    assert ml_detail.startswith("scikit-learn")
     assert self_test.step_pipeline()
+
+
+def test_ml_step_follows_lrlc_and_passes_from_source_without_sklearn(monkeypatch):
+    names = [name for name, _ in self_test.STEPS]
+    assert names.index("ml") == names.index("lrlc") + 1
+    import modules.ml as ml
+
+    monkeypatch.setattr(ml, "HAS_SKLEARN", False)
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    assert self_test.step_ml() == "scikit-learn not installed"
 
 
 def test_synthetic_well_is_deterministic_and_complete():
@@ -66,7 +78,7 @@ def test_main_self_test_runs_end_to_end(tmp_path):
     )
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
-    for step in ("imports", "lapack", "saturation-height", "lrlc", "pipeline", "main window"):
+    for step in ("imports", "lapack", "saturation-height", "lrlc", "ml", "pipeline", "main window"):
         assert f"[self-test] {step}: ok" in proc.stdout, out
     assert log.read_text(encoding="utf-8").strip().splitlines()[-1] == self_test.OK_LINE
 

@@ -56,7 +56,7 @@ def test_verified_entries_have_doi_or_url():
 
 
 def test_seed_table_complete():
-    assert len(REFERENCES) == 41
+    assert len(REFERENCES) == 47
 
 
 def test_refs_for_unknown_key_raises():

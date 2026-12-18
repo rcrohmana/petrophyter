@@ -21,6 +21,10 @@ mpl_datas, mpl_binaries, mpl_hiddenimports = collect_all('matplotlib')
 # must fail instead of shipping an app that falls back to the Classic engine.
 pg_datas, pg_binaries, pg_hiddenimports = collect_all('pyqtgraph')
 
+# scikit-learn drives the ML tab. No try/except: a build without it must fail instead of
+# shipping an app with the ML tab disabled.
+sk_datas, sk_binaries, sk_hiddenimports = collect_all('sklearn')
+
 # lasio for LAS file parsing
 try:
     lasio_datas, lasio_binaries, lasio_hiddenimports = collect_all('lasio')
@@ -54,10 +58,10 @@ if os.path.exists(os.path.join(_mkl_dir, "liblapack.dll")) and not any(
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=mpl_binaries + pg_binaries + lasio_binaries + mkl_binaries,
+    binaries=mpl_binaries + pg_binaries + sk_binaries + lasio_binaries + mkl_binaries,
     datas=[
         ('icons', 'icons'),  # Include icons folder
-    ] + mpl_datas + pg_datas + lasio_datas,
+    ] + mpl_datas + pg_datas + sk_datas + lasio_datas,
     hiddenimports=[
         # PyQt6 core modules only (what we actually use)
         'PyQt6',
@@ -104,7 +108,22 @@ a = Analysis(
         'OpenGL.GL',
         'OpenGL.platform',
         'OpenGL.platform.win32',
-    ] + mpl_hiddenimports + pg_hiddenimports + lasio_hiddenimports,
+
+        # scikit-learn: modules it loads dynamically (insurance; confirm on the first build)
+        'sklearn.ensemble._forest',
+        'sklearn.neighbors._partition_nodes',
+        'sklearn.utils._cython_blas',
+        'sklearn.utils._typedefs',
+        'sklearn.utils._heap',
+        'sklearn.utils._sorting',
+        'sklearn.utils._vector_sentinel',
+        'sklearn.tree._utils',
+        'sklearn.metrics._pairwise_distances_reduction',
+        'scipy.special.cython_special',
+        'threadpoolctl',
+        'joblib',
+    ] + collect_submodules('sklearn.ensemble._hist_gradient_boosting') \
+      + mpl_hiddenimports + pg_hiddenimports + sk_hiddenimports + lasio_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=['installer/rth_mkl_sequential.py'],
@@ -117,6 +136,11 @@ a = Analysis(
         'PyQt5',
         'PySide2',
         'PySide6',
+
+        # scikit-learn test suites and bundled datasets (the app uses none; the self-test
+        # step proves the import chain)
+        'sklearn.tests',
+        'sklearn.datasets',
         
         # =========================================================
         # EXCLUDE UNUSED QT MODULES - Major size reduction
@@ -294,6 +318,12 @@ def should_exclude_data(name):
     """Check if a data file should be excluded."""
     name_lower = name.lower()
     
+    # Exclude scikit-learn test suites (13 MB) and bundled datasets
+    normalized = name_lower.replace('\\', '/')
+    if 'sklearn/datasets/data' in normalized or (
+            'sklearn/' in normalized and '/tests/' in normalized):
+        return True
+
     # Exclude QML files
     if '.qml' in name_lower or '/qml/' in name_lower or '\\qml\\' in name_lower:
         return True

@@ -43,6 +43,18 @@ This software includes the following third-party components:
     Copyright (c) PyOpenGL contributors
     http://pyopengl.sourceforge.net/
 
+11. scikit-learn - BSD 3-Clause License
+    Copyright (c) scikit-learn developers
+    https://scikit-learn.org/
+
+12. joblib - BSD 3-Clause License
+    Copyright (c) 2008-2021, The joblib developers
+    https://joblib.readthedocs.io/
+
+13. threadpoolctl - BSD 3-Clause License
+    Copyright (c) 2019, threadpoolctl contributors
+    https://github.com/joblib/threadpoolctl
+
 ---
 
 For complete license texts of third-party components, please refer to their
