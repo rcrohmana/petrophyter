@@ -241,6 +241,10 @@ def effective_sw(swt, phit, phie):
     return swe
 
 
+# Sw difference below which a Swirr estimate and the measured Sw count as equal.
+SW_TIE_TOLERANCE = 1e-9
+
+
 class PetrophysicsCalculator:
     """
     Petrophysics calculations engine.
@@ -1983,7 +1987,10 @@ class PetrophysicsCalculator:
         sw_a = np.asarray(sw, dtype=float)
         with np.errstate(invalid="ignore"):
             limited = np.minimum(estimate, sw_a)
-            by_sw = estimate > sw_a
+            # Counted only where the estimate is above Sw by more than rounding: a sample
+            # whose estimate equals its Sw is a tie, and which side the last digit falls on
+            # differs between processors.
+            by_sw = estimate > sw_a + SW_TIE_TOLERANCE
             raised = limited < 0.05
             capped = limited > 0.60
         swirr = pd.Series(np.clip(limited, 0.05, 0.60), index=self.data.index)

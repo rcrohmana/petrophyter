@@ -5,8 +5,8 @@
 ## v2.0.0 (Build 20261218) — Current Release
 
 See the [release notes](releases/v2.0.0.md) for details. Machine learning arrives as three optional tools.
-A project that uses none of them calculates as in v1.15.0, with **one message changed** (the pyrite
-"set to zero" count, below).
+A project that uses none of them calculates as in v1.15.0, with **two run messages changed** (two counts
+that depended on rounding, below).
 
 - **Machine Learning tab** (also **Specialized → Machine Learning…**): train, register, apply, retrain and
   discard models. Needs scikit-learn, which the installer now includes.
@@ -27,7 +27,8 @@ A project that uses none of them calculates as in v1.15.0, with **one message ch
   are not; after loading they show **Needs retraining**.
 - **Uncertainty**: model outputs are held fixed in every realisation and listed as not varied.
 - **Pyrite volume**: volumes below zero by less than 1e-9 are still set to zero but no longer counted, so
-  the message no longer differs between computers. Result columns are unchanged.
+  the message no longer differs between computers. The same for the "limited to the measured Sw" count
+  of the hierarchical Swirr, which no longer counts ties. Result columns are unchanged.
 
 ## v1.15.0 (Build 20261115)
 
