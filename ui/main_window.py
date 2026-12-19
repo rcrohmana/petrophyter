@@ -2223,7 +2223,7 @@ class MainWindow(QMainWindow):
     def show_ml(self, task=None, well_key=None):
         """Select the Machine Learning tab (on a task, and with one well ticked)."""
         self.tab_widget.setCurrentWidget(self.ml_tab)
-        if task in ("impute", "perm", "rocktype"):
+        if task in ("impute", "perm", "rocktype", "property"):
             self.ml_tab.set_task(task)
         if well_key:
             self.ml_tab.select_wells([well_key])

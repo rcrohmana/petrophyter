@@ -17,7 +17,8 @@ SYNTHETIC_NOTE = "Synthetic curves, not measurements."
 MODEL_COLUMNS = ["Model", "Task", "Target", "Family", "Training wells", "Features", "Validation",
                  "Held-out metrics", "Uses resistivity", "Display only", "scikit-learn", "Date",
                  "Note"]
-TASK_LABELS = {"impute": "Log imputation", "perm": "Permeability", "rocktype": "Rock type"}
+TASK_LABELS = {"impute": "Log imputation", "perm": "Permeability", "rocktype": "Rock type",
+               "property": "Interpreted property"}
 _UNITS = {"NPHI": "V/V", "RHOB": "G/CC", "DT": "US/F", "GR": "API", "RT": "OHMM"}
 
 
@@ -82,6 +83,10 @@ def ml_curve_descriptions(ds, specs: Optional[dict] = None) -> Dict[str, str]:
             out["ROCK_TYPE_ML"] = f"SYNTHETIC ML-PREDICTED ROCK TYPE ({tail})"
             out["ROCK_TYPE_ML_P"] = "SCORE OF THE PREDICTED ROCK TYPE (UNCALIBRATED)"
             out["ROCK_TYPE_ML_FLAG"] = "ML FLAG 0 NONE 1 OK 2 LOW SCORE OR OUTSIDE TRAINING RANGE"
+        elif record.get("task") == "property":
+            out[ml_name(prefix)] = (f"SYNTHETIC ML-PREDICTED {prefix} FROM LOGS, TRAINED ON RUN "
+                                    f"RESULTS ({tail})")
+            out[flag_name(prefix)] = "ML FLAG 0 NONE 1 IN DOMAIN 2 OUTSIDE TRAINING RANGE"
         else:
             out[ml_name(prefix)] = f"SYNTHETIC ML-PREDICTED {prefix} ({tail})"
             out[flag_name(prefix)] = "ML FLAG 0 NONE 1 IN DOMAIN 2 OUTSIDE TRAINING RANGE"
@@ -94,7 +99,10 @@ def ml_curve_descriptions(ds, specs: Optional[dict] = None) -> Dict[str, str]:
 
 def ml_units() -> Dict[str, str]:
     """LAS units of the ``<CURVE>_ML`` and ``<CURVE>_FILLED`` columns."""
+    from modules.ml import PROPERTY_TARGETS
     out = {"PERM_ML": "MD"}
+    for ctype in PROPERTY_TARGETS:
+        out[ml_name(ctype)] = "V/V"
     for ctype, unit in _UNITS.items():
         out[ml_name(ctype)] = unit
         out[filled_name(ctype)] = unit
@@ -137,6 +145,27 @@ def consumed_model_ids(wells) -> List[str]:
             if isinstance((ml or {}).get(key), dict):
                 ids.append(str(ml[key].get("model_id")))
     return list(dict.fromkeys(i for i in ids if i and i != "None"))
+
+
+def with_property_columns(ds, frame: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
+    """``frame`` (a well's results) plus its interpreted-property predictions, for display.
+
+    ``VSH_ML``, ``PHIE_ML``, ``PHIT_ML`` and ``SW_ML`` are drawn beside the run's own curves;
+    nothing is written to the results. ``frame`` itself comes back when the well has none.
+    """
+    out = getattr(ds, "ml_outputs", None)
+    applied = getattr(ds, "ml_applied", None) or {}
+    if out is None or frame is None or len(out) != len(frame):
+        return frame
+    names = [ml_name(prefix) for prefix, record in applied.items()
+             if record.get("task") == "property" and ml_name(prefix) in out.columns
+             and ml_name(prefix) not in frame.columns]
+    if not names:
+        return frame
+    result = frame.copy()
+    for name in names:
+        result[name] = out[name].to_numpy()
+    return result
 
 
 def with_ml_columns(ds, frame: pd.DataFrame, stale: Optional[Iterable[str]] = None

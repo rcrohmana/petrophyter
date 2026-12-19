@@ -161,6 +161,8 @@ def is_display_only(task: str, target: str, features, feature_spec: FeatureSpec)
     """
     from modules.ml import RUN_INPUT_TYPES
 
+    if task == "property":          # VSH_ML, PHIE_ML, PHIT_ML, SW_ML: display, QC and export
+        return True
     if any(is_synthetic(f) for f in features):
         return True
     return task == "impute" and target not in RUN_INPUT_TYPES

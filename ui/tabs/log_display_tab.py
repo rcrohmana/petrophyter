@@ -628,8 +628,12 @@ class LogDisplayTab(QWidget):
         self.interactive_log.rt_margin_min, self.interactive_log.rt_count = (
             self._rock_type_options())
 
+        # The well's interpreted-property predictions are drawn beside the run's curves.
+        from modules.ml.provenance import with_property_columns
+        frame = with_property_columns(self.model.active_well, self.model.results)
+
         # Get custom curve config with HCPV mode
-        columns = self.model.results.columns.tolist()
+        columns = frame.columns.tolist()
         custom_config = None
 
         if hasattr(self, "show_hcpv_check"):
@@ -642,9 +646,9 @@ class LogDisplayTab(QWidget):
 
         # Plot curves
         if custom_config:
-            self.interactive_log.plot_curves(self.model.results, custom_config)
+            self.interactive_log.plot_curves(frame, custom_config)
         else:
-            self.interactive_log.plot_curves(self.model.results)
+            self.interactive_log.plot_curves(frame)
 
         # Add formation tops if enabled
         if self.show_tops_check.isChecked() and self.model.formation_tops:

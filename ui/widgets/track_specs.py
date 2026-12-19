@@ -161,7 +161,7 @@ def curve_spec(track: str, name: str) -> Optional[CurveSpec]:
 # Residual track (Sw - Sw SHF): title and fixed x range
 SHF_RESID_TITLE = "Sw − Sw SHF"
 SHF_RESID_RANGE = (-0.5, 0.5)
-NON_METHOD_SW_COLUMNS = ("SW_SHF", "SW_SHF_RESID", "SW_PAY", "SW_BASE")
+NON_METHOD_SW_COLUMNS = ("SW_SHF", "SW_SHF_RESID", "SW_PAY", "SW_BASE", "SW_ML", "SW_ML_FLAG")
 # Curves that are read at the crosshair only (not drawn in the Classic view).
 READOUT_ONLY_COLUMNS = {"VPYR": "v/v", "QV_EST": "meq/cc", "M_VAR": "", "N_VAR": "",
                         "DI_INV": "in", "AI": "(g/cc)(m/s)", "VPVS": ""}

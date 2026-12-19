@@ -21,6 +21,7 @@ DEPTH_NOTE = "core and log depths are assumed aligned; no depth shift was applie
 
 GATES = {
     "impute": {"min_rows": 500, "warn_rows": 2000, "warn_wells": 2},
+    "property": {"min_rows": 500, "warn_rows": 2000, "warn_wells": 2},
     "perm": {"min_rows": 30, "warn_rows": 100, "warn_well_rows": 10},
     "rocktype": {"min_rows": 30, "min_classes": 2, "min_class_rows": 8, "warn_class_rows": 15},
 }
@@ -178,6 +179,58 @@ def build_imputation_set(wells: Sequence[WellInput], target: str, features: Sequ
     return _finish(parts, names, excluded, notes, well_notes, "impute", target, ftypes)
 
 
+PROPERTY_NOTE = ("trained on the results of the training wells' last run: the model reproduces "
+                 "that interpretation from the logs, it does not check it")
+
+
+def build_property_set(wells: Sequence[WellInput], target: str, features: Sequence[str],
+                       spec: FeatureSpec) -> TrainingSet:
+    """One row per log sample where the last run gave the property and every feature is finite.
+
+    The label is the run's own result (``VSH``, ``PHIE``, ``PHIT`` or ``SW``). Features are
+    measured curves only: a derived feature would be the label's own ingredients. Samples whose
+    result rests on a modelled input are left out.
+    """
+    target = str(target).upper()
+    spec = FeatureSpec(curves=tuple(features), extra=spec.extra, derived=(),
+                       log_rt=spec.log_rt, allow_synthetic=False, smooth_ft=spec.smooth_ft)
+    well_notes: List[str] = []
+    training = []
+    for well in wells:
+        res = well.results
+        if res is None or target not in res.columns or len(res) != len(well.data):
+            well_notes.append(f"{well.display_name}: no {target} from a run; it contributes no "
+                              "training rows (run the well first)")
+            continue
+        training.append(well)
+    ftypes, notes = plan_features(training, spec, None)
+    names = [column_name(t, spec) for t in ftypes]
+    excluded: Dict[str, int] = {}
+    parts = []
+    for well in training:
+        res = well.results
+        y = pd.to_numeric(res[target], errors="coerce").to_numpy(dtype=float)
+        modelled = (pd.to_numeric(res["ML_INPUT_FLAG"], errors="coerce").fillna(0).to_numpy() > 0
+                    if "ML_INPUT_FLAG" in res.columns else np.zeros(len(y), dtype=bool))
+        X = feature_frame(well, ftypes, spec)
+        has_y = np.isfinite(y)
+        complete = np.isfinite(X.to_numpy(dtype=float)).all(axis=1) if names else np.zeros(len(y), bool)
+        keep = has_y & complete & ~modelled
+        _add(excluded, "target_missing", (~has_y).sum())
+        _add(excluded, "modelled_input", (has_y & modelled).sum())
+        _add(excluded, "incomplete_features", (has_y & ~modelled & ~complete).sum())
+        if not keep.any():
+            well_notes.append(f"{well.display_name}: no sample with {target} and every feature")
+            continue
+        zone = (well.zones.reindex(well.data.index).to_numpy(dtype=object)[keep]
+                if well.zones is not None else np.full(int(keep.sum()), None, dtype=object))
+        depth = pd.to_numeric(well.data["DEPTH"], errors="coerce").to_numpy(dtype=float)[keep]
+        parts.append((X[keep].reset_index(drop=True), pd.Series(y[keep]),
+                      pd.Series(np.full(int(keep.sum()), well.key, dtype=object)),
+                      pd.Series(depth), pd.DataFrame({"zone": zone, "source": "run"})))
+    return _finish(parts, names, excluded, notes, well_notes, "property", target, ftypes)
+
+
 def _core_rows(well: WellInput, ftypes, spec, max_dist_ft, core_settings):
     """Valid plugs of one well with log features at their depth: (table, X) or None."""
     table, _ = build_core_table([well.core], core_settings)
@@ -308,13 +361,14 @@ def check_gates(ts: TrainingSet, rock_types: Optional[dict] = None) -> Tuple[Lis
     per_well = ts.groups.value_counts() if n else pd.Series(dtype=int)
     if not ts.features:
         blockers.append("no feature is available in every training well")
-    if ts.task == "impute":
+    if ts.task in ("impute", "property"):
         if n < g["min_rows"]:
             blockers.append(f"{n} valid training samples; at least {g['min_rows']} are needed")
         elif n < g["warn_rows"]:
             warns.append(f"only {n} training samples (fewer than {g['warn_rows']})")
         if n and len(per_well) < g["warn_wells"]:
-            warns.append("only one well has the target curve")
+            warns.append("only one well has the target curve" if ts.task == "impute"
+                         else "only one well has results for the target")
     elif ts.task == "perm":
         if n < g["min_rows"]:
             blockers.append(f"{n} usable core plugs; at least {g['min_rows']} are needed")

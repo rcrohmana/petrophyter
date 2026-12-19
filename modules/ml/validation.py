@@ -185,7 +185,7 @@ def _baseline_predictions(ts, fold: Fold, task: str) -> Dict[str, np.ndarray]:
                 out["log cutoffs"] = log
         return out
     out["mean"] = np.full(len(fold.test), float(np.mean(y[fold.train])) if len(fold.train) else np.nan)
-    if task == "impute":
+    if task in ("impute", "property"):
         from sklearn.linear_model import Ridge
         from sklearn.pipeline import make_pipeline
         from sklearn.preprocessing import StandardScaler

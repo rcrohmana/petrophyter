@@ -17,7 +17,7 @@ from typing import Dict, List, Optional, Sequence
 import pandas as pd
 from PyQt6.QtCore import QObject, QRunnable, QThreadPool, pyqtSignal
 
-from modules.ml import HAS_SKLEARN, RUN_INPUT_TYPES
+from modules.ml import HAS_SKLEARN, RUN_INPUT_TYPES, TARGET_TASKS
 from modules.ml.config import PERM_ML_COLUMN, PERM_PRIMARY_ML, ml_defaults, propagation
 from modules.ml.dataset import WellInput
 from modules.ml.inputs import name_collisions, output_available
@@ -102,6 +102,13 @@ def status_of(model, model_id: str) -> str:
         return STATUS_NEEDS_RETRAINING
     trained = model_id in model.project.ml_models
     current = model._rock_types_content_hash() if spec.task == "rocktype" else None
+    if spec.task == "property":
+        # The labels are the training wells' results: a parameter change there makes it stale.
+        from modules.ml.registry import content_hash
+        wells = {str(ds.key): ds for ds in model.project.wells}
+        if all(k in wells for k in spec.training_wells):
+            current = content_hash({k: model.well_params_hash(wells[k], include_ml=False)
+                                    for k in spec.training_wells})
     return model_status(spec, trained, current)
 
 
@@ -109,7 +116,7 @@ def apply_refusal(ds, spec: MLSpec) -> Optional[str]:
     """Why ``spec`` cannot be applied to ``ds``, or None."""
     if ds.las_data is None:
         return "no log data"
-    if spec.task == "impute":
+    if spec.task in TARGET_TASKS:
         clash = name_collisions(ds.las_data.columns, spec.target)
         if clash:
             return (f"the well already has a curve named {', '.join(clash)}; rename it before "
@@ -300,11 +307,11 @@ def request_from_spec(model, spec: MLSpec) -> MLRequest:
 
     v = spec.validation or {}
     return MLRequest(
-        task=spec.task, target=spec.target if spec.task == "impute" else "", family=spec.family,
+        task=spec.task, target=spec.target if spec.task in TARGET_TASKS else "", family=spec.family,
         params=dict(spec.params), random_state=int(spec.random_state),
         feature_spec=spec.feature_spec_obj, scheme=v.get("scheme"), k=int(v.get("k", 5)),
         gap_ft=float(v.get("gap_ft", 10.0)), max_dist_ft=float(v.get("max_dist_ft", 2.0)),
-        rock_types=model.project.rock_types if spec.task != "impute" else None,
+        rock_types=model.project.rock_types if spec.task not in TARGET_TASKS else None,
         app_version=APP_VERSION)
 
 

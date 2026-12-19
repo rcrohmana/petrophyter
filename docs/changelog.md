@@ -17,6 +17,8 @@ that depended on rounding, below).
   permeability** and `PERM_ML` a permeability source of the saturation-height tool.
 - **Rock types**: a classifier trained on core rock types can propagate them in place of the log cutoffs.
   Core labels still take precedence.
+- **Interpreted properties**: a model can learn the VSH, PHIE, PHIT or SW of wells already run and
+  predict it from the logs (`VSH_ML`, `PHIE_ML`, `PHIT_ML`, `SW_ML`), for display, QC and export.
 - **Validation by well**: a model is scored on wells it was not trained on; the model card shows the score
   per well, a baseline and every warning, with predicted-vs-observed and residual-vs-depth plots of the
   held-out samples, and feature importance on request.

@@ -14,7 +14,11 @@ except Exception:                      # ImportError, or a DLL load failure in a
     HAS_SKLEARN = False
     SKLEARN_VERSION = ""
 
-TASKS = ("impute", "perm", "rocktype")
+TASKS = ("impute", "perm", "rocktype", "property")
+# Interpreted properties a model can reproduce from the logs (trained on the results of a run).
+PROPERTY_TARGETS = ("VSH", "PHIE", "PHIT", "SW")
+# Tasks whose model is named by a target curve.
+TARGET_TASKS = ("impute", "property")
 # Curve types a filled curve may replace in a run. A filled GR or RT carries a stated risk
 # (``MLSpec.risks``): it is shown where the curve is switched on and in every run that uses it.
 RUN_INPUT_TYPES = ("NPHI", "RHOB", "DT", "GR", "RT")

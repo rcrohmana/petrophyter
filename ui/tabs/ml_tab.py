@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QTableWidget, QVBoxLayout, QWidget)
 
 import modules.ml as ml_pkg
-from modules.ml import IMPUTE_TARGETS
+from modules.ml import IMPUTE_TARGETS, PROPERTY_TARGETS, TARGET_TASKS
 from modules.ml.dataset import GATES, check_gates
 from modules.ml.features import DERIVED_TYPES, EXTRA_TYPES, MAPPED_TYPES, RT_NOTE, FeatureSpec
 from modules.ml.models import DEFAULT_FAMILY, DEFAULT_PARAMS, FAMILY_LABELS, families_for
@@ -40,7 +40,10 @@ logger = logging.getLogger(__name__)
 PLACEHOLDER_TITLE = "Machine learning is not available"
 PLACEHOLDER_TEXT = "scikit-learn is not available in this installation."
 NOT_REGISTERED = "Not registered"
-TASKS = (("Log imputation", "impute"), ("Permeability", "perm"), ("Rock type", "rocktype"))
+TASKS = (("Log imputation", "impute"), ("Permeability", "perm"), ("Rock type", "rocktype"),
+         ("Interpreted property", "property"))
+PROPERTY_HINT = ("The model learns the VSH, PHIE, PHIT or SW of the training wells' last run and "
+                 "predicts it from the logs. Its output is for display, QC and export.")
 MODEL_COLUMNS = ("Model", "Task", "Target", "Family", "Status", "Validation", "Applied to")
 SCHEMES = (("Automatic", None),) + tuple((label, key) for key, label in SCHEME_LABELS.items())
 RISK_TARGETS = ("GR", "RT")      # may feed the analysis; the card and the run say the risk
@@ -163,9 +166,7 @@ class MLTab(QWidget):
             self.task_combo.addItem(label, key)
         form.addRow("Task", self.task_combo)
         self.target_combo = QComboBox()
-        for t in IMPUTE_TARGETS:
-            self.target_combo.addItem(t + (" (read the risk on the card)" if t in RISK_TARGETS
-                                           else ""), t)
+        self._fill_targets("impute")
         self.target_label = QLabel("Target curve")
         form.addRow(self.target_label, self.target_combo)
         self.family_combo = QComboBox()
@@ -285,12 +286,29 @@ class MLTab(QWidget):
         self.use_panel.navigate_requested.connect(self.navigate_requested.emit)
         return w
 
+    def _fill_targets(self, task: str) -> None:
+        """Target choices of the task: log curves to impute, or interpreted properties."""
+        keep = self.target_combo.currentData()
+        self.target_combo.blockSignals(True)
+        self.target_combo.clear()
+        if task == "property":
+            for t in PROPERTY_TARGETS:
+                self.target_combo.addItem(t, t)
+        else:
+            for t in IMPUTE_TARGETS:
+                self.target_combo.addItem(
+                    t + (" (read the risk on the card)" if t in RISK_TARGETS else ""), t)
+        index = self.target_combo.findData(keep)
+        self.target_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.target_combo.blockSignals(False)
+        self.target_combo.setToolTip(PROPERTY_HINT if task == "property" else "")
+
     # ------------------------------------------------------------------ selections
     def task(self) -> str:
         return self.task_combo.currentData()
 
     def target(self) -> str:
-        return self.target_combo.currentData() if self.task() == "impute" else ""
+        return self.target_combo.currentData() if self.task() in TARGET_TASKS else ""
 
     def selected_keys(self) -> List[str]:
         return [self.well_list.item(i).data(Qt.ItemDataRole.UserRole)
@@ -341,7 +359,8 @@ class MLTab(QWidget):
             random_state=self.seed_spin.value(), feature_spec=self.feature_spec(),
             scheme=self.scheme_combo.currentData(), k=self.blocks_spin.value(),
             gap_ft=self.gap_spin.value(), max_dist_ft=self.match_spin.value(),
-            rock_types=rock_types if task != "impute" else None, app_version=_app_version())
+            rock_types=rock_types if task not in TARGET_TASKS else None,
+            app_version=_app_version())
 
     # ------------------------------------------------------------------ control refresh
     def _fill_families(self):
@@ -387,6 +406,10 @@ class MLTab(QWidget):
                 if t == target:
                     entry.setFlags(entry.flags() & ~Qt.ItemFlag.ItemIsEnabled)
                     entry.setToolTip("the target curve is never a feature")
+                elif t in DERIVED_TYPES and self.task() == "property":
+                    entry.setCheckState(Qt.CheckState.Unchecked)
+                    entry.setFlags(entry.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+                    entry.setToolTip("a property model reads measured curves only")
                 elif t == "RT":
                     entry.setToolTip(RT_NOTE)
                 elif t in DERIVED_TYPES:
@@ -398,6 +421,7 @@ class MLTab(QWidget):
     def _on_task_changed(self, *_):
         if self._updating:
             return
+        self._fill_targets(self.task())
         self._on_task_changed_visibility()
         self._fill_families()
         self._refresh_features()
@@ -435,6 +459,11 @@ class MLTab(QWidget):
                 n = int(ds.las_data[name].notna().sum())
                 return f"{rows} rows, {target} present on {n}"
             return f"{rows} rows, no {target} curve"
+        if task == "property":
+            res = ds.results
+            if res is not None and target in res.columns and len(res) == rows:
+                return f"{rows} rows, {target} from the last run on {int(res[target].notna().sum())}"
+            return f"{rows} rows, no {target} yet (run the well)"
         from modules.rock_typing import well_core_input
         core = well_core_input(ds)
         if core is None:
@@ -476,7 +505,8 @@ class MLTab(QWidget):
             lines.append("Cannot train: " + "; ".join(reasons))
         elif ts is not None:
             g = GATES[ts.task]
-            unit = {"impute": "samples", "perm": "plugs", "rocktype": "labelled plugs"}[ts.task]
+            unit = {"impute": "samples", "perm": "plugs", "rocktype": "labelled plugs",
+                    "property": "samples"}[ts.task]
             lines.append(f"Ready: {len(ts)} {unit} from {len(ts.wells)} well(s); "
                          f"at least {g['min_rows']} are needed.")
         lines += warns
@@ -605,7 +635,7 @@ class MLTab(QWidget):
         for r, (mid, spec, pending) in enumerate(rows):
             status = NOT_REGISTERED if pending else svc.status_of(self.model, mid)
             applied = self._applied_text(mid, spec)
-            cells = (mid, TASK_TITLES.get(spec.task, spec.task), spec.target if spec.task == "impute" else "",
+            cells = (mid, TASK_TITLES.get(spec.task, spec.task), spec.target if spec.task in TARGET_TASKS else "",
                      FAMILY_LABELS.get(spec.family, spec.family),
                      status, SCHEME_LABELS.get((spec.card or {}).get("scheme"), ""), applied)
             for c, text in enumerate(cells):
@@ -844,7 +874,8 @@ class MLTab(QWidget):
         self.refresh_gates()
 
     def _on_task_changed_visibility(self):
-        impute = self.task() == "impute"
+        impute = self.task() in TARGET_TASKS
+        self.target_label.setText("Target property" if self.task() == "property" else "Target curve")
         self.target_combo.setVisible(impute)
         self.target_label.setVisible(impute)
         self.match_spin.setVisible(not impute)

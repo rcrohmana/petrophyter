@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
@@ -417,3 +418,39 @@ def test_risk_is_shown_beside_the_switch_and_on_the_card(qtbot, window):
     panel = tab.use_panel
     assert not panel.risk_label.isHidden() and panel.risk_label.text().startswith(RISK_HEADING)
     assert RISK_RT in panel.risk_label.text() and not panel.well_table.isHidden()
+
+
+def test_interpreted_property_task_trains_from_the_last_run(qtbot, window):
+    from PyQt6.QtCore import Qt as _Qt
+    tab = _add_wells(window)
+    tab.set_task("property")
+    assert [tab.target_combo.itemData(i) for i in range(tab.target_combo.count())] == [
+        "VSH", "PHIE", "PHIT", "SW"]
+    assert not tab.target_combo.isHidden() and tab.target_label.text() == "Target property"
+    tab.target_combo.setCurrentIndex(tab.target_combo.findData("PHIE"))
+    assert "run the well" in tab.well_list.item(0).text()
+    _ridge(tab)
+    assert not tab.train_button.isEnabled()                    # no well has results yet
+    for ds in window.model.project.wells:
+        d = ds.las_data
+        ds.results = pd.DataFrame({"DEPTH": d["DEPTH"].to_numpy(),
+                                   "PHIE": np.clip((2.65 - d["RHOB"].to_numpy()) / 1.65, 0, 0.4)})
+    tab.update_display()
+    tab.set_task("property")
+    tab.target_combo.setCurrentIndex(tab.target_combo.findData("PHIE"))
+    assert "PHIE from the last run" in tab.well_list.item(0).text()
+    derived = [tab.feature_list.item(i) for i in range(tab.feature_list.count())
+               if tab.feature_list.item(i).text() in ("VSH", "PHIE")]
+    assert derived and not any(e.flags() & _Qt.ItemFlag.ItemIsEnabled for e in derived)
+    mid = _train_and_register(qtbot, tab)
+    spec = svc.spec_of(window.model, mid)
+    assert spec.task == "property" and spec.target == "PHIE" and spec.display_only
+    assert _status_texts(tab) == ["Display only"]
+    assert "Interpreted property PHIE" in tab.card_view.title_label.text()
+    assert len(tab.card_view.plot.figure.axes) == 2            # regression plots
+    # The labels are the training wells' results: a parameter change there makes it stale.
+    window.model.rw = window.model.rw * 2
+    assert svc.status_of(window.model, mid) == "Stale"
+    # Back to imputation: the log curves are offered again.
+    tab.set_task("impute")
+    assert tab.target_combo.itemData(0) == "NPHI"

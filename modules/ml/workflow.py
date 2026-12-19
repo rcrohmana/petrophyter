@@ -8,9 +8,10 @@ from typing import Callable, Dict, List, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from modules.ml import FLAG_NONE, FLAG_REDUCED, SKLEARN_VERSION
+from modules.ml import FLAG_NONE, FLAG_REDUCED, SKLEARN_VERSION, TARGET_TASKS
 from modules.ml.dataset import (
-    DEPTH_NOTE, TrainingSet, WellInput, build_imputation_set, build_perm_set, build_rocktype_set,
+    DEPTH_NOTE, PROPERTY_NOTE, TrainingSet, WellInput, build_imputation_set, build_perm_set,
+    build_property_set, build_rocktype_set,
     check_gates)
 from modules.ml.features import (
     FeatureSpec, column_name, domain_of_applicability, dominant_out_of_domain, feature_frame,
@@ -72,6 +73,8 @@ def build_set(request: MLRequest, wells: Sequence[WellInput]) -> TrainingSet:
     wells = sorted(wells, key=lambda w: str(w.key))     # row order must not depend on the caller
     if request.task == "impute":
         return build_imputation_set(wells, request.target, spec.curves, spec)
+    if request.task == "property":
+        return build_property_set(wells, request.target, spec.curves, spec)
     if request.task == "perm":
         settings = (request.rock_types or {}).get("settings")
         return build_perm_set(wells, spec.curves, spec, request.max_dist_ft, settings)
@@ -112,7 +115,9 @@ def train(request: MLRequest, wells: Sequence[WellInput],
     target = ts.target
     display = is_display_only(request.task, target, ts.features, request.feature_spec)
     notes = [DOMAIN_NOTE]
-    if request.task != "impute":
+    if request.task == "property":
+        notes.append(PROPERTY_NOTE)
+    elif request.task != "impute":
         from modules.rock_typing import OVERBURDEN_NOTE
         notes += [DEPTH_NOTE, SUPPORT_NOTE, OVERBURDEN_NOTE, "core permeability is horizontal"]
     if is_classifier(request.task):
@@ -139,7 +144,7 @@ def train(request: MLRequest, wells: Sequence[WellInput],
                   "max_dist_ft": request.max_dist_ft}
     if request.task == "rocktype":
         inputs_hash = rock_types_hash(request.rock_types)
-    elif request.feature_spec.derived:
+    elif request.feature_spec.derived or request.task == "property":
         inputs_hash = content_hash({w.key: w.params_hash for w in wells if w.key in wells_used})
     else:
         inputs_hash = ""
@@ -165,11 +170,11 @@ PREFIX = {"perm": "PERM", "rocktype": "ROCK_TYPE"}
 
 
 def output_prefix(spec: MLSpec) -> str:
-    return spec.target if spec.task == "impute" else PREFIX[spec.task]
+    return spec.target if spec.task in TARGET_TASKS else PREFIX[spec.task]
 
 
 def output_columns(spec: MLSpec) -> List[str]:
-    if spec.task == "impute":
+    if spec.task in TARGET_TASKS:
         return [ml_name(spec.target), flag_name(spec.target)]
     if spec.task == "perm":
         return ["PERM_ML", "PERM_ML_FLAG"]
@@ -235,6 +240,13 @@ def apply_model(model: TrainedModel, well: WellInput, options: Optional[dict] = 
         frame[flag_name(spec.target)] = flag.astype(int)
         stats["n_measured"] = int(measured.sum())
         predicted = np.isfinite(value) & ~measured if opts["mode"] == "fill" else np.isfinite(value)
+    elif spec.task == "property":
+        # A fraction: kept inside 0..1. Predicted everywhere, beside the run's own curve.
+        clipped = np.isfinite(value) & ((value < 0.0) | (value > 1.0))
+        frame[ml_name(spec.target)] = np.where(np.isfinite(value), np.clip(value, 0.0, 1.0), np.nan)
+        frame[flag_name(spec.target)] = flag.astype(int)
+        stats["n_clipped"] = int(clipped.sum())
+        predicted = np.isfinite(value)
     elif spec.task == "perm":
         with np.errstate(over="ignore", invalid="ignore"):
             k = np.power(10.0, value)

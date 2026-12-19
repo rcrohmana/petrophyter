@@ -13,7 +13,8 @@ from themes.colors import get_plot_chrome, get_plot_color
 from .lrlc_common import fmt, item, make_table, note
 from .plot_widget import PlotWidget
 
-TASK_TITLES = {"impute": "Log imputation", "perm": "Permeability", "rocktype": "Rock type"}
+TASK_TITLES = {"impute": "Log imputation", "perm": "Permeability", "rocktype": "Rock type",
+               "property": "Interpreted property"}
 REGRESSION_COLUMNS = ("Held-out", "Samples", "RMSE", "R2", "MAE", "Bias", "Spearman")
 PERM_EXTRA = ("Within 2x", "Within 3x")
 CLASS_COLUMNS = ("Held-out", "Samples", "Macro F1", "Balanced accuracy", "Accuracy")
@@ -22,7 +23,7 @@ PLOT_MIN_HEIGHT = 320
 PLOTS_NOT_KEPT = ("The predicted-vs-observed and residual plots need the held-out predictions, "
                   "which are not saved in the session file. Retrain the model to see them.")
 WELL_COLOR_KEYS = ("PAY", "SW_ARCHIE", "BVW", "LRLC_FLAG", "GR", "NPHI", "RHOB", "DT")
-HEADLINE_KEY = {"impute": "rmse", "perm": "rmse", "rocktype": "macro_f1"}
+HEADLINE_KEY = {"impute": "rmse", "perm": "rmse", "rocktype": "macro_f1", "property": "rmse"}
 
 
 def unit_of(value):
@@ -111,7 +112,7 @@ class ModelCardView(QWidget):
         card = spec.card or {}
         self.title_label.setText(
             f"Model {spec.model_id}: {TASK_TITLES.get(spec.task, spec.task)}"
-            + (f" {spec.target}" if spec.task == "impute" else "")
+            + (f" {spec.target}" if spec.task in ("impute", "property") else "")
             + f", {FAMILY_LABELS.get(spec.family, spec.family)}")
         scheme = card.get("scheme") or ""
         self.banner_label.setText(SINGLE_WELL_BANNER if scheme == "block" else "")
