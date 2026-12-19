@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
@@ -58,6 +58,8 @@ class MLRequest:
     rock_types: Optional[dict] = None           # Project.rock_types (rocktype task)
     masked_gap: bool = True
     app_version: str = ""
+    # Wells held out as a blind test: never trained on, scored once with the final model.
+    blind_wells: tuple = ()
 
 
 @dataclass
@@ -70,7 +72,9 @@ class TrainingResult:
 
 def build_set(request: MLRequest, wells: Sequence[WellInput]) -> TrainingSet:
     spec = request.feature_spec
-    wells = sorted(wells, key=lambda w: str(w.key))     # row order must not depend on the caller
+    blind = {str(k) for k in request.blind_wells}
+    wells = sorted((w for w in wells if str(w.key) not in blind),
+                   key=lambda w: str(w.key))            # row order must not depend on the caller
     if request.task == "impute":
         return build_imputation_set(wells, request.target, spec.curves, spec)
     if request.task == "property":
@@ -82,6 +86,52 @@ def build_set(request: MLRequest, wells: Sequence[WellInput]) -> TrainingSet:
         rt_set = ((request.rock_types or {}).get("sets") or {}).get("*")
         return build_rocktype_set(wells, spec.curves, spec, request.max_dist_ft, rt_set)
     raise ValueError(f"unknown task: {request.task}")
+
+
+def score_blind(request: MLRequest, wells: Sequence[WellInput], ts: TrainingSet, estimator):
+    """Score the final model on the blind wells: ``(metrics by well, notes, predictions)``.
+
+    A blind well is assembled like a training well, with the features the model was trained
+    on. A well that cannot supply them, or has no usable row, is named in the notes.
+    """
+    from modules.ml.features import DERIVED_TYPES
+    from modules.ml.validation import classification_metrics, regression_metrics
+
+    by_key = {str(w.key): w for w in wells}
+    fs = request.feature_spec
+    fixed = replace(fs, curves=tuple(f for f in ts.features if f not in DERIVED_TYPES), extra=(),
+                    derived=tuple(f for f in ts.features if f in DERIVED_TYPES))
+    one = replace(request, blind_wells=(), feature_spec=fixed)
+    metrics: Dict[str, dict] = {}
+    notes: List[str] = []
+    rows = []
+    classes = sorted(int(c) for c in pd.unique(ts.y)) if is_classifier(request.task) else None
+    for key in dict.fromkeys(str(k) for k in request.blind_wells):
+        well = by_key.get(key)
+        if well is None:
+            notes.append(f"blind test well {key} is not in the project; not scored")
+            continue
+        bs = build_set(one, [well])
+        if tuple(bs.features) != tuple(ts.features):
+            missing = [f for f in ts.features if f not in bs.features]
+            notes.append(f"blind test well {well.display_name} cannot be scored: it lacks "
+                         f"{', '.join(missing) or 'a feature'}")
+            continue
+        if len(bs) == 0:
+            notes.append(f"blind test well {well.display_name} cannot be scored: no usable sample")
+            continue
+        X = bs.X[list(ts.X.columns)].to_numpy(dtype=float)
+        obs = bs.y.to_numpy()
+        pred = estimator.predict(X)
+        if classes is not None:
+            metrics[key] = classification_metrics(obs, np.asarray(pred).astype(int), None, classes)
+        else:
+            metrics[key] = regression_metrics(obs, pred, log10_target=(request.task == "perm"))
+        rows.append(pd.DataFrame({"fold": "blind", "well": f"{key} (blind)",
+                                  "depth": bs.depth.to_numpy(dtype=float), "obs": obs,
+                                  "pred": pred}))
+    predictions = pd.concat(rows, ignore_index=True) if rows else None
+    return metrics, notes, predictions
 
 
 def train(request: MLRequest, wells: Sequence[WellInput],
@@ -110,6 +160,12 @@ def train(request: MLRequest, wells: Sequence[WellInput],
     estimator = fit(make_estimator(request.family, request.task, params, request.random_state),
                     ts.X.to_numpy(dtype=float), ts.y.to_numpy(), cancel)
     domain = domain_of_applicability(ts.X)
+    blind_metrics, blind_notes, blind_rows = ({}, [], None)
+    if request.blind_wells:
+        say("Scoring the blind test wells...", 95)
+        blind_metrics, blind_notes, blind_rows = score_blind(request, wells, ts, estimator)
+        if blind_rows is not None:
+            cv.predictions = pd.concat([cv.predictions, blind_rows], ignore_index=True)
     spec_dict = request.feature_spec.to_dict()
     wells_used = ts.wells
     target = ts.target
@@ -137,11 +193,13 @@ def train(request: MLRequest, wells: Sequence[WellInput],
         classes=(sorted(int(c) for c in pd.unique(ts.y)) if is_classifier(request.task) else []),
         gr_ranges=gr_ranges, excluded=dict(ts.excluded), feature_notes=list(ts.feature_notes),
         well_notes=list(ts.well_notes), warnings=list(cv.warnings) + list(gate_warnings),
-        notes=notes, n_iter=n_iter_of(estimator),
+        notes=notes, n_iter=n_iter_of(estimator), blind=blind_metrics, blind_notes=blind_notes,
         refs=REFS.get(request.family, []) + COMMON_REFS
         + (["amaefule1993"] if request.task == "rocktype" else []))
     validation = {"scheme": cv.scheme, "k": request.k, "gap_ft": request.gap_ft,
                   "max_dist_ft": request.max_dist_ft}
+    if request.blind_wells:
+        validation["blind_wells"] = [str(k) for k in request.blind_wells]
     if request.task == "rocktype":
         inputs_hash = rock_types_hash(request.rock_types)
     elif request.feature_spec.derived or request.task == "property":

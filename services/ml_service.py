@@ -312,7 +312,7 @@ def request_from_spec(model, spec: MLSpec) -> MLRequest:
         feature_spec=spec.feature_spec_obj, scheme=v.get("scheme"), k=int(v.get("k", 5)),
         gap_ft=float(v.get("gap_ft", 10.0)), max_dist_ft=float(v.get("max_dist_ft", 2.0)),
         rock_types=model.project.rock_types if spec.task not in TARGET_TASKS else None,
-        app_version=APP_VERSION)
+        app_version=APP_VERSION, blind_wells=tuple(v.get("blind_wells") or ()))
 
 
 def missing_wells(model, spec: MLSpec) -> List[str]:
