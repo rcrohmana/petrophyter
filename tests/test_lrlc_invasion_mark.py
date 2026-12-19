@@ -137,7 +137,7 @@ def test_an_unmarked_run_is_unchanged():
 
 # ---- session format ------------------------------------------------------------------------
 def test_session_version_constant():
-    assert SessionService.SESSION_VERSION == "3.0"
+    assert SessionService.SESSION_VERSION == "2.11"
 
 
 def test_the_mark_is_written_as_2_9_and_round_trips(three_wells, tmp_path):  # noqa: F811
@@ -172,6 +172,6 @@ def test_a_session_without_the_mark_is_still_written_as_2_8(three_wells, tmp_pat
 
 def test_a_newer_minor_format_gives_a_notice(tmp_path):
     path = tmp_path / "v.json"
-    path.write_text(json.dumps({"_session_version": "3.10", "rw": 0.1}))
+    path.write_text(json.dumps({"_session_version": "2.12", "rw": 0.1}))
     svc = SessionService()
     assert svc.load_session(str(path)) is not None and svc.last_notice

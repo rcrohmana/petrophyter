@@ -26,7 +26,7 @@ def _keys(obj):
 
 def test_no_ml_keeps_2x_and_writes_nothing(three_wells, tmp_path):  # noqa: F811
     model, keys = three_wells
-    assert SessionService.SESSION_VERSION == "3.0"
+    assert SessionService.SESSION_VERSION == "2.11"
     _, saved = _save(model, tmp_path)
     assert saved["_session_version"] == session_version_for(model) == "2.1"
     assert "ml" not in saved
@@ -38,7 +38,7 @@ def test_spec_makes_3_0_and_round_trips(three_wells, tmp_path):  # noqa: F811
     model.project.ml["specs"][SPEC["model_id"]] = dict(SPEC)
     model.project.ml["settings"]["rock_type_propagation"] = {"mode": "ml", "model_id": SPEC["model_id"]}
     path, saved = _save(model, tmp_path)
-    assert saved["_session_version"] == "3.0"
+    assert saved["_session_version"] == "2.11"
     assert saved["ml"]["specs"] == [SPEC]
     assert all("ml_inputs" not in w for w in saved["wells"])
     fresh, notes, data = _restore(path)
@@ -63,7 +63,7 @@ def test_well_inputs_only_makes_3_0_and_round_trips(three_wells, tmp_path):  # n
     model, keys = three_wells
     model.project.get(keys[0]).ml_inputs = {"NPHI": {"model_id": "abc123def456"}}
     path, saved = _save(model, tmp_path)
-    assert saved["_session_version"] == "3.0"
+    assert saved["_session_version"] == "2.11"
     assert saved["wells"][0]["ml_inputs"] == {"NPHI": {"model_id": "abc123def456"}}
     assert all("ml_inputs" not in w for w in saved["wells"][1:])
     fresh, _, _ = _restore(path)
@@ -108,7 +108,7 @@ def test_3_0_file_restores_wells_through_project_path(three_wells, tmp_path):  #
     model, keys = three_wells
     model.project.ml["specs"][SPEC["model_id"]] = dict(SPEC)
     path, saved = _save(model, tmp_path)
-    assert saved["_session_version"] == "3.0"
+    assert saved["_session_version"] == "2.11"
     svc = SessionService()
     data = svc.load_session(path)
     assert data is not None and svc.last_notice == ""
@@ -122,18 +122,18 @@ def test_project_session_majors():
     assert not is_project_session({"_session_version": "1.9"})
     assert not is_project_session({})
     assert is_project_session({"_session_version": "2.9"})
-    assert is_project_session({"_session_version": "3.0"})
+    assert is_project_session({"_session_version": "2.11"})
 
 
 def test_newer_major_refused_and_minor_noticed(tmp_path):
     svc = SessionService()
     four = tmp_path / "four.json"
-    four.write_text(json.dumps({"_session_version": "4.0", "rw": 0.1}))
+    four.write_text(json.dumps({"_session_version": "3.0", "rw": 0.1}))
     assert svc.load_session(str(four)) is None and "newer Petrophyter" in svc.last_error
     three_one = tmp_path / "t31.json"
-    three_one.write_text(json.dumps({"_session_version": "3.1", "wells": []}))
+    three_one.write_text(json.dumps({"_session_version": "2.12", "wells": []}))
     assert svc.load_session(str(three_one)) is not None and svc.last_notice
-    for v in ("1.0", "2.0", "2.9", "3.0"):
+    for v in ("1.0", "2.0", "2.9", "2.11"):
         f = tmp_path / f"v{v}.json"
         f.write_text(json.dumps({"_session_version": v, "rw": 0.1}))
         assert svc.load_session(str(f)) is not None and svc.last_notice == ""

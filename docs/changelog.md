@@ -26,8 +26,9 @@ that depended on rounding, below).
   low-resistivity screening are not evaluated there. The summary states their share of net pay.
 - **Synthetic marking**: dashed curves labelled (ML) in both log views, `SYNTHETIC` in LAS descriptions,
   provenance lines, an **ML Models** sheet and CSV sidecar, **Include ML columns** in the Export tab.
-- **Session format 3.0**, only for projects that use a model. Model descriptions are saved, trained models
-  are not; after loading they show **Needs retraining**.
+- **Session format 2.11**, only for projects that use a model. Model descriptions are saved, trained models
+  are not; after loading they show **Needs retraining**. An older version opens such a session without
+  the models, so its results differ where a model fed the analysis.
 - **Uncertainty**: model outputs are held fixed in every realisation and listed as not varied.
 - **Pyrite volume**: volumes below zero by less than 1e-9 are still set to zero but no longer counted, so
   the message no longer differs between computers. The same for the "limited to the measured Sw" count

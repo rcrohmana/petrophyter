@@ -105,7 +105,7 @@ class AboutDialog(QDialog):
             "<li>A run can take a filled curve, the model permeability or the model rock types; "
             "samples that rest on a model are flagged and left out of well-level estimates</li>"
             "<li>Model outputs are marked synthetic in the log views and in every export; "
-            "session format 3.0 stores the model descriptions, not the trained models</li>"
+            "session format 2.11 stores the model descriptions, not the trained models</li>"
             "</ul>"
             "<p style='margin: 0 0 8px 0;'><b>v1.15.0 (Build 20261115)</b></p>"
             "<ul style='margin: 0 0 10px 20px; padding: 0;'>"
