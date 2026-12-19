@@ -21,8 +21,9 @@ from modules.ml.dataset import GATES, check_gates
 from modules.ml.features import DERIVED_TYPES, EXTRA_TYPES, MAPPED_TYPES, RT_NOTE, FeatureSpec
 from modules.ml.models import DEFAULT_FAMILY, DEFAULT_PARAMS, FAMILY_LABELS, families_for
 from modules.ml.registry import STATUS_NEEDS_RETRAINING, MLSpec
-from modules.ml.validation import DEFAULT_BLOCKS, DEFAULT_GAP_FT, SCHEME_LABELS
-from modules.ml.workflow import MLRequest, build_set
+from modules.ml.validation import BLIND, DEFAULT_BLOCKS, DEFAULT_GAP_FT, SCHEME_LABELS
+from modules.ml.workflow import (
+    NO_TEST_WELL, NO_TRAIN_WELL, MLRequest, blind_validation_set, build_set)
 from services import ml_service as svc
 from services.ml_service import MLService
 from themes.helpers import set_status
@@ -45,7 +46,22 @@ TASKS = (("Log imputation", "impute"), ("Permeability", "perm"), ("Rock type", "
 PROPERTY_HINT = ("The model learns the VSH, PHIE, PHIT or SW of the training wells' last run and "
                  "predicts it from the logs. Its output is for display, QC and export.")
 MODEL_COLUMNS = ("Model", "Task", "Target", "Family", "Status", "Validation", "Applied to")
-SCHEMES = (("Automatic", None),) + tuple((label, key) for key, label in SCHEME_LABELS.items())
+# How the model is tested: one choice, made before training.
+MODES = (("Each well in turn (LOWO)", "lowo"),
+         ("Chosen test wells (blind test)", "blind"),
+         ("Depth blocks (one well)", "block"))
+MODE_HINTS = {
+    "lowo": "Every ticked well is left out once and predicted by a model trained on the others. "
+            "The final model is trained on all of them.",
+    "blind": "The wells you mark as test wells are never trained on. The model is trained on "
+             "the other ticked wells and scored once on the test wells.",
+    "block": "The well is cut into depth blocks; each block is predicted by a model trained on "
+             "the others. Optimistic: it says nothing about another well.",
+}
+NEEDS_TWO_WELLS = "needs at least two ticked wells"
+ONE_WELL_ONLY = "for a single ticked well; with several wells, test on whole wells"
+FOLD_SCHEMES = (("Automatic", None), ("One well per fold", "lowo"),
+                ("Grouped K-fold", "group_kfold"))
 RISK_TARGETS = ("GR", "RT")      # may feed the analysis; the card and the run say the risk
 # family -> (label, parameter, minimum, maximum, decimals)
 MAIN_SETTING = {"hgb": ("Maximum iterations", "max_iter", 5, 2000, 0),
@@ -95,6 +111,7 @@ class MLTab(QWidget):
         self._training = {}                  # model id -> training set, this session only
         self._importance = {}                # model id -> {feature: importance}
         self._train_reasons: List[str] = []
+        self._test_wells = set()             # well keys marked as test wells (blind test)
         self._gate_timer = QTimer(self)
         self._gate_timer.setSingleShot(True)
         self._gate_timer.setInterval(150)
@@ -172,10 +189,23 @@ class MLTab(QWidget):
         self.family_combo = QComboBox()
         form.addRow("Model", self.family_combo)
         v.addLayout(form)
-        v.addWidget(QLabel("1  Training wells"))
+        v.addWidget(QLabel("1  Wells"))
         self.well_list = QListWidget()
         self.well_list.setMinimumHeight(110)
         v.addWidget(self.well_list)
+        mode_form = QFormLayout()
+        self.mode_combo = QComboBox()
+        for label, key in MODES:
+            self.mode_combo.addItem(label, key)
+        mode_form.addRow("How to test", self.mode_combo)
+        v.addLayout(mode_form)
+        self.mode_hint = _note("", "muted")
+        v.addWidget(self.mode_hint)
+        self.test_label = QLabel("Test wells (tick the wells to hold out; the others train)")
+        self.test_list = QListWidget()
+        self.test_list.setMinimumHeight(70)
+        v.addWidget(self.test_label)
+        v.addWidget(self.test_list)
         v.addWidget(QLabel("2  Features"))
         self.feature_list = QListWidget()
         self.feature_list.setMinimumHeight(150)
@@ -184,10 +214,11 @@ class MLTab(QWidget):
         v.addWidget(self.feature_note)
         self.advanced = FoldSection("Advanced")
         adv = QFormLayout()
-        self.scheme_combo = QComboBox()
-        for label, key in SCHEMES:
+        self.scheme_combo = QComboBox()            # how the wells are grouped, in-turn mode only
+        for label, key in FOLD_SCHEMES:
             self.scheme_combo.addItem(label, key)
-        adv.addRow("Validation", self.scheme_combo)
+        self.scheme_label = QLabel("Folds (each well in turn)")
+        adv.addRow(self.scheme_label, self.scheme_combo)
         self.blocks_spin = QSpinBox()
         self.blocks_spin.setRange(2, 20)
         self.blocks_spin.setValue(DEFAULT_BLOCKS)
@@ -231,6 +262,9 @@ class MLTab(QWidget):
         v.addWidget(self.progress_label)
         v.addStretch(1)
         self.task_combo.currentIndexChanged.connect(self._on_task_changed)
+        self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
+        self.well_list.itemChanged.connect(self._sync_modes)
+        self.test_list.itemChanged.connect(self._on_test_changed)
         self.family_combo.currentIndexChanged.connect(self._on_family_changed)
         for signal in (self.target_combo.currentIndexChanged, self.well_list.itemChanged,
                        self.feature_list.itemChanged, self.scheme_combo.currentIndexChanged,
@@ -243,6 +277,7 @@ class MLTab(QWidget):
         self.cancel_button.clicked.connect(self.cancel_task)
         self._fill_families()
         self._refresh_features()
+        self._sync_modes()
         return w
 
     def _build_results(self) -> QWidget:
@@ -315,6 +350,75 @@ class MLTab(QWidget):
                 for i in range(self.well_list.count())
                 if self.well_list.item(i).checkState() == SELECTED]
 
+    def mode(self) -> str:
+        return self.mode_combo.currentData() or "lowo"
+
+    def set_mode(self, mode: str) -> None:
+        i = self.mode_combo.findData(mode)
+        if i >= 0 and self.mode_combo.model().item(i).isEnabled():
+            self.mode_combo.setCurrentIndex(i)
+
+    def test_keys(self) -> List[str]:
+        """The ticked wells held out as test wells (blind test only)."""
+        if self.mode() != "blind":
+            return []
+        return [k for k in self.selected_keys() if k in self._test_wells]
+
+    def set_test_wells(self, keys) -> None:
+        self._test_wells = {str(k) for k in keys}
+        self._sync_modes()
+        self.refresh_gates()
+
+    def _sync_modes(self, *_):
+        """Offer only the test methods the ticked wells allow; say why the others are off."""
+        n = len(self.selected_keys())
+        allowed = {"lowo": n >= 2, "blind": n >= 2, "block": n <= 1}
+        model = self.mode_combo.model()
+        for i in range(self.mode_combo.count()):
+            key = self.mode_combo.itemData(i)
+            model.item(i).setEnabled(allowed[key])
+            reason = "" if allowed[key] else (ONE_WELL_ONLY if key == "block" else NEEDS_TWO_WELLS)
+            self.mode_combo.setItemData(i, reason, Qt.ItemDataRole.ToolTipRole)
+        if not allowed[self.mode()]:
+            self.mode_combo.blockSignals(True)
+            self.mode_combo.setCurrentIndex(self.mode_combo.findData("block" if n <= 1 else "lowo"))
+            self.mode_combo.blockSignals(False)
+        mode = self.mode()
+        self.mode_hint.setText(MODE_HINTS[mode])
+        blind = mode == "blind"
+        self.test_label.setVisible(blind)
+        self.test_list.setVisible(blind)
+        self.scheme_combo.setEnabled(mode == "lowo")
+        self.blocks_spin.setEnabled(mode != "blind")
+        self.gap_spin.setEnabled(mode == "block")
+        self._fill_test_list()
+
+    def _fill_test_list(self):
+        names = {self.well_list.item(i).data(Qt.ItemDataRole.UserRole):
+                 self.well_list.item(i).text().split(":")[0]
+                 for i in range(self.well_list.count())}
+        self.test_list.blockSignals(True)
+        self.test_list.clear()
+        for key in self.selected_keys():
+            entry = QListWidgetItem(names.get(key, str(key)))
+            entry.setData(Qt.ItemDataRole.UserRole, key)
+            entry.setFlags(entry.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            entry.setCheckState(SELECTED if key in self._test_wells else Qt.CheckState.Unchecked)
+            self.test_list.addItem(entry)
+        self.test_list.blockSignals(False)
+
+    def _on_mode_changed(self, *_):
+        self._sync_modes()
+        self._schedule_gates()
+
+    def _on_test_changed(self, entry):
+        key = entry.data(Qt.ItemDataRole.UserRole)
+        if entry.checkState() == SELECTED:
+            self._test_wells.add(key)
+        else:
+            self._test_wells.discard(key)
+        self._schedule_gates()
+
     def select_wells(self, keys) -> None:
         """Tick exactly these wells (the Data Browser's "Train ML model from this well")."""
         keys = set(keys)
@@ -324,6 +428,7 @@ class MLTab(QWidget):
             entry.setCheckState(SELECTED if entry.data(Qt.ItemDataRole.UserRole) in keys
                                 else Qt.CheckState.Unchecked)
         self.well_list.blockSignals(False)
+        self._sync_modes()
         self.refresh_gates()
 
     def set_task(self, task: str) -> None:
@@ -357,10 +462,14 @@ class MLTab(QWidget):
         return MLRequest(
             task=task, target=self.target(), family=family, params=params,
             random_state=self.seed_spin.value(), feature_spec=self.feature_spec(),
-            scheme=self.scheme_combo.currentData(), k=self.blocks_spin.value(),
+            scheme=self._scheme(), blind_wells=tuple(self.test_keys()), k=self.blocks_spin.value(),
             gap_ft=self.gap_spin.value(), max_dist_ft=self.match_spin.value(),
             rock_types=rock_types if task not in TARGET_TASKS else None,
             app_version=_app_version())
+
+    def _scheme(self) -> Optional[str]:
+        mode = self.mode()
+        return self.scheme_combo.currentData() if mode == "lowo" else mode
 
     # ------------------------------------------------------------------ control refresh
     def _fill_families(self):
@@ -449,6 +558,7 @@ class MLTab(QWidget):
             entry.setCheckState(SELECTED if keep.get(ds.key, True) else Qt.CheckState.Unchecked)
             self.well_list.addItem(entry)
         self.well_list.blockSignals(False)
+        self._sync_modes()
 
     @staticmethod
     def _well_info(ds, task: str, target: str) -> str:
@@ -485,9 +595,21 @@ class MLTab(QWidget):
             reasons.append("select at least one training well")
             return reasons, warns, None
         request = self.build_request()
+        if request.scheme == BLIND:
+            if not request.blind_wells:
+                return [NO_TEST_WELL], warns, None
+            if len(request.blind_wells) == len(keys):
+                return [NO_TRAIN_WELL], warns, None
         try:
-            ts = build_set(request, svc.well_inputs(self.model, keys))
+            wells = svc.well_inputs(self.model, keys)
+            ts = build_set(request, wells)
             blockers, warns = check_gates(ts, request.rock_types if request.task == "rocktype" else None)
+            if request.scheme == BLIND and not blockers:
+                scored, folds, notes = blind_validation_set(request, wells, ts)
+                if not folds:
+                    blockers = list(notes) or [NO_TEST_WELL]
+                else:
+                    warns = list(warns) + list(notes)
         except Exception as exc:                       # a malformed well must not break the tab
             logger.warning("training set could not be built: %s", exc)
             return reasons + [f"the training set could not be built ({exc})"], warns, None
@@ -507,7 +629,8 @@ class MLTab(QWidget):
             g = GATES[ts.task]
             unit = {"impute": "samples", "perm": "plugs", "rocktype": "labelled plugs",
                     "property": "samples"}[ts.task]
-            lines.append(f"Ready: {len(ts)} {unit} from {len(ts.wells)} well(s); "
+            lines.append(f"Ready: {len(ts)} {unit} from {len(ts.wells)} "
+                         f"{'training ' if self.mode() == 'blind' else ''}well(s); "
                          f"at least {g['min_rows']} are needed.")
         lines += warns
         self.gate_label.setText("\n".join(lines))
@@ -577,7 +700,9 @@ class MLTab(QWidget):
         job, old_id = self._job, self._job_model
         self._finish_task()
         self._predictions[result.model.spec.model_id] = result.cv.predictions
-        self._training[result.model.spec.model_id] = result.dataset
+        self._training[result.model.spec.model_id] = (
+            result.validation_set if result.validation_set is not None else result.dataset,
+            result.folds)
         if job == "retrain":
             old = svc.spec_of(self.model, old_id)
             new_spec = result.model.spec
@@ -780,7 +905,7 @@ class MLTab(QWidget):
         self._job, self._job_model = "retrain", model_id
         self._task_id = self.service.train(
             svc.request_from_spec(self.model, spec),
-            svc.well_inputs(self.model, spec.training_wells))
+            svc.well_inputs(self.model, svc.all_wells(spec)))
         self._set_message(f"Retraining {model_id}...", "muted")
         return True
 
@@ -899,13 +1024,16 @@ class MLTab(QWidget):
         from PyQt6.QtWidgets import QApplication
         from modules.ml.validation import heldout_importance
         spec = self._selected_spec()
-        ts = self._training.get(spec.model_id) if spec is not None else None
+        ts, given = self._training.get(spec.model_id, (None, None)) if spec is not None \
+            else (None, None)
         if ts is None or self.service.is_busy():
             return
         v = spec.validation or {}
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             folds = {key: v[key] for key in ("scheme", "k", "gap_ft") if v.get(key) is not None}
+            if given:
+                folds = {"folds": given}       # a blind test: the same test wells again
             self._importance[spec.model_id] = heldout_importance(
                 ts, spec.family, spec.params, spec.random_state, **folds)
         except Exception as exc:                      # shown inline; the card stays as it was
@@ -930,6 +1058,7 @@ class MLTab(QWidget):
         self._predictions = {}
         self._training = {}
         self._importance = {}
+        self._test_wells = set()
         self.progress_bar.setVisible(False)
         self._set_message("", "muted")
         self.update_display()

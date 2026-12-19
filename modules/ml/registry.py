@@ -80,8 +80,7 @@ class ModelCard:
     n_iter: Optional[int] = None
     clip_counts: Dict[str, int] = field(default_factory=dict)
     refs: List[str] = field(default_factory=list)
-    # Blind test: metrics of the final model on wells it was never trained on, by well key.
-    blind: Dict[str, dict] = field(default_factory=dict)
+    # Blind test: the test wells that could not be scored, and why.
     blind_notes: List[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:

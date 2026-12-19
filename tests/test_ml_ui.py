@@ -454,3 +454,65 @@ def test_interpreted_property_task_trains_from_the_last_run(qtbot, window):
     # Back to imputation: the log curves are offered again.
     tab.set_task("impute")
     assert tab.target_combo.itemData(0) == "NPHI"
+
+
+# ---- how the model is tested ----------------------------------------------------------------
+def _mode_enabled(tab):
+    return {tab.mode_combo.itemData(i): tab.mode_combo.model().item(i).isEnabled()
+            for i in range(tab.mode_combo.count())}
+
+
+def test_test_method_follows_the_ticked_wells_and_says_why_one_is_off(window):
+    from ui.tabs.ml_tab import MODE_HINTS, NEEDS_TWO_WELLS, ONE_WELL_ONLY
+    tab = _add_wells(window)
+    # Several wells: whole wells are the test, in turn by default; a blind test is never the default.
+    assert tab.mode() == "lowo" and tab.mode_hint.text() == MODE_HINTS["lowo"]
+    assert _mode_enabled(tab) == {"lowo": True, "blind": True, "block": False}
+    assert tab.mode_combo.itemData(2, Qt.ItemDataRole.ToolTipRole) == ONE_WELL_ONLY
+    assert tab.test_list.isHidden() and tab.build_request().scheme is None
+    tab.select_wells(["WELL:1"])
+    assert tab.mode() == "block" and tab.build_request().scheme == "block"
+    assert _mode_enabled(tab) == {"lowo": False, "blind": False, "block": True}
+    assert tab.mode_combo.itemData(1, Qt.ItemDataRole.ToolTipRole) == NEEDS_TWO_WELLS
+    tab.select_wells(["WELL:1", "WELL:2"])
+    assert tab.mode() == "lowo"
+
+
+def test_blind_test_needs_a_test_well_and_a_training_well(window):
+    from modules.ml.workflow import NO_TEST_WELL, NO_TRAIN_WELL
+    tab = _add_wells(window)
+    _ridge(tab)
+    tab.set_mode("blind")
+    assert not tab.test_list.isHidden() and tab.test_list.count() == 3
+    tab.refresh_gates()
+    assert not tab.train_button.isEnabled() and NO_TEST_WELL in tab.gate_label.text()
+    tab.set_test_wells(["WELL:1", "WELL:2", "WELL:3"])
+    assert not tab.train_button.isEnabled() and NO_TRAIN_WELL in tab.gate_label.text()
+    tab.set_test_wells(["WELL:3"])
+    assert tab.train_button.isEnabled() and "2 training well(s)" in tab.gate_label.text()
+    request = tab.build_request()
+    assert request.scheme == "blind" and request.blind_wells == ("WELL:3",)
+    # An unticked well is not a test well; leaving the mode drops the roles from the request.
+    tab.select_wells(["WELL:1", "WELL:2"])
+    assert tab.build_request().blind_wells == () and not tab.train_button.isEnabled()
+    tab.set_mode("lowo")
+    assert tab.build_request().scheme is None and tab.build_request().blind_wells == ()
+
+
+def test_blind_test_trains_on_the_other_wells_and_the_card_names_the_test_wells(qtbot, window):
+    tab = _add_wells(window)
+    _ridge(tab)
+    tab.set_mode("blind")
+    tab.set_test_wells(["WELL:3"])
+    tab.start_training()
+    qtbot.waitUntil(lambda: tab._pending is not None, timeout=WAIT)
+    spec = tab._pending.model.spec
+    assert spec.training_wells == ["WELL:1", "WELL:2"] and spec.card["scheme"] == "blind"
+    assert spec.card["folds"] == ["WELL:3"]
+    info = tab.card_view.info_label.text()
+    assert "chosen test wells (blind test)" in info
+    assert "Test wells, never trained on (1): WELL:3" in info
+    assert tab.model_table.item(0, 5).text() == "blind test"
+    # Importance is scored on the same test well.
+    tab.compute_importance()
+    assert tab._importance[spec.model_id]

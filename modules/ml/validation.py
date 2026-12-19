@@ -15,7 +15,10 @@ import pandas as pd
 from modules.ml.models import Cancelled, fit, is_classifier, make_estimator
 
 SCHEMES = ("lowo", "group_kfold", "block")
-SCHEME_LABELS = {"lowo": "LOWO", "group_kfold": "grouped K-fold", "block": "block-CV"}
+# "blind": the wells the user set aside are scored once; they never train the model.
+BLIND = "blind"
+SCHEME_LABELS = {"lowo": "LOWO", "group_kfold": "grouped K-fold", "block": "block-CV",
+                 BLIND: "blind test"}
 SINGLE_WELL_BANNER = ("Single well: validated by depth blocks inside the same well. Results do not "
                       "show how the model behaves on a new well; do not extrapolate.")
 TWO_FOLD_WARNING = "only 2 folds, metrics are indicative"
@@ -206,10 +209,13 @@ def _baseline_predictions(ts, fold: Fold, task: str) -> Dict[str, np.ndarray]:
 def cross_validate(ts, family: str, params: Optional[dict] = None, random_state: int = 42,
                    scheme: Optional[str] = None, k: int = DEFAULT_BLOCKS,
                    gap_ft: float = DEFAULT_GAP_FT, cancel: Optional[Callable[[], bool]] = None,
-                   progress: Optional[Callable[[str, int], None]] = None) -> CVResult:
+                   progress: Optional[Callable[[str, int], None]] = None,
+                   folds: Optional[List[Fold]] = None) -> CVResult:
     """Fit on each training fold, predict its held-out fold, and score per fold and pooled.
 
     Baselines are scored on the same held-out samples. ``cancel`` is checked between folds.
+    With ``folds`` given (a blind test: one fold per test well, each trained on the training
+    wells) they are used as they are and the scheme is ``blind``.
     """
     task = ts.task
     clf = is_classifier(task)
@@ -217,7 +223,10 @@ def cross_validate(ts, family: str, params: Optional[dict] = None, random_state:
     y = ts.y.to_numpy()
     groups = ts.groups.to_numpy(dtype=object)
     depth = ts.depth.to_numpy(dtype=float)
-    scheme, folds = make_folds(groups, depth, scheme, k, gap_ft)
+    if folds is not None:
+        scheme = BLIND
+    else:
+        scheme, folds = make_folds(groups, depth, scheme, k, gap_ft)
     warnings: List[str] = []
     if scheme == "block":
         warnings.append(SINGLE_WELL_BANNER)
@@ -347,7 +356,8 @@ IMPORTANCE_REPEATS = 3
 def heldout_importance(ts, family: str, params: Optional[dict] = None, random_state: int = 42,
                        scheme: Optional[str] = None, k: int = DEFAULT_BLOCKS,
                        gap_ft: float = DEFAULT_GAP_FT,
-                       cancel: Optional[Callable[[], bool]] = None) -> Dict[str, float]:
+                       cancel: Optional[Callable[[], bool]] = None,
+                       folds: Optional[List[Fold]] = None) -> Dict[str, float]:
     """Permutation importance on the held-out folds, averaged over folds by sample count.
 
     Each fold is fitted on its training part and one feature at a time is shuffled in its
@@ -357,8 +367,9 @@ def heldout_importance(ts, family: str, params: Optional[dict] = None, random_st
     task = ts.task
     X = ts.X.to_numpy(dtype=float)
     y = ts.y.to_numpy()
-    _, folds = make_folds(ts.groups.to_numpy(dtype=object), ts.depth.to_numpy(dtype=float),
-                          scheme, k, gap_ft)
+    if folds is None:
+        _, folds = make_folds(ts.groups.to_numpy(dtype=object), ts.depth.to_numpy(dtype=float),
+                              scheme, k, gap_ft)
     total = np.zeros(X.shape[1])
     weight = 0
     for fold in folds:

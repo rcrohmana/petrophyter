@@ -316,8 +316,14 @@ def request_from_spec(model, spec: MLSpec) -> MLRequest:
 
 
 def missing_wells(model, spec: MLSpec) -> List[str]:
-    """Training wells of ``spec`` that are not in the project (they block a retrain)."""
-    return [w for w in spec.training_wells if w not in model.project]
+    """Training and test wells of ``spec`` that are not in the project (they block a retrain)."""
+    return [w for w in all_wells(spec) if w not in model.project]
+
+
+def all_wells(spec: MLSpec) -> List[str]:
+    """The wells a retrain of ``spec`` reads: its training wells, then its blind test wells."""
+    blind = [str(w) for w in (spec.validation or {}).get("blind_wells") or []]
+    return list(dict.fromkeys([str(w) for w in spec.training_wells] + blind))
 
 
 def retrain_diff(old: MLSpec, new: MLSpec) -> dict:

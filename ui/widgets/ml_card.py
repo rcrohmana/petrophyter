@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QGroupBox, QLabel, QPushButton, QVBoxLayout, QWidget
 from modules.ml.models import FAMILY_LABELS
 from modules.ml.registry import MLSpec
 from modules.references import format_short
-from modules.ml.validation import SCHEME_LABELS, SINGLE_WELL_BANNER, TWO_FOLD_WARNING
+from modules.ml.validation import BLIND, SCHEME_LABELS, SINGLE_WELL_BANNER, TWO_FOLD_WARNING
 from themes.colors import get_plot_chrome, get_plot_color
 from .lrlc_common import fmt, item, make_table, note
 from .plot_widget import PlotWidget
@@ -29,6 +29,9 @@ HEADLINE_KEY = {"impute": "rmse", "perm": "rmse", "rocktype": "macro_f1", "prope
 def unit_of(value):
     """Short text for a metric value: empty for None or NaN."""
     return fmt(value, 3)
+
+MODE_TEXT = {"lowo": "each well in turn (LOWO)", "group_kfold": "groups of wells in turn (grouped K-fold)",
+             "block": "depth blocks of one well", BLIND: "chosen test wells (blind test)"}
 
 
 class ModelCardView(QWidget):
@@ -122,6 +125,7 @@ class ModelCardView(QWidget):
             warnings.append(TWO_FOLD_WARNING)
         warnings += [w for w in (card.get("warnings") or []) if w != SINGLE_WELL_BANNER
                      and w != TWO_FOLD_WARNING]
+        warnings += [str(n) for n in (card.get("blind_notes") or [])]
         weak = [w for w in spec.weak_reasons if w != "validated on a single well"]
         warnings += [f"weak model: {w}" for w in weak if w not in warnings]
         if spec.display_only:
@@ -133,9 +137,12 @@ class ModelCardView(QWidget):
             warnings.append(f"uses resistivity: {RT_NOTE}")
         self.warning_label.setText("\n".join(warnings))
         self.warning_label.setVisible(bool(warnings))
-        info = [f"Validation: {SCHEME_LABELS.get(scheme, scheme)}, {card.get('n_train', 0)} "
-                f"training samples in {len(spec.training_wells)} well(s): "
-                f"{', '.join(spec.training_wells)}"]
+        info = [f"Tested by: {MODE_TEXT.get(scheme, SCHEME_LABELS.get(scheme, scheme))}. "
+                f"{card.get('n_train', 0)} training samples in {len(spec.training_wells)} "
+                f"well(s): {', '.join(spec.training_wells)}"]
+        if scheme == BLIND:
+            tested = [str(w) for w in (card.get("folds") or [])]
+            info.append(f"Test wells, never trained on ({len(tested)}): {', '.join(tested)}")
         info += list(card.get("feature_notes") or [])
         info += list(card.get("well_notes") or [])
         excluded = card.get("excluded") or {}

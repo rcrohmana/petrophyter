@@ -24,7 +24,7 @@ from modules.ml.registry import (
     MLSpec, ModelCard, TrainedModel, content_hash, is_display_only, make_model_id, now_iso,
     rock_types_hash)
 from modules.ml.validation import (
-    DEFAULT_BLOCKS, DEFAULT_GAP_FT, CVResult, cross_validate, masked_gap_test)
+    BLIND, DEFAULT_BLOCKS, DEFAULT_GAP_FT, CVResult, Fold, cross_validate, masked_gap_test)
 
 REFS = {"hgb": ["friedman2001"], "rf": ["breiman2001"], "ridge": ["hoerl1970"], "knn": []}
 COMMON_REFS = ["pedregosa2011", "roberts2017"]
@@ -58,7 +58,7 @@ class MLRequest:
     rock_types: Optional[dict] = None           # Project.rock_types (rocktype task)
     masked_gap: bool = True
     app_version: str = ""
-    # Wells held out as a blind test: never trained on, scored once with the final model.
+    # With scheme "blind": the test wells. Never trained on, scored once with the final model.
     blind_wells: tuple = ()
 
 
@@ -68,11 +68,15 @@ class TrainingResult:
     cv: CVResult
     dataset: TrainingSet
     gate_warnings: List[str]
+    # What the model was scored on: ``dataset`` itself, or with the test wells' rows appended
+    # and one fold per test well (a blind test).
+    validation_set: Optional[TrainingSet] = None
+    folds: Optional[list] = None
 
 
 def build_set(request: MLRequest, wells: Sequence[WellInput]) -> TrainingSet:
     spec = request.feature_spec
-    blind = {str(k) for k in request.blind_wells}
+    blind = {str(k) for k in request.blind_wells} if request.scheme == BLIND else set()
     wells = sorted((w for w in wells if str(w.key) not in blind),
                    key=lambda w: str(w.key))            # row order must not depend on the caller
     if request.task == "impute":
@@ -88,50 +92,57 @@ def build_set(request: MLRequest, wells: Sequence[WellInput]) -> TrainingSet:
     raise ValueError(f"unknown task: {request.task}")
 
 
-def score_blind(request: MLRequest, wells: Sequence[WellInput], ts: TrainingSet, estimator):
-    """Score the final model on the blind wells: ``(metrics by well, notes, predictions)``.
+NO_TEST_WELL = "choose at least one test well"
+NO_TRAIN_WELL = "choose at least one training well besides the test wells"
 
-    A blind well is assembled like a training well, with the features the model was trained
-    on. A well that cannot supply them, or has no usable row, is named in the notes.
+
+def blind_validation_set(request: MLRequest, wells: Sequence[WellInput], ts: TrainingSet):
+    """The set a blind test is scored on: ``(combined set, folds, notes)``.
+
+    The rows of ``ts`` (the training wells) are followed by the rows of every test well that
+    can be scored, assembled with the features the model is trained on. One fold per test
+    well: trained on all the training rows, tested on that well. A test well that lacks a
+    feature, or has no usable row, is named in the notes and gets no fold.
     """
     from modules.ml.features import DERIVED_TYPES
-    from modules.ml.validation import classification_metrics, regression_metrics
 
     by_key = {str(w.key): w for w in wells}
     fs = request.feature_spec
     fixed = replace(fs, curves=tuple(f for f in ts.features if f not in DERIVED_TYPES), extra=(),
                     derived=tuple(f for f in ts.features if f in DERIVED_TYPES))
     one = replace(request, blind_wells=(), feature_spec=fixed)
-    metrics: Dict[str, dict] = {}
     notes: List[str] = []
-    rows = []
-    classes = sorted(int(c) for c in pd.unique(ts.y)) if is_classifier(request.task) else None
+    parts = [ts]
     for key in dict.fromkeys(str(k) for k in request.blind_wells):
         well = by_key.get(key)
         if well is None:
-            notes.append(f"blind test well {key} is not in the project; not scored")
+            notes.append(f"test well {key} is not in the project; not scored")
             continue
         bs = build_set(one, [well])
         if tuple(bs.features) != tuple(ts.features):
             missing = [f for f in ts.features if f not in bs.features]
-            notes.append(f"blind test well {well.display_name} cannot be scored: it lacks "
+            notes.append(f"test well {well.display_name} cannot be scored: it lacks "
                          f"{', '.join(missing) or 'a feature'}")
-            continue
-        if len(bs) == 0:
-            notes.append(f"blind test well {well.display_name} cannot be scored: no usable sample")
-            continue
-        X = bs.X[list(ts.X.columns)].to_numpy(dtype=float)
-        obs = bs.y.to_numpy()
-        pred = estimator.predict(X)
-        if classes is not None:
-            metrics[key] = classification_metrics(obs, np.asarray(pred).astype(int), None, classes)
+        elif len(bs) == 0:
+            notes.append(f"test well {well.display_name} cannot be scored: no usable sample")
         else:
-            metrics[key] = regression_metrics(obs, pred, log10_target=(request.task == "perm"))
-        rows.append(pd.DataFrame({"fold": "blind", "well": f"{key} (blind)",
-                                  "depth": bs.depth.to_numpy(dtype=float), "obs": obs,
-                                  "pred": pred}))
-    predictions = pd.concat(rows, ignore_index=True) if rows else None
-    return metrics, notes, predictions
+            parts.append(bs)
+    columns = list(ts.X.columns)
+    combined = TrainingSet(
+        X=pd.concat([p.X[columns] for p in parts], ignore_index=True),
+        y=pd.concat([p.y for p in parts], ignore_index=True).rename(ts.target),
+        groups=pd.concat([p.groups for p in parts], ignore_index=True).rename("well"),
+        depth=pd.concat([p.depth for p in parts], ignore_index=True).rename("DEPTH"),
+        meta=pd.concat([p.meta for p in parts], ignore_index=True),
+        excluded=dict(ts.excluded), feature_notes=list(ts.feature_notes),
+        well_notes=list(ts.well_notes), fingerprint=ts.fingerprint, features=ts.features,
+        task=ts.task, target=ts.target)
+    train_rows = np.arange(len(ts))
+    folds, start = [], len(ts)
+    for part in parts[1:]:
+        folds.append(Fold(str(part.groups.iloc[0]), train_rows, np.arange(start, start + len(part))))
+        start += len(part)
+    return combined, folds, notes
 
 
 def train(request: MLRequest, wells: Sequence[WellInput],
@@ -150,8 +161,17 @@ def train(request: MLRequest, wells: Sequence[WellInput],
     if cancel is not None and cancel():
         raise Cancelled()
     params = resolved_params(request.family, request.params)
-    cv = cross_validate(ts, request.family, params, request.random_state, request.scheme,
-                        request.k, request.gap_ft, cancel, progress)
+    blind_notes: List[str] = []
+    validation_set, folds = ts, None
+    if request.scheme == BLIND:
+        # The score comes from the test wells alone; the training wells are not cross-validated.
+        if not request.blind_wells:
+            raise TrainingBlocked([NO_TEST_WELL])
+        validation_set, folds, blind_notes = blind_validation_set(request, wells, ts)
+        if not folds:
+            raise TrainingBlocked(blind_notes or [NO_TEST_WELL])
+    cv = cross_validate(validation_set, request.family, params, request.random_state,
+                        request.scheme, request.k, request.gap_ft, cancel, progress, folds=folds)
     gaps: Dict[str, dict] = {}
     if request.task == "impute" and request.masked_gap:
         say("Masked-gap test...", 82)
@@ -160,12 +180,6 @@ def train(request: MLRequest, wells: Sequence[WellInput],
     estimator = fit(make_estimator(request.family, request.task, params, request.random_state),
                     ts.X.to_numpy(dtype=float), ts.y.to_numpy(), cancel)
     domain = domain_of_applicability(ts.X)
-    blind_metrics, blind_notes, blind_rows = ({}, [], None)
-    if request.blind_wells:
-        say("Scoring the blind test wells...", 95)
-        blind_metrics, blind_notes, blind_rows = score_blind(request, wells, ts, estimator)
-        if blind_rows is not None:
-            cv.predictions = pd.concat([cv.predictions, blind_rows], ignore_index=True)
     spec_dict = request.feature_spec.to_dict()
     wells_used = ts.wells
     target = ts.target
@@ -193,12 +207,12 @@ def train(request: MLRequest, wells: Sequence[WellInput],
         classes=(sorted(int(c) for c in pd.unique(ts.y)) if is_classifier(request.task) else []),
         gr_ranges=gr_ranges, excluded=dict(ts.excluded), feature_notes=list(ts.feature_notes),
         well_notes=list(ts.well_notes), warnings=list(cv.warnings) + list(gate_warnings),
-        notes=notes, n_iter=n_iter_of(estimator), blind=blind_metrics, blind_notes=blind_notes,
+        notes=notes, n_iter=n_iter_of(estimator), blind_notes=blind_notes,
         refs=REFS.get(request.family, []) + COMMON_REFS
         + (["amaefule1993"] if request.task == "rocktype" else []))
     validation = {"scheme": cv.scheme, "k": request.k, "gap_ft": request.gap_ft,
                   "max_dist_ft": request.max_dist_ft}
-    if request.blind_wells:
+    if cv.scheme == BLIND:
         validation["blind_wells"] = [str(k) for k in request.blind_wells]
     if request.task == "rocktype":
         inputs_hash = rock_types_hash(request.rock_types)
@@ -216,7 +230,8 @@ def train(request: MLRequest, wells: Sequence[WellInput],
         created=now_iso(), sklearn_version=SKLEARN_VERSION, app_version=request.app_version,
         apply={}, card=card.to_dict())
     say("Done", 100)
-    return TrainingResult(TrainedModel(spec, estimator, domain), cv, ts, gate_warnings)
+    return TrainingResult(TrainedModel(spec, estimator, domain), cv, ts, gate_warnings,
+                          validation_set, folds)
 
 
 # ---------------------------------------------------------------------------
