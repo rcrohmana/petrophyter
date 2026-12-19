@@ -338,3 +338,45 @@ def permutation_importance(estimator, X: pd.DataFrame, y, task: str, random_stat
     r = _pi(estimator, X.to_numpy(dtype=float), np.asarray(y), n_repeats=n_repeats,
             random_state=random_state, n_jobs=1, scoring=scoring)
     return {name: float(v) for name, v in zip(X.columns, r.importances_mean)}
+
+
+IMPORTANCE_MAX_ROWS = 2000      # held-out rows scored per fold; more are thinned evenly
+IMPORTANCE_REPEATS = 3
+
+
+def heldout_importance(ts, family: str, params: Optional[dict] = None, random_state: int = 42,
+                       scheme: Optional[str] = None, k: int = DEFAULT_BLOCKS,
+                       gap_ft: float = DEFAULT_GAP_FT,
+                       cancel: Optional[Callable[[], bool]] = None) -> Dict[str, float]:
+    """Permutation importance on the held-out folds, averaged over folds by sample count.
+
+    Each fold is fitted on its training part and one feature at a time is shuffled in its
+    held-out part: the value is the mean drop in score (RMSE for a regression, balanced
+    accuracy for a classifier). Computed on request; it refits every fold.
+    """
+    task = ts.task
+    X = ts.X.to_numpy(dtype=float)
+    y = ts.y.to_numpy()
+    _, folds = make_folds(ts.groups.to_numpy(dtype=object), ts.depth.to_numpy(dtype=float),
+                          scheme, k, gap_ft)
+    total = np.zeros(X.shape[1])
+    weight = 0
+    for fold in folds:
+        if cancel is not None and cancel():
+            raise Cancelled()
+        if len(fold.train) == 0 or len(fold.test) == 0:
+            continue
+        if is_classifier(task) and len(np.unique(y[fold.train])) < 2:
+            continue
+        est = fit(make_estimator(family, task, params, random_state), X[fold.train],
+                  y[fold.train], cancel)
+        test = np.asarray(fold.test)
+        if len(test) > IMPORTANCE_MAX_ROWS:
+            test = test[np.linspace(0, len(test) - 1, IMPORTANCE_MAX_ROWS).astype(int)]
+        part = permutation_importance(est, ts.X.iloc[test], y[test], task, random_state,
+                                      IMPORTANCE_REPEATS)
+        total += len(test) * np.array([part[name] for name in ts.X.columns])
+        weight += len(test)
+    if weight == 0:
+        raise ValueError("no fold could be scored")
+    return {name: float(v) for name, v in zip(ts.X.columns, total / weight)}

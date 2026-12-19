@@ -89,6 +89,8 @@ class MLTab(QWidget):
         self._reapply: List[str] = []        # retrained ids whose outputs are written again
         self._diffs = {}
         self._predictions = {}               # model id -> held-out table, this session only
+        self._training = {}                  # model id -> training set, this session only
+        self._importance = {}                # model id -> {feature: importance}
         self._train_reasons: List[str] = []
         self._gate_timer = QTimer(self)
         self._gate_timer.setSingleShot(True)
@@ -248,6 +250,7 @@ class MLTab(QWidget):
         self.diff_label = _note("", "muted")
         v.addWidget(self.diff_label)
         self.card_view = ModelCardView()
+        self.card_view.importance_requested.connect(self.compute_importance)
         v.addWidget(_scroll(self.card_view), 1)
         box = QGroupBox("Models")
         bv = QVBoxLayout(box)
@@ -543,6 +546,7 @@ class MLTab(QWidget):
         job, old_id = self._job, self._job_model
         self._finish_task()
         self._predictions[result.model.spec.model_id] = result.cv.predictions
+        self._training[result.model.spec.model_id] = result.dataset
         if job == "retrain":
             old = svc.spec_of(self.model, old_id)
             new_spec = result.model.spec
@@ -644,8 +648,7 @@ class MLTab(QWidget):
         if data:
             mid, pending = data
             spec = self._pending.model.spec if pending else svc.spec_of(self.model, mid)
-        self.card_view.show_spec(
-            spec, predictions=self._predictions.get(spec.model_id) if spec is not None else None)
+        self._show_card(spec)
         diff = self._diffs.get(spec.model_id) if spec is not None else None
         self.diff_label.setText(self._diff_text(diff) if diff else "")
         self.use_panel.set_model(self.model, None if pending or spec is None else spec.model_id)
@@ -846,6 +849,39 @@ class MLTab(QWidget):
         self.match_spin.setVisible(not impute)
         self.match_label.setVisible(not impute)
 
+    def _show_card(self, spec):
+        mid = spec.model_id if spec is not None else None
+        self.card_view.show_spec(
+            spec, predictions=self._predictions.get(mid), importance=self._importance.get(mid),
+            can_compute=mid in self._training and not self.service.is_busy())
+
+    def _selected_spec(self):
+        data = self._selected()
+        if not data:
+            return None
+        mid, pending = data
+        return self._pending.model.spec if pending else svc.spec_of(self.model, mid)
+
+    def compute_importance(self):
+        """Permutation importance of the selected model on its held-out folds (on request)."""
+        from PyQt6.QtWidgets import QApplication
+        from modules.ml.validation import heldout_importance
+        spec = self._selected_spec()
+        ts = self._training.get(spec.model_id) if spec is not None else None
+        if ts is None or self.service.is_busy():
+            return
+        v = spec.validation or {}
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            folds = {key: v[key] for key in ("scheme", "k", "gap_ft") if v.get(key) is not None}
+            self._importance[spec.model_id] = heldout_importance(
+                ts, spec.family, spec.params, spec.random_state, **folds)
+        except Exception as exc:                      # shown inline; the card stays as it was
+            self._set_message(f"Feature importance failed: {exc}", "error")
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._show_card(spec)
+
     def refresh_theme(self):
         self._sync_buttons()
         self.card_view.refresh_theme()
@@ -860,6 +896,8 @@ class MLTab(QWidget):
         self._pending = None
         self._diffs = {}
         self._predictions = {}
+        self._training = {}
+        self._importance = {}
         self.progress_bar.setVisible(False)
         self._set_message("", "muted")
         self.update_display()

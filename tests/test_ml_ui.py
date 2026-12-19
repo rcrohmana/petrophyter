@@ -379,3 +379,23 @@ def test_a_ridge_model_is_not_told_it_fails_to_beat_ridge(qtbot, window):
     tab.start_training()
     qtbot.waitUntil(lambda: tab._pending is not None, timeout=WAIT)
     assert "does not beat linear (Ridge)" not in tab._pending.model.spec.card["warnings"]
+
+
+def test_feature_importance_is_computed_on_request_from_held_out_folds(qtbot, window):
+    tab = _add_wells(window)
+    _ridge(tab)
+    tab.start_training()
+    qtbot.waitUntil(lambda: tab._pending is not None, timeout=WAIT)
+    card = tab.card_view
+    assert not card.importance_button.isHidden() and card.importance_button.isEnabled()
+    assert card.importance_plot.isHidden()                     # not in the default run
+    card.importance_button.click()
+    spec = tab._pending.model.spec
+    values = tab._importance[spec.model_id]
+    assert set(values) == set(spec.features) and all(np.isfinite(v) for v in values.values())
+    assert max(values.values()) > 0                            # some feature carries the model
+    assert not card.importance_plot.isHidden() and card.importance_button.isHidden()
+    assert len(card.importance_plot.figure.axes[0].patches) == len(spec.features)
+    # A restored session has no training data: the button is off and the note says why.
+    card.show_spec(spec)
+    assert not card.importance_button.isEnabled() and "Retrain" in card.importance_note.text()

@@ -18,7 +18,9 @@ that depended on rounding, below).
   Core labels still take precedence.
 - **Validation by well**: a model is scored on wells it was not trained on; the model card shows the score
   per well, a baseline and every warning, with predicted-vs-observed and residual-vs-depth plots of the
-  held-out samples.
+  held-out samples, and feature importance on request.
+- **Core crossplots** on the Diagnostics tab mark the plugs whose log sample rests on a modelled input
+  (hollow markers); those plugs stay out of the statistics.
 - **Samples that rest on a model** carry `ML_INPUT_FLAG`. Shale point, automatic Rw, Swirr and the fits
   leave them out; the gas flag, pyrite volume, elastic flag and the porosity criteria of the
   low-resistivity screening are not evaluated there. The summary states their share of net pay.

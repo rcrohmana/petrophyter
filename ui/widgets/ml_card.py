@@ -2,7 +2,8 @@
 matrix, training range and the notes a model carries. Read-only; it shows a ``MLSpec``."""
 
 import numpy as np
-from PyQt6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtWidgets import QGroupBox, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from modules.ml.models import FAMILY_LABELS
 from modules.ml.registry import MLSpec
@@ -31,6 +32,8 @@ def unit_of(value):
 
 class ModelCardView(QWidget):
     """Shows the validation result and card of one model spec."""
+
+    importance_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -63,6 +66,21 @@ class ModelCardView(QWidget):
         pv.addWidget(self.plots_note)
         v.addWidget(self.plots_box)
         self._plot_args = None
+        self.importance_box = QGroupBox("Feature importance (held-out)")
+        iv = QVBoxLayout(self.importance_box)
+        self.importance_button = QPushButton("Compute feature importance")
+        self.importance_button.setToolTip(
+            "Refits every validation fold and shuffles one feature at a time in its held-out "
+            "samples. Takes about as long as the validation did.")
+        self.importance_button.clicked.connect(self.importance_requested)
+        iv.addWidget(self.importance_button)
+        self.importance_plot = PlotWidget(figsize=(9, 3))
+        self.importance_plot.setMinimumHeight(240)
+        iv.addWidget(self.importance_plot)
+        self.importance_note = note("", "muted")
+        iv.addWidget(self.importance_note)
+        v.addWidget(self.importance_box)
+        self._importance_args = None
         self.domain_box = QGroupBox("Training range")
         dv = QVBoxLayout(self.domain_box)
         self.domain_table = make_table(("Feature", "Low", "High"))
@@ -75,11 +93,14 @@ class ModelCardView(QWidget):
         self.show_spec(None)
 
     # ------------------------------------------------------------------ public
-    def show_spec(self, spec, extra_note: str = "", predictions=None) -> None:
+    def show_spec(self, spec, extra_note: str = "", predictions=None, importance=None,
+                  can_compute: bool = False) -> None:
         """Show one spec. ``predictions`` is the held-out table of its validation (fold, well,
         depth, obs, pred) when this app session still holds it; it is never saved."""
         has = spec is not None
         self._plot_args = (spec, predictions) if has else None
+        self._importance_args = (spec, importance, can_compute) if has else None
+        self.importance_box.setVisible(has)
         for w in (self.metrics_box, self.confusion_box, self.domain_box, self.banner_label,
                   self.plots_box,
                   self.warning_label, self.info_label, self.notes_label):
@@ -121,6 +142,7 @@ class ModelCardView(QWidget):
         self._fill_metrics(spec, card)
         self._fill_confusion(spec, card)
         self._fill_plots(spec, predictions)
+        self._fill_importance(spec, importance, can_compute)
         self._fill_domain(card)
         notes = list(card.get("notes") or [])
         gaps = card.get("masked_gap") or {}
@@ -140,6 +162,40 @@ class ModelCardView(QWidget):
         self.plot.update_theme_colors()
         if self._plot_args is not None:
             self._fill_plots(*self._plot_args)
+        self.importance_plot.update_theme_colors()
+        if self._importance_args is not None:
+            self._fill_importance(*self._importance_args)
+
+    def _fill_importance(self, spec: MLSpec, importance, can_compute: bool) -> None:
+        """Bar per feature: mean drop in the held-out score when the feature is shuffled."""
+        fig = self.importance_plot.figure
+        fig.clear()
+        have = bool(importance)
+        self.importance_plot.setVisible(have)
+        self.importance_button.setVisible(not have)
+        self.importance_button.setEnabled(can_compute)
+        if not have:
+            self.importance_note.setText(
+                "Computed on request from the held-out samples." if can_compute else
+                "Feature importance needs the training data of this app session. "
+                "Retrain the model to compute it.")
+            self.importance_plot.canvas.draw_idle()
+            return
+        names = sorted(importance, key=lambda n: importance[n])
+        values = [importance[n] for n in names]
+        ax = fig.add_subplot(111)
+        self.importance_plot._style_axes(ax)
+        ax.barh(names, values, color=get_plot_color("PAY"))
+        ax.axvline(0.0, color=get_plot_chrome()["spine"], linewidth=1.0)
+        measure = "balanced accuracy" if spec.task == "rocktype" else "RMSE"
+        ax.set_xlabel(f"Loss of held-out {measure} when the feature is shuffled")
+        fig.tight_layout()
+        self.importance_plot._apply_text_chrome()
+        self.importance_plot.canvas.draw_idle()
+        self.importance_note.setText(
+            "A value near zero or below means the model does not rely on that feature. "
+            "Correlated features share their importance, so a low bar is not proof that a "
+            "log is useless.")
 
     # ------------------------------------------------------------------ plots
     def _fill_plots(self, spec: MLSpec, predictions) -> None:
