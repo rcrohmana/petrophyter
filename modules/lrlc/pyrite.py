@@ -69,8 +69,12 @@ def solve_volumes(rhob, pef, vsh, *, rho_f, u_fluid, rho_ma, pef_ma, rho_py, pef
         # count does not depend on the last digit (which differs between processors).
         rz = below & (vpy < -ROUNDING_FLOOR)
         imp = ok & (vpy > vpyr_max)
+        # The same holds above zero: a volume within ROUNDING_FLOOR of zero is zero. Without
+        # this, a zero-pyrite sample is "unchanged" on one processor and "corrected" by a
+        # vanishing amount on another, and the unchanged count moves.
+        tiny = ok & (vpy >= 0) & (vpy < ROUNDING_FLOOR)
     vpy[neg | imp] = np.nan
-    vpy[below] = 0.0
+    vpy[below | tiny] = 0.0
     counts["negative"] = int(neg.sum())
     counts["rounded_zero"] = int(rz.sum())
     counts["implausible"] = int(imp.sum())
