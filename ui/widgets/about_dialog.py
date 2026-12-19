@@ -99,7 +99,7 @@ class AboutDialog(QDialog):
             "<p style='margin-bottom: 8px;'><b>Version History:</b></p>"
             f"<p style='margin: 0 0 8px 0;'><b>v{APP_VERSION_DISPLAY} - Current Release</b></p>"
             "<ul style='margin: 0 0 10px 20px; padding: 0;'>"
-            "<li>Machine Learning tab: models that fill gaps in NPHI, RHOB and DT, predict "
+            "<li>Machine Learning tab: models that fill gaps in the log curves, predict "
             "permeability from core, and propagate core rock types; all optional, scored on "
             "wells the model was not trained on</li>"
             "<li>A run can take a filled curve, the model permeability or the model rock types; "

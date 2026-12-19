@@ -150,8 +150,8 @@ def plan_features(wells: Sequence, spec: FeatureSpec, target: Optional[str] = No
     if "RT" in kept and target is None:
         notes.append(f"RT is a feature: {RT_NOTE}")
     if any(t in DERIVED_TYPES for t in kept):
-        notes.append("derived features (VSH, PHIE) depend on the current parameters: "
-                     "display model, it cannot feed the analysis")
+        notes.append("derived features (VSH, PHIE) are read from each well's last run: the "
+                     "model's output goes out of date when the well's parameters change")
     return tuple(kept), notes
 
 

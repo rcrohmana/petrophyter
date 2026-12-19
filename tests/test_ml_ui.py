@@ -399,3 +399,21 @@ def test_feature_importance_is_computed_on_request_from_held_out_folds(qtbot, wi
     # A restored session has no training data: the button is off and the note says why.
     card.show_spec(spec)
     assert not card.importance_button.isEnabled() and "Retrain" in card.importance_note.text()
+
+
+def test_risk_is_shown_beside_the_switch_and_on_the_card(qtbot, window):
+    from modules.ml.registry import RISK_RT
+    from ui.widgets.ml_use_panel import RISK_HEADING
+    tab = _add_wells(window)
+    _ridge(tab)
+    tab.target_combo.setCurrentIndex(tab.target_combo.findData("RT"))
+    assert "risk" in tab.target_combo.currentText()
+    tab.start_training()
+    qtbot.waitUntil(lambda: tab._pending is not None, timeout=WAIT)
+    spec = tab._pending.model.spec
+    assert not spec.display_only and spec.risks == [RISK_RT]
+    assert RISK_RT in tab.card_view.warning_label.text()
+    tab.register_pending()
+    panel = tab.use_panel
+    assert not panel.risk_label.isHidden() and panel.risk_label.text().startswith(RISK_HEADING)
+    assert RISK_RT in panel.risk_label.text() and not panel.well_table.isHidden()

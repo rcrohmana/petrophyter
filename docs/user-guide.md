@@ -509,13 +509,21 @@ The **Machine Learning** tab (also **Specialized → Machine Learning…**) trai
 
 | Task | What it predicts | How a run can use it |
 |---|---|---|
-| Log imputation | NPHI, RHOB, DT, GR or RT from the other curves | The filled NPHI, RHOB or DT curve can replace the measured one in the analysis, per well. GR and RT fills are for display only. |
+| Log imputation | NPHI, RHOB, DT, GR or RT from the other curves | The filled curve can replace the measured one in the analysis, per well. A filled GR or RT carries a stated risk (see below). |
 | Permeability | `PERM_ML` from the logs, trained on core permeability | Choose **ML** as **Primary permeability** in the Parameters window. |
 | Rock type | `ROCK_TYPE_ML` from the logs, trained on core rock types | Set **Rock-type propagation** to the classifier. Core labels still take precedence. |
 
 **Workflow.** Pick the task and the target, tick the training wells and the features, then **Train**. The button is disabled, with the reason shown, when there are too few wells or samples. Training runs in the background and can be cancelled. A trained model is kept only after **Register model**. **Apply to wells…** writes the prediction to the chosen wells; nothing is written to a well before that.
 
 **Validation is by well.** A model is always scored on wells it was not trained on (each well left out in turn, or groups of wells from eight wells up). With one training well the score comes from depth blocks of that well and the card says the result is optimistic. Read the model card before using a model: it lists the score per well, the comparison with a simple baseline and every warning. For a log or permeability model the card also plots the held-out samples: predicted against observed, and the residual against depth, coloured by well. These plots need the held-out predictions, which are not saved in the session file; after reopening a session, use **Retrain** to see them again. **Compute feature importance** refits each validation fold and shuffles one feature at a time in its held-out samples; the bar is the loss of score. Correlated logs share their importance, so a short bar does not prove a log is useless. On the Diagnostics tab, core plugs whose log sample rests on a modelled input are drawn as hollow markers on the core crossplots and are not part of the statistics.
+
+**Models that carry a risk.** Three kinds of model may feed the analysis but say what you accept, beside every switch that turns them on, on the model card and as a warning in every run that uses them (`ML_MODEL_RISK`):
+
+- **A filled GR.** The shale volume of the filled samples rests on a model, and GR depends on tool vintage and borehole corrections the data does not carry.
+- **A filled RT.** Resistivity depends on the fluid. A model trained on wells whose sands hold hydrocarbon predicts a high RT in the sands of any other well, so a saturation or pay computed from a modelled RT is not evidence of hydrocarbon.
+- **A model with VSH or PHIE as a feature.** It reads those curves from the well's last run. Its output belongs to the parameters of that run: when the well's parameters change, the output is out of date and is no longer used until you apply the model again. The prediction is not recomputed when the run that uses it changes VSH or PHIE; to iterate, run, apply, and run again.
+
+Whatever the curve, a sample with a modelled input never calibrates an estimate: the GR baseline, the shale point, the automatic Rw and Rsh and the Swirr estimate are taken from measured samples only. With a filled RT, the Rt deconvolution and the invasion step of the LRLC Workbench do not run on the modelled samples (they model a tool response); those samples keep their value through these steps, and the run says how many. A model that uses the output of another model as a feature stays display only.
 
 **Synthetic curves are marked.** A predicted curve is a model output, not a measurement. Exports describe the columns as `SYNTHETIC`, the Provenance sheet names the model, and the workbook gains an **ML Models** sheet. The flag columns (`NPHI_ML_FLAG`, `PERM_ML_FLAG`, `ROCK_TYPE_ML_FLAG`) are 0 where nothing was predicted, 1 for a normal prediction and 2 where the sample lies outside the range the model was trained on.
 

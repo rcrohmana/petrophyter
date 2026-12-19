@@ -129,6 +129,18 @@ class MLSpec:
         return FeatureSpec.from_dict(self.feature_spec)
 
     @property
+    def risks(self) -> List[str]:
+        """What the user has to know before this model feeds a run (``ML_MODEL_RISK``)."""
+        out = []
+        if self.task == "impute" and self.target == "GR":
+            out.append(RISK_GR)
+        if self.task == "impute" and self.target == "RT":
+            out.append(RISK_RT)
+        if any(f in DERIVED_TYPES for f in self.features):
+            out.append(RISK_DERIVED)
+        return out
+
+    @property
     def weak_reasons(self) -> List[str]:
         """Why a run that consumes this model should say so (``ML_MODEL_WEAK``)."""
         card = self.card or {}
@@ -141,12 +153,25 @@ class MLSpec:
 
 
 def is_display_only(task: str, target: str, features, feature_spec: FeatureSpec) -> bool:
-    """A model that can never feed a run: derived or synthetic features, or a GR / RT target."""
+    """A model that can never feed a run: one with a synthetic feature (the output of another
+    model), or an imputation of a curve type a run does not take.
+
+    A GR or RT target and a derived feature (VSH, PHIE) may feed a run; what the user has to
+    know about them is in ``MLSpec.risks``.
+    """
     from modules.ml import RUN_INPUT_TYPES
 
-    if any(f in DERIVED_TYPES or is_synthetic(f) for f in features):
+    if any(is_synthetic(f) for f in features):
         return True
     return task == "impute" and target not in RUN_INPUT_TYPES
+
+
+RISK_GR = ("GR is modelled: the shale volume of the filled samples rests on a model, and GR "
+           "depends on tool vintage and borehole corrections the data does not carry")
+RISK_RT = ("RT is modelled: resistivity depends on the fluid, so a saturation or pay computed "
+           "from a modelled RT is not evidence of hydrocarbon")
+RISK_DERIVED = ("the model reads VSH or PHIE of the well's last run: its output belongs to the "
+                "parameters of that run and is not recomputed when the run then changes")
 
 
 @dataclass

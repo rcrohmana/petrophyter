@@ -67,6 +67,10 @@ class ApplyDialog(QDialog):
         self._setup_switch()
         v.addWidget(self.use_check)
         v.addWidget(self.use_note)
+        from .ml_use_panel import risk_text
+        self.risk_note = note("" if self.spec.display_only else risk_text(self.spec), "warning")
+        self.risk_note.setVisible(bool(self.risk_note.text()))
+        v.addWidget(self.risk_note)
         self.preview_button = QPushButton("Preview")
         self.preview_button.clicked.connect(self.preview)
         v.addWidget(self.preview_button)

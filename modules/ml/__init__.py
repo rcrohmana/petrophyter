@@ -15,8 +15,9 @@ except Exception:                      # ImportError, or a DLL load failure in a
     SKLEARN_VERSION = ""
 
 TASKS = ("impute", "perm", "rocktype")
-# Curve types a filled curve may replace in a run; GR and RT are display and QC only.
-RUN_INPUT_TYPES = ("NPHI", "RHOB", "DT")
+# Curve types a filled curve may replace in a run. A filled GR or RT carries a stated risk
+# (``MLSpec.risks``): it is shown where the curve is switched on and in every run that uses it.
+RUN_INPUT_TYPES = ("NPHI", "RHOB", "DT", "GR", "RT")
 IMPUTE_TARGETS = ("NPHI", "RHOB", "DT", "GR", "RT")
 # Flag values shared by every ML column.
 FLAG_NONE, FLAG_OK, FLAG_REDUCED = 0, 1, 2

@@ -16,12 +16,14 @@ from modules.ml.inputs import active_inputs, filled_types, flag_name
 # there (direct detections); the keys are the ones the pipeline records.
 ESTIMATOR_LABELS = {
     "shale_point": "the shale-point estimate", "auto_rw": "the automatic Rw",
+    "auto_rsh": "the automatic Rsh", "gr_baseline": "the GR baseline",
     "swirr": "the Swirr estimate", "ts_endpoints": "the Thomas-Stieber end points",
     "core_calibration": "the core calibration",
 }
 DETECTION_LABELS = {
     "gas_flag": "the gas flag", "pyrite": "the pyrite volume", "elastic": "the elastic flag",
     "screening": "the low-resistivity screening",
+    "rt_tool_steps": "the Rt deconvolution and invasion steps",
 }
 
 OUT_OF_DOMAIN_WARN = 0.25
@@ -141,6 +143,9 @@ def ml_run_summary(p, data: pd.DataFrame, results: pd.DataFrame, masked: Optiona
     for model_id in dict.fromkeys(m for m in consumed if m):
         for reason in weak.get(str(model_id), []):
             warnings.add("ML_MODEL_WEAK", f"Model {_short(model_id)}: {reason}.")
+        for reason in (block.get("risk") or {}).get(str(model_id), []):
+            warnings.add("ML_MODEL_RISK", f"Model {_short(model_id)}: {reason}.",
+                         severity="warning")
     if masked:
         out["masked"] = {k: int(v) for k, v in sorted(masked.items())}
         estimators = [f"{ESTIMATOR_LABELS.get(k, k)} ({v})" for k, v in out["masked"].items()

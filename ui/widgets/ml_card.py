@@ -125,6 +125,8 @@ class ModelCardView(QWidget):
         warnings += [f"weak model: {w}" for w in weak if w not in warnings]
         if spec.display_only:
             warnings.append("display only: this model cannot feed the analysis")
+        else:
+            warnings += [f"if used in the analysis: {r}" for r in spec.risks]
         if spec.uses_rt:
             from modules.ml.features import RT_NOTE
             warnings.append(f"uses resistivity: {RT_NOTE}")

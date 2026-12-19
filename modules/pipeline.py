@@ -21,7 +21,7 @@ import pandas as pd
 from modules.issue_codes import ISSUE_CODES, IssueLog  # noqa: F401  (re-exported)
 from modules.las_utils import mask_nonpositive
 from modules.lrlc import l2
-from modules.lrlc.chain import DERIVES, apply_rt_chain, chain_active_anywhere
+from modules.lrlc.chain import DERIVES, MEASUREMENT_ONLY, apply_rt_chain, chain_active_anywhere
 from modules.lrlc.config import LRLC_DEFAULTS, WELL_ONLY_KEYS
 from modules.lrlc.decon_step import decon_needed
 from modules.lrlc.elastic import elastic_screen
@@ -30,6 +30,7 @@ from modules.lrlc.rt_cutoff import SwInputs
 from modules.lrlc.stage import (
     LrlcRun, apply_lrlc_stage, build_aux, lrlc_summary, resolved_for, zone_keys_for)
 from modules.lrlc.variable_mn import build_mn_curves, curve_percentiles, mn_issues
+from modules.ml import RUN_INPUT_TYPES
 from modules.ml.inputs import imputed_mask, input_flag as ml_input_flag
 from modules.ml.run_report import ml_run_summary
 from modules.param_scopes import (
@@ -47,6 +48,7 @@ from modules.shf_stage import (
     shf_count_issues, shf_summary, zone_series)
 from modules.shale_estimation import SHALE_PARAMS, estimate_shale_point, is_estimate
 from modules.statistics_utils import (
+    gr_baseline_from_series,
     MIN_GR_SEPARATION, StatisticsUtils, get_default_matrix_parameters,
 )
 
@@ -224,6 +226,8 @@ def _compute_vsh(calc, stats_util, data, curve_mapping, p, warnings):
     has_gr = _has(gr_curve, data)
     if p["vsh_baseline_method"] == "Custom (Manual)":
         gr_min, gr_max = p["gr_min_manual"], p["gr_max_manual"]
+    elif has_gr and p.get("ml") and imputed_mask(data, p, ("GR",)) is not None:
+        gr_min, gr_max = gr_baseline_from_series(_measured_gr(data, gr_curve, p))
     elif has_gr:
         gr_min, gr_max = stats_util.estimate_gr_baseline(gr_curve)
     else:
@@ -280,14 +284,24 @@ def _measured_frame(data, curve_mapping, p, names, consumer="shale_point"):
     if any_mask is None:
         return data
     frame = data.copy()
-    for ctype in ("NPHI", "RHOB", "DT"):
+    for ctype in RUN_INPUT_TYPES:              # a modelled GR does not pick the shale samples
         mask = imputed_mask(data, p, (ctype,))
         column = curve_mapping.get(ctype)
         if mask is not None and column in frame.columns:
             frame.loc[mask, column] = np.nan
     wanted = [_SHALE_CURVE[n] for n in names if n in _SHALE_CURVE]
-    _ml_note(p, consumer, imputed_mask(data, p, wanted), data.index)
+    _ml_note(p, consumer, imputed_mask(data, p, wanted + ["GR"]), data.index)
     return frame
+
+
+def _measured_gr(data, gr_curve, p) -> pd.Series:
+    """The GR a baseline is estimated from: NaN where GR is modelled (recorded as left out)."""
+    gr = data[gr_curve]
+    mask = imputed_mask(data, p, ("GR",)) if p.get("ml") else None
+    if mask is None:
+        return gr
+    _ml_note(p, "gr_baseline", mask, data.index)
+    return gr.mask(mask)
 
 
 def _shale_auto_names(p):
@@ -486,13 +500,16 @@ def _auto_rw(stats_util, calc, vsh, rt_curve, p, temp_factor=None, info=None):
     return rw or None
 
 
-def _auto_rsh(stats_util, vsh, rt_curve, temp_factor=None, info=None):
+def _auto_rsh(stats_util, vsh, rt_curve, temp_factor=None, info=None, calc=None, p=None):
     """Median RT of the shale zone (VSH > 0.8), or None when there is none.
 
     With temperature correction each sample's RT is first brought to the Rw
     reference temperature (``RT / factor``), so the median is Rsh at that
-    temperature (as for :func:`_auto_rw`).
+    temperature (as for :func:`_auto_rw`). Samples with a modelled input are left out.
     """
+    if calc is not None and calc.estimate_exclude is not None:
+        vsh = vsh.mask(np.asarray(calc.estimate_exclude, dtype=bool))
+        _ml_note(p or {}, "auto_rsh", calc.estimate_exclude, vsh.index)
     if temp_factor is not None:
         frame = stats_util.data.copy()
         frame[rt_curve] = frame[rt_curve] / temp_factor.loc[frame.index]
@@ -578,7 +595,7 @@ def _resolve_rw_rsh(stats_util, calc, vsh, rt_curve, p, warnings, tctx=None, inf
             warnings.add("RW_AUTO_UNAVAILABLE", _unavailable_warning("Rw", rw))
     if p["rsh_mode"] == "auto":
         rsh_info = {}
-        estimate = _auto_rsh(stats_util, vsh, rt_curve, temp_factor, rsh_info)
+        estimate = _auto_rsh(stats_util, vsh, rt_curve, temp_factor, rsh_info, calc, p)
         _add_estimator_warnings(warnings, "RSH", rsh_info.get("warnings", []))
         if info is not None and rsh_info:
             info.update(rsh_shale_samples=rsh_info.get("n_shale", 0))
@@ -994,7 +1011,10 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
     gr_curve = curve_mapping.get("GR", "GR")
     rt_curve = curve_mapping.get("RT", "RT")
     if "gr_baseline" in zone_auto:
-        baseline = _zone_gr_baseline(seg, gr_curve, well["gr"])
+        gr_seg = seg
+        if p.get("ml") and gr_curve in seg.columns and imputed_mask(seg, p, ("GR",)) is not None:
+            gr_seg = seg.assign(**{gr_curve: _measured_gr(seg, gr_curve, p)})
+        baseline = _zone_gr_baseline(gr_seg, gr_curve, well["gr"])
         if baseline is None:
             baseline, sources["gr_baseline"] = _fallback_value("gr_baseline", plan_entry, well["gr"])
         elif len(baseline) == 3:
@@ -1033,7 +1053,7 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
         "rw": lambda: _auto_rw(stats_util, calc, vsh, rt_curve, sp, temp_factor,
                                estimator_info["rw"]),
         "rsh": lambda: _auto_rsh(stats_util, vsh, rt_curve, temp_factor,
-                                 estimator_info["rsh"]),
+                                 estimator_info["rsh"], calc, sp),
     }
     rsh_auto = well.get("rsh_auto", False)     # is the Rsh used an estimate at T_ref?
     rw_quality = None
@@ -1272,12 +1292,28 @@ def _lrlc_setup(p, labels, data, curve_mapping, has_rt, warnings):
                             for name, values in derived.items()}
         _issues_to_log(found, warnings)
     if decon_needed(lrlc, keys.to_numpy(dtype=object)) and "decon_well" in DERIVES:
-        _decon_well(run, data, curve_mapping, keys.to_numpy(dtype=object), warnings)
+        _decon_well(run, data, curve_mapping, keys.to_numpy(dtype=object), warnings, p)
     run.plan = l2.make_plan(lrlc, keys.to_numpy(dtype=object), curve_mapping.get("RT", "RT"))
     return run
 
 
-def _decon_well(run, data, curve_mapping, keys, warnings):
+def _rt_measured(data, p, note=True):
+    """False per row where RT is modelled (an ML fill), or None when the run has no RT fill.
+
+    The deconvolution and the invasion fit model a tool response: they do not run on a sample
+    that is not a measurement, which keeps its input value through those steps.
+    """
+    if not (p or {}).get("ml"):
+        return None
+    modelled = imputed_mask(data, p, ("RT",))
+    if modelled is None:
+        return None
+    if note:
+        _ml_note(p, "rt_tool_steps", modelled, data.index)
+    return ~modelled
+
+
+def _decon_well(run, data, curve_mapping, keys, warnings, p=None):
     """Solve the Rt deconvolution once for the whole well and merge it into ``run.well_derived``.
 
     The reference curve is chosen from the HIRES and RXO roles and the mapped RHOB and GR (see
@@ -1298,7 +1334,8 @@ def _decon_well(run, data, curve_mapping, keys, warnings):
     out = DERIVES["decon_well"].fn(
         depth=data["DEPTH"].to_numpy(dtype=float),
         rt=pd.to_numeric(data[rt_curve], errors="coerce").to_numpy(dtype=float),
-        candidates=candidates, zone_keys=keys, lrlc=run.lrlc, issues=found, info=info)
+        candidates=candidates, zone_keys=keys, lrlc=run.lrlc, issues=found, info=info,
+        data_mask=_rt_measured(data, p))
     run.well_derived = {
         **run.well_derived,
         **{name: pd.Series(np.asarray(values, dtype=float), index=data.index)
@@ -1522,11 +1559,16 @@ def _apply_rt_chain(calc, data, curve_mapping, p, vsh, eff, tctx, warnings, zone
                  if _has(rhob_curve, data) else None),
         "derived": derived,
     }
+    measured = _rt_measured(data, p, note=False)
+    if measured is not None:
+        ctx["data_mask"] = measured
     for role, key in (("PEF", "pef"), ("RM", "rm"), ("RS", "rs"), ("RXO", "rxo"),
                       ("HIRES", "hires")):
         ctx[key] = lrlc_run.aux_array(role, index)
     out = apply_rt_chain(rt, ctx, keys, lrlc_run.lrlc, lrlc_run.force_rt_sw, guard=guard,
                          segment=_lrlc_segment_name(zone, lrlc_run))
+    if measured is not None and any(r.get("step") in MEASUREMENT_ONLY for r in out.records):
+        _ml_note(p, "rt_tool_steps", ~measured, index)
     _issues_to_log(out.issues, warnings)
     _issues_to_log(l2.chain_count_issues(out.records), warnings)
     _issues_to_log(invasion_count_issues(out.records), warnings)

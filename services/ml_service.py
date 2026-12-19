@@ -57,7 +57,7 @@ def well_input(model, ds) -> Optional[WellInput]:
         aux_curves={k: v for k, v in (ds.lrlc_curves or {}).items() if v},
         core=core, core_labels=labels, results=results, zones=zones, units=units,
         ml_outputs=outputs.copy() if outputs is not None else None,
-        data_version=ds.data_version, params_hash=model.well_params_hash(ds))
+        data_version=ds.data_version, params_hash=model.well_params_hash(ds, include_ml=False))
 
 
 def well_inputs(model, keys: Optional[Sequence[str]] = None) -> List[WellInput]:
@@ -278,7 +278,7 @@ def stale_outputs(model, ds) -> Dict[str, str]:
                 spec.get("inputs_hash") != model._rock_types_content_hash():
             out[prefix] = "the rock-type definitions changed"
         elif (spec.get("feature_spec") or {}).get("derived") and \
-                record.get("params_hash") != model.well_params_hash(ds):
+                record.get("params_hash") != model.well_params_hash(ds, include_ml=False):
             out[prefix] = "the well's parameters changed"
         else:
             from modules.ml.features import FeatureSpec, resolved_mnemonics

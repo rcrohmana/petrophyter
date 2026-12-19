@@ -102,19 +102,24 @@ def test_rt_is_opt_in_and_marked():
     assert any("not independent of saturation" in n for n in ts.feature_notes)
 
 
-def test_derived_feature_makes_a_display_model():
+def test_only_a_synthetic_feature_makes_a_display_model():
     from modules.ml.registry import is_display_only
     w = make_well("A", 1)
     res = pd.DataFrame({"DEPTH": w.data["DEPTH"], "PHIE": 0.2, "VSH": 0.3})
     w = dataclasses.replace(w, results=res)
     spec = FeatureSpec(derived=("PHIE",))
     ftypes, notes = plan_features([w], spec)
-    assert "PHIE" in ftypes and any("display model" in n for n in notes)
-    assert is_display_only("perm", "PERM", ftypes, spec)
+    assert "PHIE" in ftypes and any("out of date when the well's parameters change" in n
+                                    for n in notes)
+    # A derived feature, a GR target and an RT target may feed a run (with a stated risk).
+    assert not is_display_only("perm", "PERM", ftypes, spec)
     assert not is_display_only("perm", "PERM", ("GR", "RHOB"), FeatureSpec())
-    assert is_display_only("impute", "RT", ("GR",), FeatureSpec())
-    assert is_display_only("impute", "GR", ("RHOB",), FeatureSpec())
+    assert not is_display_only("impute", "RT", ("GR",), FeatureSpec())
+    assert not is_display_only("impute", "GR", ("RHOB",), FeatureSpec())
     assert not is_display_only("impute", "NPHI", ("GR",), FeatureSpec())
+    # The output of another model as a feature stays display only.
+    assert is_display_only("impute", "NPHI", ("GR", "RHOB_FILLED"), FeatureSpec())
+    assert is_display_only("impute", "PEF", ("GR",), FeatureSpec())
 
 
 def test_curves_resolve_by_type_through_differing_mnemonics():

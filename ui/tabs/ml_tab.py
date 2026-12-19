@@ -43,7 +43,7 @@ NOT_REGISTERED = "Not registered"
 TASKS = (("Log imputation", "impute"), ("Permeability", "perm"), ("Rock type", "rocktype"))
 MODEL_COLUMNS = ("Model", "Task", "Target", "Family", "Status", "Validation", "Applied to")
 SCHEMES = (("Automatic", None),) + tuple((label, key) for key, label in SCHEME_LABELS.items())
-DISPLAY_ONLY_TARGETS = ("GR", "RT")
+RISK_TARGETS = ("GR", "RT")      # may feed the analysis; the card and the run say the risk
 # family -> (label, parameter, minimum, maximum, decimals)
 MAIN_SETTING = {"hgb": ("Maximum iterations", "max_iter", 5, 2000, 0),
                 "rf": ("Trees", "n_estimators", 5, 1000, 0),
@@ -164,7 +164,7 @@ class MLTab(QWidget):
         form.addRow("Task", self.task_combo)
         self.target_combo = QComboBox()
         for t in IMPUTE_TARGETS:
-            self.target_combo.addItem(t + (" (display and QC only)" if t in DISPLAY_ONLY_TARGETS
+            self.target_combo.addItem(t + (" (read the risk on the card)" if t in RISK_TARGETS
                                            else ""), t)
         self.target_label = QLabel("Target curve")
         form.addRow(self.target_label, self.target_combo)
@@ -390,7 +390,8 @@ class MLTab(QWidget):
                 elif t == "RT":
                     entry.setToolTip(RT_NOTE)
                 elif t in DERIVED_TYPES:
-                    entry.setToolTip("depends on the current parameters: display model only")
+                    entry.setToolTip("read from each well's last run: the model's output goes out of "
+                                     "date when the well's parameters change")
                 self.feature_list.addItem(entry)
         self.feature_list.blockSignals(False)
 

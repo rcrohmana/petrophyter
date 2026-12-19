@@ -10,8 +10,9 @@ that depended on rounding, below).
 
 - **Machine Learning tab** (also **Specialized → Machine Learning…**): train, register, apply, retrain and
   discard models. Needs scikit-learn, which the installer now includes.
-- **Log imputation**: NPHI, RHOB, DT, GR and RT predicted from the other curves. A filled NPHI, RHOB or DT
-  can replace the measured curve in the analysis, per well; GR and RT fills are for display.
+- **Log imputation**: NPHI, RHOB, DT, GR and RT predicted from the other curves. A filled curve can replace
+  the measured one in the analysis, per well. A filled GR or RT, and a model with VSH or PHIE as a
+  feature, state their risk beside the switch, on the card and in every run that uses them.
 - **Permeability**: `PERM_ML` trained on core permeability; **ML** is a new choice of **Primary
   permeability** and `PERM_ML` a permeability source of the saturation-height tool.
 - **Rock types**: a classifier trained on core rock types can propagate them in place of the log cutoffs.

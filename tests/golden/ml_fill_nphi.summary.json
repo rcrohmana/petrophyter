@@ -36,7 +36,7 @@
    "code": "ML_ESTIMATOR_MASKED",
    "severity": "info",
    "target": "ml",
-   "text": "Samples with an imputed input were left out of: the automatic Rw (69), the Swirr estimate (69).",
+   "text": "Samples with an imputed input were left out of: the automatic Rsh (69), the automatic Rw (69), the Swirr estimate (69).",
    "zone": null
   },
   {
@@ -60,6 +60,7 @@
    }
   },
   "masked": {
+   "auto_rsh": 69,
    "auto_rw": 69,
    "gas_flag": 69,
    "swirr": 69

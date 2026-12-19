@@ -1,4 +1,4 @@
-"""Where a registered model feeds the analysis: per-well filled curves (NPHI, RHOB, DT), the
+"""Where a registered model feeds the analysis: per-well filled curves, the
 rock-type propagation choice, or a pointer to Primary permeability. Each switch is an explicit
 write through ``services.ml_service``; the wells concerned show as out of date afterwards."""
 
@@ -14,6 +14,14 @@ from .lrlc_common import make_table, note, item
 PERM_POINTER = ("Choose ML under Primary permeability in the Parameters window to use this "
                 "model's permeability in the analysis.")
 DISPLAY_TEXT = "A display-only model cannot feed the analysis."
+RISK_HEADING = "Before you use this model in the analysis:"
+
+
+def risk_text(spec) -> str:
+    """The risks of ``spec`` as shown beside every switch that lets it feed a run."""
+    risks = list(getattr(spec, "risks", []) or [])
+    return "" if not risks else RISK_HEADING + "\n" + "\n".join(f"- {r}." for r in risks)
+
 NEEDS_TRAINING_TEXT = "Retrain the model before using it in the analysis."
 CUTOFF_LABEL = "Log cutoffs (no model)"
 
@@ -30,6 +38,8 @@ class UsePanel(QGroupBox):
         v = QVBoxLayout(self)
         self.text_label = note("", "muted")
         v.addWidget(self.text_label)
+        self.risk_label = note("", "warning")
+        v.addWidget(self.risk_label)
         self.well_table = make_table(("Well", "Use the filled curve"))
         v.addWidget(self.well_table)
         row = QHBoxLayout()
@@ -61,8 +71,11 @@ class UsePanel(QGroupBox):
             w.setVisible(False)
         self.setVisible(spec is not None)
         if spec is None:
+            self.risk_label.setText("")
             return
         trained = self.model_id in self.model.project.ml_models
+        self.risk_label.setText("" if spec.display_only else risk_text(spec))
+        self.risk_label.setVisible(bool(self.risk_label.text()))
         if spec.display_only:
             self.text_label.setText(DISPLAY_TEXT)
         elif not trained:
@@ -71,9 +84,6 @@ class UsePanel(QGroupBox):
             self.text_label.setText(f"Apply the model in fill mode to a well, then tick it here "
                                     f"to use the filled {spec.target} in that well's analysis.")
             self._render_wells(spec)
-        elif spec.task == "impute":
-            self.text_label.setText(f"{spec.target} is for display and QC only: it cannot be an "
-                                    "analysis input.")
         elif spec.task == "rocktype":
             self.text_label.setText("Choose where the rock type of each log sample comes from. "
                                     "Core labels always win.")

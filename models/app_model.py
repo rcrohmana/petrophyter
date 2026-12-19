@@ -1019,7 +1019,7 @@ class AppModel(QObject):
     def _ml_params(self, ds: WellDataset, flat: dict) -> Optional[dict]:
         """What a run of this well consumes from the ML tools, or None (the key is then absent).
 
-        Three hand-overs: a filled NPHI, RHOB or DT (``ds.ml_inputs``), ML rock-type propagation
+        Three hand-overs: a filled curve (``ds.ml_inputs``), ML rock-type propagation
         (project setting, with rock typing on) and ``PERM_ML`` (primary permeability ``ML`` or the
         saturation-height permeability source). Strings and booleans only: the model id, the
         apply record and whether a current output exists, so the stale-tracking hash follows a
@@ -1029,7 +1029,7 @@ class AppModel(QObject):
 
         from modules.ml import RUN_INPUT_TYPES
         from modules.ml.config import PERM_ML_COLUMN, PERM_PRIMARY_ML, propagation
-        from modules.ml.features import FeatureSpec, resolved_mnemonics
+        from modules.ml.features import DERIVED_TYPES, FeatureSpec, resolved_mnemonics
         from modules.ml.inputs import output_available
 
         ml = getattr(self.project, "ml", None) or {}
@@ -1047,6 +1047,12 @@ class AppModel(QObject):
             aux_curves={k: v for k, v in (ds.lrlc_curves or {}).items() if v},
             ml_outputs=getattr(ds, "ml_outputs", None))
 
+        def own_hash():
+            from modules.param_scopes import params_hash
+            tops = getattr(ds.formation_tops, "formations", None) or []
+            return params_hash({**flat, "_tops": [(fm.name, fm.top_depth, fm.bottom_depth)
+                                                  for fm in tops]})
+
         def entry(prefix, model_id, extra=False):
             spec = specs.get(model_id) if model_id else None
             record = applied.get(prefix) or {}
@@ -1056,6 +1062,9 @@ class AppModel(QObject):
                 now = resolved_mnemonics(shim, spec.get("features") or [],
                                          FeatureSpec.from_dict(spec.get("feature_spec")))
                 ok = output_available(record, model_id, ds.data_version, now)
+                if ok and any(f in DERIVED_TYPES for f in spec.get("features") or []):
+                    # Predicted from VSH / PHIE of a run with these parameters, or not used.
+                    ok = record.get("params_hash") == own_hash()
             out = {"model_id": model_id or "", "available": bool(ok),
                    "apply": str(record.get("apply") or "") if record.get("model_id") == model_id else ""}
             if extra:
@@ -1088,6 +1097,10 @@ class AppModel(QObject):
         weak = {m: r for m, r in weak.items() if r}
         if weak:
             block["weak"] = weak
+        risk = {m: MLSpec.from_dict(specs[m]).risks for m in dict.fromkeys(ids)}
+        risk = {m: r for m, r in risk.items() if r}
+        if risk:
+            block["risk"] = risk
         return block or None
 
     def _rock_types_content_hash(self) -> str:
@@ -1271,12 +1284,18 @@ class AppModel(QObject):
         """
         return self.params_for_well(self._well)
 
-    def well_params_hash(self, well: Optional[WellDataset] = None) -> str:
-        """Hash of a well's effective parameters and tops, for stale tracking (§5.5)."""
+    def well_params_hash(self, well: Optional[WellDataset] = None, include_ml: bool = True) -> str:
+        """Hash of a well's effective parameters and tops, for stale tracking (§5.5).
+
+        ``include_ml=False`` leaves the ML hand-over out: the hash a model with a derived
+        feature is tied to, so that switching its own output on does not make it out of date.
+        """
         from modules.param_scopes import params_hash
 
         ds = well if well is not None else self._well
         params = self.params_for_well(ds)
+        if not include_ml:
+            params.pop("ml", None)
         tops = getattr(ds.formation_tops, "formations", None) or []
         params["_tops"] = [(fm.name, fm.top_depth, fm.bottom_depth) for fm in tops]
         return params_hash(params)

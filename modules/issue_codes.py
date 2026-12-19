@@ -163,6 +163,7 @@ ISSUE_CODES: Dict[str, Tuple[str, Optional[str]]] = {
     "ML_PERM_USED": ("info", "ml"),
     "ML_PERM_OUT_OF_DOMAIN": ("info", "ml"),
     "ML_MODEL_WEAK": ("warning", "ml"),
+    "ML_MODEL_RISK": ("warning", "ml"),
 }
 
 
