@@ -256,6 +256,8 @@ class ParametersWindow(QDialog):
         icons = {key: icon for key, _t, _m, icon in PAGES + EXTRA_PAGES}
         for key, (row, _index) in self._rows.items():
             self.page_list.item(row).setIcon(get_icon(icons[key]))
+        for control in self._controls.values():
+            control.refresh_theme()
         self.zone_grid.refresh_theme()
 
     def refresh_uncertainty(self):

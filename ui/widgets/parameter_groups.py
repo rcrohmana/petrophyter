@@ -1957,7 +1957,6 @@ class FieldModeControl(QWidget):
         self.caption = QLabel("")
         set_status(self.caption, "muted")
         self.button = QToolButton()
-        self.button.setIcon(get_icon("settings-2"))
         self.button.setToolTip("Value source for this scope")
         self.button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         row.addWidget(self.caption)
@@ -1967,12 +1966,14 @@ class FieldModeControl(QWidget):
         group = QActionGroup(self)
         group.setExclusive(True)
         self.actions_ = {}
+        self._icons = [(self.button, "settings-2")]    # (widget or action, icon name)
         for mode, text, icon in (("auto", "Auto", "refresh-cw"),
                                  ("manual", "Manual", "sliders-horizontal"),
                                  ("inherit", "Inherit", "layers")):
             if mode == "auto" and not auto:
                 continue
-            action = QAction(get_icon(icon), text, self.menu)
+            action = QAction(text, self.menu)
+            self._icons.append((action, icon))
             action.setCheckable(True)
             action.triggered.connect(
                 lambda _checked=False, m=mode: self.mode_chosen.emit(self.name, m)
@@ -1981,19 +1982,26 @@ class FieldModeControl(QWidget):
             self.menu.addAction(action)
             self.actions_[mode] = action
         self.menu.addSeparator()
-        copy_action = QAction(get_icon("copy"), "Copy to…", self.menu)
+        copy_action = QAction("Copy to…", self.menu)
         copy_action.triggered.connect(lambda: self.copy_requested.emit(self.name))
-        promote_action = QAction(get_icon("house"), "Set as project default", self.menu)
+        promote_action = QAction("Set as project default", self.menu)
         promote_action.triggered.connect(lambda: self.promote_requested.emit(self.name))
+        self._icons += [(copy_action, "copy"), (promote_action, "house")]
         self.menu.addAction(copy_action)
         self.menu.addAction(promote_action)
         self.button.setMenu(self.menu)
+        self.refresh_theme()
 
         anchor.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         anchor.customContextMenuRequested.connect(self._show_context_menu)
         anchor.installEventFilter(self)
         self._insert_beside(anchor)
         self.hide()
+
+    def refresh_theme(self):
+        """Icons are coloured for the theme when they are made, so they are set again on a switch."""
+        for target, name in self._icons:
+            target.setIcon(get_icon(name))
 
     # ---- layout surgery: put the control right of the field ----
     def _insert_beside(self, anchor: QWidget):
