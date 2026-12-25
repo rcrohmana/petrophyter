@@ -66,9 +66,17 @@ underline, selection, focus, ghost links, and the info banner.
 - Scale (pt): `font_caption` 8, `font_body` 9, `font_subheading` 10, `font_max` 11.
   Nothing larger than 11pt anywhere.
 - Weights: 400 and 600 only.
-- Section labels: 8pt, 600, uppercase via Python `.upper()` (QSS has no
-  `text-transform`), `text_muted` (`QLabel#SectionLabel`). Sub-section labels:
-  8pt 600 `text_secondary` (`QLabel#SubsectionLabel`).
+- Section titles: 8pt, 600, capitals, 1 px letter spacing, `text_muted`. They are made in
+  one place, `ui/widgets/section.py`: `section_label(text)` (`QLabel#SectionLabel`, over a
+  form) and `SectionBox(title)` (a flat `QGroupBox` that owns its body); both are drawn the
+  same. Write the title in sentence case; the capitals are added there (QSS has no
+  `text-transform`). A name from the data in a title (a well, a zone, a count) is passed
+  as the `detail` of `SectionBox.setTitle(title, detail)` and keeps its case.
+  Sub-section titles and lines that name what a panel shows: `subsection_label(text)`,
+  8pt 600 `text_secondary`, mixed case (`QLabel#SubsectionLabel`).
+- Units have one spelling: `ohm.m`, `g/cc`, `µs/ft`, `°F`, `mD`, `v/v`, `psi`, `dyne/cm`,
+  `ft`. The method reference texts (`modules/lrlc/methods.py`) are ASCII by their own test
+  and write `us/ft` there.
 - Numeric table cells: Consolas 9pt right-aligned, applied by the shared
   `PandasTableModel` (`ui/widgets/table_model.py`).
 
@@ -76,7 +84,8 @@ underline, selection, focus, ghost links, and the info banner.
 
 | Token | Value |
 |---|---|
-| `SPACING` xs / sm / md / lg / xl / xxl | 4 / 8 / 12 / 16 / 24 / 32 px |
+| `SPACING` xxs / xs / sm / md / lg / xl / xxl | 2 / 4 / 8 / 12 / 16 / 24 / 32 px |
+| `table_row_height` | 26 px |
 | `radius` | 3 px (the only radius) |
 | `control_height` | 26 px |
 | `toolbar_height` | 34 px |
@@ -156,12 +165,35 @@ Header `bg_base`, 8pt 600 `text_secondary`, bottom border `border_strong`. Rows
 columns may color by threshold (>=90 success, 70-89 warning, <70 error): the only color
 inside tables.
 
+Every table is passed to `style_table(table)` (`ui/widgets/tables.py`) where it is made:
+one row height (`table_row_height`), no alternating colours, and no column of row numbers
+except for a preview of data rows (`row_numbers=True`: Export and Petrophysics).
+
 ### 4.4 Section headers
 
 `QGroupBox` borders are styled away globally (`border: none`, 8pt muted title), so
-existing group boxes act as flat headed sections. Do not add new bordered boxes.
-Collapsible sections no longer exist (`CollapsibleGroupBox` was deleted with the
-sidebar); the template keeps `QFrame#SectionHeader` rules, but no code uses them.
+group boxes act as flat headed sections. Use `SectionBox`, never `QGroupBox` itself, and
+do not add bordered boxes. The template keeps `QFrame#SectionHeader` rules, but no code
+uses them.
+
+Two ways to fold, by what is folded:
+
+- **Settings that are seldom changed**: `FoldSection` (`ui/widgets/fold_section.py`), folded
+  at first. Its header counts the values that differ from the defaults, and the owner opens
+  it when the count is not zero or when it needs attention, so no setting is hidden
+  (Saturation-Height: Fluids and interfacial tension; LRLC Screening: Indicators, Curves;
+  Machine Learning: Advanced).
+- **Sections of a report**: `SectionBox.set_foldable(key)`. A click on the title folds the
+  section to its title line (mark before the title: right when folded, down when open);
+  the state is kept in the settings under `ui/folded/<key>`. The body is clipped, not
+  hidden, so code that fills it is not affected (every section of Summary and
+  Diagnostics).
+
+**The primary action is in view.** At the minimum size of its window
+(`Tool.min_size`), the primary action of a tool is seen without scrolling: the action
+comes before the settings it depends on least (Saturation-Height: Fit before the fold
+sections), or stays below a scrolling column (Machine Learning: the checks and Train), and
+the actions are laid two to a row instead of scrolling sideways (Export).
 
 ### 4.5 Info strip (`ui/widgets/info_strip.py`)
 
@@ -632,7 +664,11 @@ referenced icon is missing.
 | No font above 11pt via `QFont` / `setPointSize` | Review only; the scan covers inline `font-size`, not `QFont` sizes |
 | No radius other than 3px, no shadows, no gradients | Review only; keep them in the template |
 | Accent only where section 2.1 allows | Review only |
-| No new bordered group boxes | Review only |
+| No new bordered group boxes; no `QGroupBox` or hand-made `SectionLabel` outside `ui/widgets/section.py` | `test_section_titles_are_made_in_one_place` (`tests/test_dense_forms.py`) |
+| No number other than 0 in `setContentsMargins`, `setSpacing`, `setHorizontalSpacing`, `setVerticalSpacing`, `addSpacing` in `ui/`: use `SPACING` (`from themes.tokens import SPACING as SP`) | `test_margins_and_spacing_come_from_the_tokens` |
+| No other spelling of a unit in `ui/` | `test_one_spelling_of_each_unit` |
+| No table without `style_table` | `test_every_table_gets_the_one_style` |
+| The primary action of a tool is seen at the minimum size of its window | `test_primary_action_is_seen_at_the_minimum_size` |
 
 ## 8. Contribution checklist
 

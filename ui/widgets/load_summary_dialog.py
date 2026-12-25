@@ -12,6 +12,8 @@ from models.project import display_name_for, make_well_key
 from modules.las_utils import same_well
 from services.load_service import group_files
 from themes.icon_loader import get_icon
+from themes.tokens import SPACING as SP
+from ui.widgets.tables import style_table
 
 _COLUMNS = ["File", "Well", "Key", "Depth range (ft)", "Step", "Curves", "Notes", "Group"]
 _SEPARATE = -1
@@ -45,8 +47,8 @@ class LoadSummaryDialog(QDialog):
         self._combos = {}  # row -> QComboBox
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(SP["lg"], SP["lg"], SP["lg"], SP["lg"])
+        layout.setSpacing(SP["md"])
 
         self.summary_label = QLabel()
         self.summary_label.setObjectName("PlaceholderLabel")
@@ -54,6 +56,7 @@ class LoadSummaryDialog(QDialog):
         layout.addWidget(self.summary_label)
 
         self.table = QTableWidget(len(self._parsed), len(_COLUMNS))
+        style_table(self.table)
         self.table.setHorizontalHeaderLabels(_COLUMNS)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)

@@ -491,8 +491,9 @@ def _save_to(monkeypatch, path):
 
 def test_preview_title_says_rows_shown_and_total(export_tab, model):
     total = len(model.project.get("W:A").results)
-    assert export_tab.preview_group.title() == (
-        f"Preview — showing {min(total, 500):,} of {total:,} rows (well Alpha)")
+    assert export_tab.preview_group.detail() == (
+        f"showing {min(total, 500):,} of {total:,} rows (well Alpha)")
+    assert export_tab.preview_group.title() == "RESULTS PREVIEW  " + export_tab.preview_group.detail()
     assert export_tab.depth_range() is None
     assert export_tab.interval_combo.itemText(0) == "All depths"
 
@@ -502,8 +503,7 @@ def test_preview_title_counts_the_chosen_interval(export_tab, model):
     n = _rows_in(model, "W:A", 1000.0, 1019.0)
     assert 0 < n < len(model.project.get("W:A").results)
     assert export_tab.interval_combo.itemText(1) == "Selected interval (1000–1019 ft)"
-    assert export_tab.preview_group.title() == (
-        f"Preview — showing {n:,} of {n:,} rows (well Alpha)")
+    assert export_tab.preview_group.detail() == f"showing {n:,} of {n:,} rows (well Alpha)"
     assert export_tab.preview_model.rowCount() == n
 
 
@@ -513,8 +513,8 @@ def test_preview_caps_at_500_rows_but_says_the_total(export_tab, model):
     ds.results = big
     export_tab._update_table_view()
     assert export_tab.preview_model.rowCount() == 500
-    assert export_tab.preview_group.title() == (
-        f"Preview — showing 500 of {len(big):,} rows (well Alpha)")
+    assert export_tab.preview_group.detail() == (
+        f"showing 500 of {len(big):,} rows (well Alpha)")
 
 
 def test_invalid_interval_is_not_selectable(export_tab):
@@ -587,7 +587,7 @@ def test_all_wells_scope_shows_active_well_and_a_note(export_tab, model):
     export_tab.scope_combo.setCurrentIndex(1)
     rows = sum(len(model.project.get(k).results) for k in ("W:A", "W:B"))
     assert export_tab.scope_note.text() == f"Export contains 2 wells, {rows:,} rows"
-    assert "(well Alpha)" in export_tab.preview_group.title()
+    assert "(well Alpha)" in export_tab.preview_group.title()        # a name keeps its case
     _choose_interval(export_tab)
     n = _rows_in(model, "W:A", 1000.0, 1019.0) + _rows_in(model, "W:B", 1000.0, 1019.0)
     assert export_tab.scope_note.text() == f"Export contains 2 wells, {n:,} rows"

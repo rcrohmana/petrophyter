@@ -14,7 +14,6 @@ import numpy as np
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QGroupBox,
     QHBoxLayout,
     QPushButton,
     QVBoxLayout,
@@ -32,6 +31,7 @@ from .lrlc_common import fmt, item, make_table, note, zone_title
 from .lrlc_pickett import zone_labels
 from .lrlc_ts_plot import CLASS_NAMES, TsCrossplot
 from .method_box import MethodReferenceBox
+from ui.widgets.section import SectionBox
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +101,7 @@ class ZonesPanel(QWidget):
         self.zone_table.itemSelectionChanged.connect(self._on_row_selected)
         root.addWidget(self.zone_table)
 
-        self.detail_group = QGroupBox("Evidence")
+        self.detail_group = SectionBox("Evidence")
         dl = QVBoxLayout(self.detail_group)
         self.detail_note = note("")
         dl.addWidget(self.detail_note)
@@ -109,14 +109,14 @@ class ZonesPanel(QWidget):
         dl.addWidget(self.criteria_table)
         root.addWidget(self.detail_group)
 
-        self.remedy_group = QGroupBox("Remedy")
+        self.remedy_group = SectionBox("Remedy")
         self.remedy_layout = QVBoxLayout(self.remedy_group)
         self.remedy_note = note("Apply remedy writes the remedy on the Remediation panel and "
                                 "opens it; the analysis is not run.")
         self.remedy_layout.addWidget(self.remedy_note)
         root.addWidget(self.remedy_group)
 
-        self.qv_group = QGroupBox("Qv evidence")
+        self.qv_group = SectionBox("Qv evidence")
         ql = QVBoxLayout(self.qv_group)
         self.qv_note = note("")
         ql.addWidget(self.qv_note)
@@ -230,7 +230,7 @@ class ZonesPanel(QWidget):
             self.remedy_group.setVisible(bool(self._results))
             fit_table_height(self.criteria_table)
             return
-        self.detail_group.setTitle(f"Evidence: {zone_title(res.get('zone'))}")
+        self.detail_group.setTitle("Evidence", zone_title(res.get('zone')))
         causes = res.get("causes") or []
         if res.get("status") == "insufficient":
             self.detail_note.setText(
@@ -340,7 +340,7 @@ class ThomasStieberPanel(QWidget):
         buttons.addStretch(1)
         root.addLayout(buttons)
 
-        self.plot_group = QGroupBox("Crossplot")
+        self.plot_group = SectionBox("Crossplot")
         pl = QVBoxLayout(self.plot_group)
         self.plot_note = note("")
         pl.addWidget(self.plot_note)
@@ -348,7 +348,7 @@ class ThomasStieberPanel(QWidget):
         pl.addWidget(self.plot)
         root.addWidget(self.plot_group)
 
-        self.class_group = QGroupBox("Classes in the last run")
+        self.class_group = SectionBox("Classes in the last run")
         cl = QVBoxLayout(self.class_group)
         self.class_note = note("")
         cl.addWidget(self.class_note)

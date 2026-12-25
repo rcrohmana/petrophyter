@@ -66,7 +66,7 @@ def test_resistivity_log_ticks_and_permeability_top_axis(plot):
     track = plot.plot_widgets[3]
     bottom, top = track.getAxis("bottom"), track.getAxis("top")
 
-    assert bottom.labelText == "RT (ohm·m, log)"
+    assert bottom.labelText == "RT (ohm.m, log)"
     assert _tick_labels(bottom) == ["1", "10", "100", "1000"]
     assert top.labelText == "K (mD, log)"
     assert _tick_labels(top) == ["0.01", "0.1", "1", "10", "100", "1000", "10000"]

@@ -28,11 +28,13 @@ from PyQt6.QtGui import QFont
 
 from modules.lrlc.methods import METHOD_TEXT
 from themes.helpers import set_status, set_variant
-from themes.tokens import TYPOGRAPHY
+from themes.tokens import TYPOGRAPHY, SPACING as SP
 
 from .equation_view import EquationView, LEGEND_PT, PANEL_PT
 from .method_box import citation_text
 from .references_dialog import _entry_html
+from ui.widgets.section import section_label
+from ui.widgets.tables import style_table
 
 TEXT_WIDTH = 800   # widest the paragraphs get, in pixels
 
@@ -55,9 +57,7 @@ def grouped_keys():
 
 
 def _heading(text: str) -> QLabel:
-    label = QLabel(f"<b>{html.escape(text)}</b>")
-    set_status(label, "muted")
-    return label
+    return section_label(text)
 
 
 def _paragraph(text: str = "") -> QLabel:
@@ -104,14 +104,14 @@ class LrlcMethodsPanel(QWidget):
         self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         page = QWidget()
         outer = QHBoxLayout(page)
-        outer.setContentsMargins(16, 8, 16, 16)
+        outer.setContentsMargins(SP["lg"], SP["sm"], SP["lg"], SP["lg"])
         self.sheet = QWidget()
         self.sheet.setMaximumWidth(TEXT_WIDTH)
         outer.addWidget(self.sheet, 1, Qt.AlignmentFlag.AlignTop)
         outer.addStretch(0)
         sheet = QVBoxLayout(self.sheet)
         sheet.setContentsMargins(0, 0, 0, 0)
-        sheet.setSpacing(8)
+        sheet.setSpacing(SP["sm"])
 
         self.back_button = QPushButton("Back")
         set_variant(self.back_button, "link")
@@ -126,8 +126,8 @@ class LrlcMethodsPanel(QWidget):
         self.legend_widget = QWidget()
         self.legend_grid = QGridLayout(self.legend_widget)
         self.legend_grid.setContentsMargins(0, 0, 0, 0)
-        self.legend_grid.setHorizontalSpacing(16)
-        self.legend_grid.setVerticalSpacing(4)
+        self.legend_grid.setHorizontalSpacing(SP["lg"])
+        self.legend_grid.setVerticalSpacing(SP["xs"])
         self.legend_grid.setColumnStretch(1, 1)
         self.criteria_heading = _heading("Criteria")
         self.criteria = _criteria_table()
@@ -148,7 +148,7 @@ class LrlcMethodsPanel(QWidget):
                        self.limits, self.references_heading, self.references):
             sheet.addWidget(widget)
             if widget is self.equation_view:
-                sheet.addSpacing(10)
+                sheet.addSpacing(SP["sm"])
         sheet.setAlignment(self.criteria, Qt.AlignmentFlag.AlignLeft)
         sheet.addStretch(1)
         self.scroll.setWidget(page)
@@ -274,6 +274,7 @@ class LrlcMethodsPanel(QWidget):
 
 def _criteria_table() -> QTableWidget:
     table = QTableWidget(0, 3)
+    style_table(table)
     table.setHorizontalHeaderLabels(["#", "Criterion", "Condition"])
     table.verticalHeader().setVisible(False)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

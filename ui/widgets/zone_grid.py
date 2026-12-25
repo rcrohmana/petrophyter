@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import (
 from modules.pipeline import zone_diagnostic_note
 from modules.param_scopes import SPECS, normalize_zone, validate_entry
 from themes.colors import get_color
+from ui.widgets.tables import style_table
 
 GRID_PARAMS = ("a", "m", "n", "rw", "rsh", "rho_matrix",
                "vsh_cutoff", "phi_cutoff", "sw_cutoff")
@@ -39,6 +40,7 @@ class ZoneParamGrid(QWidget):
         self.caption.setObjectName("PlaceholderLabel")
         self.caption.setWordWrap(True)
         self.table = QTableWidget(0, len(self.columns))
+        style_table(self.table)
         self.table.setHorizontalHeaderLabels(
             ["Zone"] + [SPECS[n].label for n in GRID_PARAMS] + ["GR clean–shale"])
         self.table.verticalHeader().setVisible(False)

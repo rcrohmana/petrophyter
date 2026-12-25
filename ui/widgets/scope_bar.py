@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import (
 )
 
 from themes.helpers import set_status
+from themes.tokens import SPACING as SP
 
 ALL_ZONES = "All zones"
 
@@ -40,16 +41,16 @@ class ScopeBar(QWidget):
 
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
+        row.setSpacing(SP["xs"])
         row.addWidget(self.project_btn)
         row.addWidget(self.well_btn)
-        row.addSpacing(12)
+        row.addSpacing(SP["md"])
         row.addWidget(QLabel("Zone:"))
         row.addWidget(self.zone_combo)
         row.addStretch()
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(4)
+        layout.setContentsMargins(SP["md"], SP["sm"], SP["md"], SP["sm"])
+        layout.setSpacing(SP["xs"])
         layout.addLayout(row)
         layout.addWidget(self.caption)
 

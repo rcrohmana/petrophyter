@@ -9,7 +9,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QFormLayout,
     QGridLayout,
-    QGroupBox,
     QLabel,
     QPushButton,
     QComboBox,
@@ -37,6 +36,9 @@ from typing import List, Dict, Optional
 
 from themes.helpers import set_status
 from themes.icon_loader import get_icon
+from themes.tokens import SPACING as SP
+from ui.widgets.section import SectionBox
+from ui.widgets.tables import style_table
 
 
 class AnalysisModeGroup(QWidget):
@@ -151,6 +153,7 @@ class CurveMappingGroup(QWidget):
         self.details_label = QLabel("Mapped curves")
         layout.addRow(self.details_label)
         self.details_table = QTableWidget(0, len(DETAIL_COLUMNS))
+        style_table(self.details_table)
         self.details_table.setHorizontalHeaderLabels(DETAIL_COLUMNS)
         self.details_table.verticalHeader().setVisible(False)
         self.details_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -842,14 +845,14 @@ class ResistivityParamsGroup(QWidget):
         self.rw_spin.setValue(0.05)
         self.rw_spin.setSingleStep(0.001)
         self.rw_spin.setDecimals(3)
-        self.rw_spin.setSuffix(" Ω.m")
+        self.rw_spin.setSuffix(" ohm.m")
 
         self.rsh_spin = QDoubleSpinBox()
         self.rsh_spin.setRange(0.1, 50.0)
         self.rsh_spin.setValue(5.0)
         self.rsh_spin.setSingleStep(0.1)
         self.rsh_spin.setDecimals(1)
-        self.rsh_spin.setSuffix(" Ω.m")
+        self.rsh_spin.setSuffix(" ohm.m")
 
         self.rw_auto_cb = QCheckBox("Auto")
         self.rw_auto_cb.setToolTip("Estimate from the loaded data on every run")
@@ -1525,7 +1528,7 @@ class SwModelsGroup(QWidget):
 
         # 3. Parameters Panels (Conditional)
         # Waxman-Smits Params
-        self.ws_frame = QGroupBox("Waxman-Smits Params")
+        self.ws_frame = SectionBox("Waxman-Smits Params")
         ws_layout = QFormLayout(self.ws_frame)
 
         self.ws_qv_spin = QDoubleSpinBox()
@@ -1548,7 +1551,7 @@ class SwModelsGroup(QWidget):
         layout.addWidget(self.ws_frame)
 
         # Dual-Water Params
-        self.dw_frame = QGroupBox("Dual-Water Params")
+        self.dw_frame = SectionBox("Dual-Water Params")
         dw_layout = QFormLayout(self.dw_frame)
 
         self.dw_swb_spin = QDoubleSpinBox()
@@ -1563,7 +1566,7 @@ class SwModelsGroup(QWidget):
         self.dw_rwb_spin.setValue(0.2)
         self.dw_rwb_spin.setSingleStep(0.01)
         self.dw_rwb_spin.setDecimals(2)
-        self.dw_rwb_spin.setSuffix(" Ω.m")
+        self.dw_rwb_spin.setSuffix(" ohm.m")
         self.dw_rwb_spin.setToolTip("Bound water resistivity (Rwb)")
 
         dw_layout.addRow("Swb:", self.dw_swb_spin)
@@ -1953,7 +1956,7 @@ class FieldModeControl(QWidget):
         self._anchor_visible = not anchor.isHidden()
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
+        row.setSpacing(SP["xs"])
         self.caption = QLabel("")
         set_status(self.caption, "muted")
         self.button = QToolButton()
@@ -2016,7 +2019,7 @@ class FieldModeControl(QWidget):
         box = QWidget(parent)
         box_layout = QHBoxLayout(box)
         box_layout.setContentsMargins(0, 0, 0, 0)
-        box_layout.setSpacing(6)
+        box_layout.setSpacing(SP["xs"])
         stretch = 0 if isinstance(anchor, QCheckBox) else 1
         if isinstance(layout, QFormLayout):
             row, _role = layout.getWidgetPosition(anchor)

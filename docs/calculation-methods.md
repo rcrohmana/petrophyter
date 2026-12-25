@@ -143,7 +143,7 @@ hydrocarbon volume:
 `BVH = min(PHIT × (1 − Swt), PHIE)`, `Swe = 1 − BVH / PHIE`
 
 so that `PHIE × (1 − Swe) = BVH`. For Dual-Water with `PHIE = PHIT × (1 − Swb)` this is the textbook
-`Swe = (Swt − Swb) / (1 − Swb)` (Clavier, Coates and Dumanoir 1984). Example: Rt 20 ohm·m, PHIT 0.25,
+`Swe = (Swt − Swb) / (1 − Swb)` (Clavier, Coates and Dumanoir 1984). Example: Rt 20 ohm.m, PHIT 0.25,
 PHIE 0.225, Dual-Water gives Swt 0.2162, Swe 0.1291 and an HCPV fraction of 0.1959.
 
 The hydrocarbon volume is reproduced exactly when `PHIT × (1 − Swt) ≤ PHIE`. When the two porosities disagree,
@@ -194,15 +194,15 @@ When Rw or Rsh is set to automatic, the run estimates it from the well's own log
      estimate is a water leg; with fewer, Rwa shows no water/hydrocarbon contrast and the run warns that the
      estimate assumes these samples are water-bearing: check it against a known water zone. No log-only
      method can tell a uniform hydrocarbon column from water.
-  6. Rw is limited to 0.01–5 ohm·m, with a warning when the limit applies.
+  6. Rw is limited to 0.01–5 ohm.m, with a warning when the limit applies.
 
   The Rw/Rsh page and the run summary report the quality (`water_leg`, `uniform`, `no_water`) and the number
   of water-like and hydrocarbon-like samples. References: Hingle (1959); Pickett (1966).
-- **Rsh.** The median RT of the shale samples (Vsh > 0.8), limited to 0.5–50 ohm·m with a warning when the
+- **Rsh.** The median RT of the shale samples (Vsh > 0.8), limited to 0.5–50 ohm.m with a warning when the
   limit applies. Fewer than 10 shale samples means no estimate.
 
 Before v1.7.2, Rw was the median of the Rwa values at or below their 25th percentile, which followed the
-hydrocarbon column when the water leg was short (a well with 10 % water gave 0.80 ohm·m instead of 0.050), and
+hydrocarbon column when the water leg was short (a well with 10 % water gave 0.80 ohm.m instead of 0.050), and
 a single shale sample was enough for Rsh.
 
 When an estimate is not available, the entered value is used and the run reports it as a warning
@@ -949,7 +949,7 @@ Hydrocarbon in a sand lowers the P-wave impedance and the Vp/Vs ratio compared w
 
 ### Equations
 
-With `DT` and `DTS` in us/ft and `RHOB` in g/cc:
+With `DT` and `DTS` in µs/ft and `RHOB` in g/cc:
 
 ```
 Vp = 304800 / DT,   Vs = 304800 / DTS          (m/s)
@@ -957,7 +957,7 @@ AI = RHOB × Vp                                  ((g/cc)(m/s))
 VPVS = DTS / DT
 ```
 
-For example `DT` 100 us/ft, `DTS` 180 us/ft and `RHOB` 2.30 g/cc give `Vp` 3048 m/s, `Vs` 1693 m/s, `AI` 7010 and `VPVS` 1.80. A sample has `AI` and `VPVS` only when `DT` is between 40 and 200 us/ft, `DTS` between 60 and 500 us/ft, `RHOB` between 1.5 and 3.2 g/cc and `VPVS` between 1.15 and 4.0. If the median `DT` exceeds 200 or the median `DTS` exceeds 500 the curves are probably in us/m and the stage is skipped with a warning; nothing is converted silently.
+For example `DT` 100 µs/ft, `DTS` 180 µs/ft and `RHOB` 2.30 g/cc give `Vp` 3048 m/s, `Vs` 1693 m/s, `AI` 7010 and `VPVS` 1.80. A sample has `AI` and `VPVS` only when `DT` is between 40 and 200 µs/ft, `DTS` between 60 and 500 µs/ft, `RHOB` between 1.5 and 3.2 g/cc and `VPVS` between 1.15 and 4.0. If the median `DT` exceeds 200 or the median `DTS` exceeds 500 the curves are probably in µs/m and the stage is skipped with a warning; nothing is converted silently.
 
 **Shale baseline.** Shale samples have `VSH` at or above the shale limit (default 0.7). `AI_shale` and `VPVS_shale` are the median over the shale samples within a rolling window of 100 ft (at least 10 shale samples, interpolated in depth), or the median of each zone, or the median inside a shale interval you give. Depths with too few shale samples fall back to the zone median and then the well median, and the run says so. The relative attributes are `AI_REL = AI / AI_shale` and `VPVS_REL = VPVS / VPVS_shale`.
 
@@ -1056,8 +1056,8 @@ which a parameter was clipped is reported in the diagnostics.
 |---|---|
 | `a` | 0.1 to 5 |
 | `m`, `n` | 1.0 to 4.0 |
-| `Rw` | 0.001 to 100 ohm·m |
-| `Rsh` | 0.05 to 5000 ohm·m |
+| `Rw` | 0.001 to 100 ohm.m |
+| `Rsh` | 0.05 to 5000 ohm.m |
 | Vsh cutoff, Sw cutoff | above 0 up to 1 |
 | PHIE cutoff | 0 to 0.5 |
 

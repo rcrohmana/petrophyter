@@ -9,7 +9,7 @@ from typing import Optional
 
 import numpy as np
 from PyQt6.QtCore import QEvent
-from PyQt6.QtWidgets import QGroupBox, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
 from themes.colors import get_plot_chrome, get_plot_color
 
@@ -18,6 +18,7 @@ from .lrlc_common import fmt, item, make_table, note, zone_title
 from .lrlc_diagnosis import lrlc_summary
 from .lrlc_pickett import forward_wheel_to_scroll, zone_labels
 from .plot_widget import PlotWidget
+from ui.widgets.section import SectionBox
 
 PAY_COLUMNS = ("Zone", "Net pay before (ft)", "Net pay after (ft)", "Change (ft)",
                "Avg Sw before", "Avg Sw after", "HCPV before (ft)", "HCPV after (ft)")
@@ -47,13 +48,13 @@ class ValidationPanel(QWidget):
         self.pay_label = note("")
         root.addWidget(self.pay_label)
 
-        self.pay_group = QGroupBox("Pay before and after the corrections")
+        self.pay_group = SectionBox("Pay before and after the corrections")
         pl = QVBoxLayout(self.pay_group)
         self.pay_table = make_table(PAY_COLUMNS)
         pl.addWidget(self.pay_table)
         root.addWidget(self.pay_group)
 
-        self.shf_group = QGroupBox("Resistivity Sw against saturation-height Sw")
+        self.shf_group = SectionBox("Resistivity Sw against saturation-height Sw")
         sl = QVBoxLayout(self.shf_group)
         self.shf_note = note("An improvement is a smaller bias and a smaller RMSE after the "
                              "correction.")
@@ -62,7 +63,7 @@ class ValidationPanel(QWidget):
         sl.addWidget(self.shf_table)
         root.addWidget(self.shf_group)
 
-        self.plot_group = QGroupBox("Sw before and after")
+        self.plot_group = SectionBox("Sw before and after")
         gl = QVBoxLayout(self.plot_group)
         self.plot = PlotWidget(figsize=(6, 6))
         self.plot.setMinimumHeight(PLOT_MIN_HEIGHT)

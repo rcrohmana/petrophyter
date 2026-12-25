@@ -14,7 +14,6 @@ from PyQt6.QtWidgets import (
     QFrame,
     QLabel,
     QCheckBox,
-    QGroupBox,
     QScrollArea,
     QSizePolicy,
 )
@@ -24,7 +23,7 @@ from PyQt6.QtGui import QBrush, QColor, QPen
 from themes.colors import get_plot_chrome, get_plot_color, get_rock_type_color
 from themes.helpers import set_status
 from themes.icon_loader import get_icon
-from themes.tokens import PLOT_COLORS
+from themes.tokens import PLOT_COLORS, SPACING as SP
 
 from . import track_specs as ts
 from .lod import buckets_for, covered_window, envelope, rises
@@ -234,8 +233,8 @@ class InteractiveLogPlot(QWidget):
     def _setup_ui(self):
         """Setup the UI layout."""
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(5, 5, 5, 5)
-        layout.setSpacing(2)  # Reduce spacing between widgets
+        layout.setContentsMargins(SP["xs"], SP["xs"], SP["xs"], SP["xs"])
+        layout.setSpacing(SP["xxs"])  # Reduce spacing between widgets
 
         if not HAS_PYQTGRAPH:
             # Fallback if pyqtgraph not installed
@@ -267,7 +266,7 @@ class InteractiveLogPlot(QWidget):
         rendering().changed.connect(self.set_gpu)
         self.graphics_layout.setBackground(self._chrome["figure"])
         # Add bottom margin so axis labels don't get cut off by controls bar
-        self.graphics_layout.ci.layout.setContentsMargins(0, 0, 0, 25)
+        self.graphics_layout.ci.layout.setContentsMargins(0, 0, 0, SP["xl"])
         layout.addWidget(self.graphics_layout, stretch=1)
 
         # Create tracks
@@ -278,7 +277,7 @@ class InteractiveLogPlot(QWidget):
         # =====================================================================
         controls = QFrame()
         controls_layout = QHBoxLayout(controls)
-        controls_layout.setContentsMargins(2, 2, 2, 2)
+        controls_layout.setContentsMargins(SP["xxs"], SP["xxs"], SP["xxs"], SP["xxs"])
 
         # Depth readout
         self.depth_label = QLabel("Depth: -")

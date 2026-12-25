@@ -9,7 +9,6 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QLabel,
     QPushButton,
-    QGroupBox,
     QScrollArea,
     QTableView,
     QCheckBox,
@@ -35,6 +34,8 @@ from themes.helpers import set_status
 from themes.colors import (
     get_color, get_plot_chrome, get_plot_color, get_rock_type_color, TITLE_SIZE, LABEL_SIZE,
 )
+from ui.widgets.section import SectionBox
+from ui.widgets.tables import style_table
 
 ZONE_TABLE_COLUMNS = [
     "Zone", "Top", "Bottom", "Gross", "Net", "N/G", "Avg PHIE", "Avg Sw",
@@ -147,6 +148,7 @@ def _issues_cell(ds) -> str:
 
 def _make_table() -> tuple:
     table = QTableView()
+    style_table(table)
     model = _AnnotatedTableModel()
     table.setModel(model)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -194,7 +196,8 @@ class SummaryTab(QWidget):
         # =====================================================================
         # ANALYSIS SCOPE
         # =====================================================================
-        scope_group = QGroupBox("Analysis Scope")
+        scope_group = SectionBox("Analysis Scope")
+        scope_group.set_foldable("summary.analysis_scope")
         scope_layout = QVBoxLayout(scope_group)
 
         self.scope_label = QLabel("Mode: - | Data Points: -")
@@ -205,7 +208,8 @@ class SummaryTab(QWidget):
         # =====================================================================
         # NET PAY ANALYSIS
         # =====================================================================
-        pay_group = QGroupBox("Net Pay Analysis")
+        pay_group = SectionBox("Net Pay Analysis")
+        pay_group.set_foldable("summary.net_pay_analysis")
         pay_layout = QGridLayout(pay_group)
 
         self._strips = {}
@@ -227,7 +231,8 @@ class SummaryTab(QWidget):
         # =====================================================================
         # HCPV SUMMARY
         # =====================================================================
-        hcpv_group = QGroupBox("HCPV Summary")
+        hcpv_group = SectionBox("HCPV Summary")
+        hcpv_group.set_foldable("summary.hcpv_summary")
         hcpv_layout = QGridLayout(hcpv_group)
 
         hcpv_strip = InfoStrip()
@@ -245,7 +250,8 @@ class SummaryTab(QWidget):
         # =====================================================================
         # BAR CHART
         # =====================================================================
-        chart_group = QGroupBox("Thickness Summary")
+        chart_group = SectionBox("Thickness Summary")
+        chart_group.set_foldable("summary.thickness_summary")
         chart_layout = QVBoxLayout(chart_group)
 
         self.bar_chart = PlotWidget(show_toolbar=False, figsize=(8, 4))
@@ -257,7 +263,8 @@ class SummaryTab(QWidget):
         # =====================================================================
         # CUTOFF PARAMETERS
         # =====================================================================
-        cutoff_group = QGroupBox("Used in last run")
+        cutoff_group = SectionBox("Used in last run")
+        cutoff_group.set_foldable("summary.used_in_last_run")
         cutoff_box = QVBoxLayout(cutoff_group)
         cutoff_layout = QHBoxLayout()
 
@@ -280,7 +287,8 @@ class SummaryTab(QWidget):
         # =====================================================================
         # ZONES (active well)
         # =====================================================================
-        self.zones_group = QGroupBox("Zones")
+        self.zones_group = SectionBox("Zones")
+        self.zones_group.set_foldable("summary.zones")
         zones_layout = QVBoxLayout(self.zones_group)
         self.zones_table, self.zones_model = _make_table()
         zones_layout.addWidget(self.zones_table)
@@ -290,7 +298,8 @@ class SummaryTab(QWidget):
         # =====================================================================
         # ROCK TYPES (only when a run carries summary["rock_types"])
         # =====================================================================
-        self.rock_group = QGroupBox("Rock types")
+        self.rock_group = SectionBox("Rock types")
+        self.rock_group.set_foldable("summary.rock_types")
         rock_layout = QVBoxLayout(self.rock_group)
         self.rock_note = QLabel("")
         self.rock_note.setWordWrap(True)
@@ -316,7 +325,8 @@ class SummaryTab(QWidget):
         # =====================================================================
         # WELLS (project, 2+ wells)
         # =====================================================================
-        self.wells_group = QGroupBox("Wells")
+        self.wells_group = SectionBox("Wells")
+        self.wells_group.set_foldable("summary.wells")
         wells_layout = QVBoxLayout(self.wells_group)
         self.wells_zone_check = QCheckBox("Show zones per well")
         self.wells_zone_check.toggled.connect(lambda _on: self._refresh_multi())

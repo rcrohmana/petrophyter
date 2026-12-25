@@ -96,7 +96,7 @@ def mud_header_proposal(well_info) -> Dict[str, Any]:
             continue
         value, was_assumed = _temperature_degf(info.get(name), info.get(f'{name}_unit'))
         if value is None:
-            skipped[name] = 'unit is not degF or degC'
+            skipped[name] = 'unit is not °F or °C'
         elif not MUD_TEMP_RANGE[0] <= value <= MUD_TEMP_RANGE[1]:
             skipped[name] = 'outside the plausible range'
         else:

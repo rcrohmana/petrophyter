@@ -9,6 +9,7 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton
 
 from themes.icon_loader import get_icon
+from themes.tokens import SPACING as SP
 
 _KIND_ICONS = {"success": "circle-check", "warning": "triangle-alert", "info": "info"}
 _KIND_TOKENS = {"success": "success", "warning": "warning", "info": "accent"}
@@ -22,8 +23,8 @@ class NotificationBanner(QFrame):
         super().__init__(parent)
         self.setObjectName("NotificationBanner")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 6)
-        layout.setSpacing(8)
+        layout.setContentsMargins(SP["sm"], SP["xs"], SP["sm"], SP["xs"])
+        layout.setSpacing(SP["sm"])
         self.icon_label = QLabel()
         self.message_label = QLabel()
         self.message_label.setWordWrap(True)

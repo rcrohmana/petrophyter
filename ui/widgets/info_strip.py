@@ -2,6 +2,7 @@
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
 from themes.helpers import set_status
+from themes.tokens import SPACING as SP
 
 
 class InfoStrip(QFrame):
@@ -9,8 +10,8 @@ class InfoStrip(QFrame):
         super().__init__(parent)
         self.setObjectName("InfoStrip")
         self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(0, 4, 0, 4)
-        self._layout.setSpacing(16)
+        self._layout.setContentsMargins(0, SP["xs"], 0, SP["xs"])
+        self._layout.setSpacing(SP["lg"])
         self._values: dict[str, QLabel] = {}
 
     def add_block(self, key: str, label: str):

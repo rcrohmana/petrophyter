@@ -71,11 +71,12 @@ TYPOGRAPHY = {
     "font_max": 11,
 }
 
-SPACING = {"xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "xxl": 32}
+SPACING = {"xxs": 2, "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "xxl": 32}
 
 METRICS = {
     "radius": 3,
     "control_height": 26,
+    "table_row_height": 26,      # every table (ui/widgets/tables.py)
     "toolbar_height": 34,
     "panel_min_width": 220,      # Data Browser (spec §3.4)
     "panel_default_width": 300,

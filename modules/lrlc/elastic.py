@@ -204,7 +204,7 @@ def elastic_screen(results: pd.DataFrame, curves: dict, params_by_zone: dict,
                                 else np.arange(n)), dtype=float)
     if looks_like_us_per_m(dt, dts):
         issues.append(("LRLC_ELASTIC_UNITS",
-                       "Elastic screening skipped: DT or DTS look like us/m; convert to us/ft.",
+                       "Elastic screening skipped: DT or DTS look like µs/m; convert to µs/ft.",
                        None, None))
         return _empty(n, {"skipped": "units"}, issues)
 

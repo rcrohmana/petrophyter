@@ -41,6 +41,8 @@ from .lrlc_common import fmt, item, make_table, note, zone_title
 from .lrlc_pickett import forward_wheel_to_scroll, zone_labels
 from .method_box import MethodReferenceBox
 from .plot_widget import PlotWidget
+from themes.tokens import SPACING as SP
+from ui.widgets.section import section_label
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +56,7 @@ ROLLING_NOTE = ("The plots divide by the median shale of each zone; with the rol
                 "differ slightly.")
 NOT_RUN = ("Switch the flag on, then run the analysis. The flag adds one point to the "
            "screening score and changes no Sw, pay or LRLC flag.")
-SKIPPED_TEXT = {"units": "DT or DTS look like us/m; convert them to us/ft."}
+SKIPPED_TEXT = {"units": "DT or DTS look like µs/m; convert them to µs/ft."}
 
 ZONE_COLUMNS = ("Zone", "Net samples", "Flagged samples", "Flagged (ft)", "Invalid samples",
                 "Shale AI", "Shale Vp/Vs", "Baseline")
@@ -101,9 +103,7 @@ def _shown(key, value) -> str:
 
 
 def _section_label(text) -> QLabel:
-    label = QLabel(text.upper())
-    label.setObjectName("SectionLabel")
-    return label
+    return section_label(text)
 
 
 def _subsection_label(text) -> QLabel:
@@ -128,8 +128,8 @@ class ElasticSection(QWidget):
         self.zone: Optional[str] = None
         self._drops = {"el_ai_drop": 0.05, "el_vpvs_drop": 0.03}
         v = QVBoxLayout(self)
-        v.setContentsMargins(0, 12, 0, 0)
-        v.setSpacing(6)
+        v.setContentsMargins(0, SP["md"], 0, 0)
+        v.setSpacing(SP["xs"])
 
         v.addWidget(_section_label("Elastic flag"))
         self.enable_check = QCheckBox("Compute the elastic flag on Run")
@@ -185,7 +185,7 @@ class ElasticSection(QWidget):
         self.advanced = FoldSection("Advanced settings")
         v.addWidget(self.advanced)
         adv = self.advanced.body_layout
-        adv.setSpacing(6)
+        adv.setSpacing(SP["xs"])
         self.rows: Dict[str, dict] = {}
         for key, text, kind, decimals, step in ELASTIC_ROWS:
             adv.addWidget(QLabel(text))

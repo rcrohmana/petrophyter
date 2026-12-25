@@ -36,7 +36,8 @@ from .widgets.uncertainty_params import UncertaintyParamsPage
 from .widgets.zone_grid import ZoneParamGrid
 from themes.helpers import set_status
 from themes.icon_loader import get_icon
-from themes.tokens import METRICS
+from themes.tokens import METRICS, SPACING as SP
+from ui.widgets.section import section_label
 
 # (key, title, menu, icon) in page-list order. MainWindow builds its menus from this.
 PAGES = (
@@ -130,17 +131,15 @@ class ParametersWindow(QDialog):
         self.core_note.setObjectName("PlaceholderLabel")
 
     def _sub(self, text):
-        label = QLabel(text.upper())
-        label.setObjectName("SectionLabel")
-        return label
+        return section_label(text)
 
     def _page(self, *parts):
         """parts: QWidget or (sub_header, QWidget). Returns a scrollable page."""
         body = QWidget()
         body.setObjectName("ParamsPage")
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 16, 24, 16)
-        layout.setSpacing(8)
+        layout.setContentsMargins(SP["xl"], SP["lg"], SP["xl"], SP["lg"])
+        layout.setSpacing(SP["sm"])
         for part in parts:
             if isinstance(part, tuple):
                 layout.addWidget(self._sub(part[0]))
@@ -212,7 +211,7 @@ class ParametersWindow(QDialog):
         self.revert_btn.clicked.connect(self._on_revert)
         self.revert_btn.setVisible(False)
         footer = QHBoxLayout()
-        footer.setContentsMargins(12, 8, 12, 8)
+        footer.setContentsMargins(SP["md"], SP["sm"], SP["md"], SP["sm"])
         footer.addWidget(self.changes_label, 1)
         footer.addWidget(self.revert_btn)
         footer.addStretch()

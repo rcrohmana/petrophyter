@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 from modules import references
 from themes.colors import get_color
 from themes.helpers import set_status
+from themes.tokens import SPACING as SP
 
 
 def _entry_html(key: str) -> str:
@@ -67,8 +68,8 @@ class ReferencesDialog(QDialog):
         self.setModal(True)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(12)
+        layout.setContentsMargins(SP["lg"], SP["lg"], SP["lg"], SP["lg"])
+        layout.setSpacing(SP["md"])
 
         intro = QLabel(
             "Sources behind the methods in Petrophyter. Entries marked "

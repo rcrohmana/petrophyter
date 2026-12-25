@@ -78,17 +78,17 @@ TRACK_SPECS: Dict[str, TrackSpec] = {
         key="resistivity",
         title="Resistivity",
         curves=(
-            CurveSpec("RT", "ohm·m", 0.2, 2000.0, "log"),
-            CurveSpec("RS", "ohm·m", 0.2, 2000.0, "log"),
-            CurveSpec("RT_SW", "ohm·m", 0.2, 2000.0, "log"),
-            CurveSpec("RT_SAND", "ohm·m", 0.2, 2000.0, "log"),
-            CurveSpec("RT_PYR", "ohm·m", 0.2, 2000.0, "log"),
-            CurveSpec("RT_INV", "ohm·m", 0.2, 2000.0, "log"),
-            CurveSpec("RXO_INV", "ohm·m", 0.2, 2000.0, "log"),
-            CurveSpec("RT_DECON", "ohm·m", 0.2, 2000.0, "log"),
-            CurveSpec("RT_CUT", "ohm·m", 0.2, 2000.0, "log"),
+            CurveSpec("RT", "ohm.m", 0.2, 2000.0, "log"),
+            CurveSpec("RS", "ohm.m", 0.2, 2000.0, "log"),
+            CurveSpec("RT_SW", "ohm.m", 0.2, 2000.0, "log"),
+            CurveSpec("RT_SAND", "ohm.m", 0.2, 2000.0, "log"),
+            CurveSpec("RT_PYR", "ohm.m", 0.2, 2000.0, "log"),
+            CurveSpec("RT_INV", "ohm.m", 0.2, 2000.0, "log"),
+            CurveSpec("RXO_INV", "ohm.m", 0.2, 2000.0, "log"),
+            CurveSpec("RT_DECON", "ohm.m", 0.2, 2000.0, "log"),
+            CurveSpec("RT_CUT", "ohm.m", 0.2, 2000.0, "log"),
         ),
-        scale="log", lo=0.2, hi=2000.0, unit="ohm·m", axis_name="RT",
+        scale="log", lo=0.2, hi=2000.0, unit="ohm.m", axis_name="RT",
     ),
     "porosity": TrackSpec(
         key="porosity",
@@ -259,7 +259,7 @@ def sw_primary_label(model_name: Optional[str]) -> str:
 
 
 def axis_label(name: str, unit: str, scale: str = "linear") -> str:
-    """Axis label such as ``GR (API)`` or ``RT (ohm·m, log)``."""
+    """Axis label such as ``GR (API)`` or ``RT (ohm.m, log)``."""
     inner = f"{unit}, log" if scale == "log" else unit
     return f"{name} ({inner})"
 

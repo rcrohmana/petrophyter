@@ -17,6 +17,8 @@ from modules.table_reader import list_sheets, read_table
 from modules.well_import import ImportOptions, ImportPlan, build_import_plan, parse_import_file
 from themes.helpers import set_status
 from themes.icon_loader import get_icon
+from themes.tokens import SPACING as SP
+from ui.widgets.tables import style_table
 
 _ROLES = {
     "tops": [("well", "Well"), ("name", "Formation"), ("top", "Top"), ("bottom", "Bottom")],
@@ -83,8 +85,8 @@ class MultiWellImportDialog(QDialog):
         self._resize_to_screen(1180, 680)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(SP["lg"], SP["lg"], SP["lg"], SP["lg"])
+        layout.setSpacing(SP["md"])
 
         self.file_label = QLabel()
         layout.addWidget(self.file_label)
@@ -105,11 +107,13 @@ class MultiWellImportDialog(QDialog):
         self.preview_label.setObjectName("PlaceholderLabel")
         layout.addWidget(self.preview_label)
         self.preview = QTableWidget(0, 0)
+        style_table(self.preview)
         self._plain_table(self.preview)
         self.preview.setMaximumHeight(170)
         layout.addWidget(self.preview)
 
         self.table = QTableWidget(0, 0)
+        style_table(self.table)
         self._plain_table(self.table)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -154,8 +158,8 @@ class MultiWellImportDialog(QDialog):
 
     def _build_mapping(self) -> QGridLayout:
         grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(4)
+        grid.setHorizontalSpacing(SP["md"])
+        grid.setVerticalSpacing(SP["xs"])
         for col, (role, title) in enumerate(_ROLES[self.kind]):
             caption = QLabel(title)
             caption.setObjectName("PlaceholderLabel")
@@ -171,7 +175,7 @@ class MultiWellImportDialog(QDialog):
 
     def _build_options(self) -> QHBoxLayout:
         row = QHBoxLayout()
-        row.setSpacing(12)
+        row.setSpacing(SP["md"])
         self.unit_combo = QComboBox()
         self.unit_combo.setObjectName("unit_combo")
         for text, value in (("Auto", None), ("M", "M"), ("FT", "FT")):

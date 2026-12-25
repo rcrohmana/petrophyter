@@ -25,6 +25,7 @@ from themes.helpers import set_status
 from .lrlc_pickett import forward_wheel_to_scroll, source_value, zone_labels, zone_sources
 from .method_box import MethodReferenceBox
 from .plot_widget import PlotWidget
+from ui.widgets.tables import style_table
 
 PLOT_MIN_HEIGHT = 380
 TABLE_COLUMNS = ("Zone", "Net samples", "Mean BVW (v/v)", "Mean Sw - Swirr",
@@ -66,6 +67,7 @@ class BucklesPanel(QWidget):
         body.addWidget(self.plot, 3)
 
         self.table = QTableWidget(0, len(TABLE_COLUMNS))
+        style_table(self.table)
         self.table.setHorizontalHeaderLabels(list(TABLE_COLUMNS))
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)

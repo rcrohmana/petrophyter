@@ -78,7 +78,7 @@ def test_unknown_unit_or_implausible_value_is_shown_but_not_offered():
         " RMF .MMHO   3.0 : RMF\n MFST.KELVIN   300 : TEMP\n RM  .OHMM   0.5 : MUD\n"))
     assert "rmf" not in prop and "rmf_temp" not in prop
     assert prop["skipped"]["rmf"] == "unit is not ohm.m"
-    assert prop["skipped"]["rmf_temp"] == "unit is not degF or degC"
+    assert prop["skipped"]["rmf_temp"] == "unit is not °F or °C"
     assert prop["mud_rm"] == pytest.approx(0.5)
     prop = mud_header_proposal(info_of(" RMF .OHMM   500 : RMF\n"))
     assert "rmf" not in prop and prop["skipped"]["rmf"] == "outside the plausible range"
@@ -157,7 +157,7 @@ def test_default_temperature_setup_raises_the_info_issue():
              zone_keys=keys, lrlc=lrlc_with(), issues=issues)
     assert "T_FM_F" in out
     assert [i[0] for i in issues] == ["LRLC_INV_TEMP_DEFAULT"]
-    assert "degF" in issues[0][1]
+    assert "°F" in issues[0][1]
     issues = []
     fn(tvd=TVD, params={"surface_temp": 75.0, "temp_gradient": 1.5}, zone_keys=keys,
        lrlc=lrlc_with(), issues=issues)

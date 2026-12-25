@@ -1127,7 +1127,7 @@ class TripleComboPlot(PlotWidget):
         # =====================================================================
         ax2 = axes[1]
         ax2.tick_params(labelleft=False)
-        ax2.set_xlabel("RT (Ω.m)", fontsize=LABEL_SIZE, color=get_plot_color("RT"))
+        ax2.set_xlabel("RT (ohm.m)", fontsize=LABEL_SIZE, color=get_plot_color("RT"))
         ax2.set_title("Track 2: RT", fontsize=TITLE_SIZE)
         ax2.grid(True, alpha=0.3, linestyle="--", which="both")
         self._style_axes(ax2)

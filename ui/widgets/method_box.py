@@ -12,7 +12,6 @@ from typing import Optional
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QGuiApplication
 from PyQt6.QtWidgets import (
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
@@ -25,6 +24,8 @@ from modules.lrlc.methods import METHOD_TEXT, MethodInfo
 from themes.helpers import set_status, set_variant
 
 from .equation_view import EquationView
+from themes.tokens import SPACING as SP
+from ui.widgets.section import SectionBox
 
 
 def citation_text(keys) -> str:
@@ -50,7 +51,7 @@ def method_key(info: MethodInfo) -> Optional[str]:
     return None
 
 
-class MethodReferenceBox(QGroupBox):
+class MethodReferenceBox(SectionBox):
     """Compact strip. Its link emits ``method_requested(key)`` and asks the enclosing LRLC tab
     (the first ancestor with ``open_method``, else ``show_panel``) to open the Methods panel at
     that key. ``compact=True`` gives the one-line form without a title or equations."""
@@ -63,9 +64,9 @@ class MethodReferenceBox(QGroupBox):
         self._key: Optional[str] = None
         self.compact = compact
         layout = QVBoxLayout(self)
-        layout.setSpacing(4)
+        layout.setSpacing(SP["xs"])
         if compact:
-            layout.setContentsMargins(0, 8, 0, 0)
+            layout.setContentsMargins(0, SP["sm"], 0, 0)
 
         self.title_label = QLabel()
         set_status(self.title_label, "muted")
@@ -92,7 +93,7 @@ class MethodReferenceBox(QGroupBox):
             self.title_label.setWordWrap(False)
             self.equation_view.hide()
             row = QHBoxLayout()
-            row.setSpacing(12)
+            row.setSpacing(SP["md"])
             row.addWidget(self.title_label)
             row.addWidget(self.citations, 1)
             row.addWidget(self.link)
@@ -100,9 +101,9 @@ class MethodReferenceBox(QGroupBox):
             layout.addWidget(self.equation)
             return
         layout.addWidget(self.title_label)
-        layout.addSpacing(6)
+        layout.addSpacing(SP["xs"])
         layout.addWidget(self.equation_view)
-        layout.addSpacing(6)
+        layout.addSpacing(SP["xs"])
         layout.addWidget(self.citations)
         layout.addWidget(self.link, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.equation)

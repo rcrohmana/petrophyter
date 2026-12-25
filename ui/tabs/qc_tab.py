@@ -8,7 +8,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QTableView,
-    QGroupBox,
     QScrollArea,
     QHeaderView,
 )
@@ -19,6 +18,8 @@ from ..widgets.info_strip import InfoStrip
 from ..widgets.plot_widget import TripleComboPlot
 from ..widgets.table_model import PandasTableModel
 from themes.helpers import set_status
+from ui.widgets.section import SectionBox
+from ui.widgets.tables import style_table
 
 
 class QCTab(QWidget):
@@ -53,14 +54,14 @@ class QCTab(QWidget):
         # =====================================================================
         curves_layout = QHBoxLayout()
 
-        available_group = QGroupBox("Available Curves")
+        available_group = SectionBox("Available Curves")
         available_layout = QVBoxLayout(available_group)
         self.available_label = QLabel("-")
         self.available_label.setWordWrap(True)
         available_layout.addWidget(self.available_label)
         curves_layout.addWidget(available_group)
 
-        missing_group = QGroupBox("Missing Required Curves")
+        missing_group = SectionBox("Missing Required Curves")
         missing_layout = QVBoxLayout(missing_group)
         self.missing_label = QLabel("-")
         self.missing_label.setWordWrap(True)
@@ -75,10 +76,11 @@ class QCTab(QWidget):
         tables_layout = QHBoxLayout()
 
         # Curve Statistics (left)
-        table_group = QGroupBox("Curve Statistics")
+        table_group = SectionBox("Curve Statistics")
         table_layout = QVBoxLayout(table_group)
 
         self.qc_table = QTableView()
+        style_table(self.qc_table)
         self.qc_table_model = PandasTableModel()
         self.qc_table.setModel(self.qc_table_model)
         self.qc_table.setMinimumHeight(250)
@@ -90,10 +92,11 @@ class QCTab(QWidget):
         tables_layout.addWidget(table_group, stretch=2)
 
         # Formation Tops (right)
-        self.tops_group = QGroupBox("Formation Tops")
+        self.tops_group = SectionBox("Formation Tops")
         tops_layout = QVBoxLayout(self.tops_group)
 
         self.tops_table = QTableView()
+        style_table(self.tops_table)
         self.tops_table_model = PandasTableModel(float_decimals=1)
         self.tops_table.setModel(self.tops_table_model)
         self.tops_table.horizontalHeader().setSectionResizeMode(
@@ -127,7 +130,7 @@ class QCTab(QWidget):
         # =====================================================================
         # MERGE REPORT (conditional)
         # =====================================================================
-        self.merge_group = QGroupBox("LAS Merge Report")
+        self.merge_group = SectionBox("LAS Merge Report")
         merge_layout = QVBoxLayout(self.merge_group)
 
         self.merge_strip = InfoStrip()
@@ -138,6 +141,7 @@ class QCTab(QWidget):
         merge_layout.addWidget(self.merge_strip)
 
         self.merge_table = QTableView()
+        style_table(self.merge_table)
         self.merge_table_model = PandasTableModel()
         self.merge_table.setModel(self.merge_table_model)
         self.merge_table.setMaximumHeight(150)
@@ -149,7 +153,7 @@ class QCTab(QWidget):
         # =====================================================================
         # TRIPLE COMBO LOG
         # =====================================================================
-        log_group = QGroupBox("Triple Combo Log (QC Preview)")
+        log_group = SectionBox("Triple Combo Log (QC Preview)")
         log_layout = QVBoxLayout(log_group)
 
         self.triple_combo_plot = TripleComboPlot()

@@ -8,7 +8,6 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QLabel,
-    QGroupBox,
     QDoubleSpinBox,
     QScrollArea,
     QStackedWidget,
@@ -24,6 +23,8 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from ..widgets.plot_widget import CompositeLogPlot, CrossPlot
 from ..widgets.interactive_log import InteractiveLogPlot, HAS_PYQTGRAPH
 from themes.colors import get_plot_chrome, get_plot_color
+from themes.tokens import SPACING as SP
+from ui.widgets.section import SectionBox
 
 
 class LogDisplayTab(QWidget):
@@ -52,7 +53,7 @@ class LogDisplayTab(QWidget):
         # Container widget inside scroll area
         container = QWidget()
         layout = QVBoxLayout(container)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(SP["sm"], SP["sm"], SP["sm"], SP["sm"])
 
         # =====================================================================
         # CONTROLS BAR
@@ -98,7 +99,7 @@ class LogDisplayTab(QWidget):
         self.bottom_spin.setSuffix(" ft")
         controls_layout.addWidget(self.bottom_spin)
 
-        controls_layout.addSpacing(10)
+        controls_layout.addSpacing(SP["sm"])
 
         # Show Formation Tops checkbox
         self.show_tops_check = QCheckBox("Show Formation Tops")
@@ -113,7 +114,7 @@ class LogDisplayTab(QWidget):
         controls_layout.addWidget(self.show_zones_check)
 
         # HCPV Display Options
-        controls_layout.addSpacing(20)
+        controls_layout.addSpacing(SP["lg"])
         controls_layout.addWidget(QLabel("HCPV:"))
 
         # Checkbox for show/hide HCPV track
@@ -177,7 +178,7 @@ class LogDisplayTab(QWidget):
         # =====================================================================
         # CROSSPLOTS SECTION (Expands BELOW - not taking log space)
         # =====================================================================
-        self.xplot_group = QGroupBox("Crossplots (click to expand)")
+        self.xplot_group = SectionBox("Crossplots (click to expand)")
         self.xplot_group.setCheckable(True)
         self.xplot_group.setChecked(False)  # Collapsed by default
         xplot_main_layout = QVBoxLayout(self.xplot_group)

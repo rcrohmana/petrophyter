@@ -54,7 +54,7 @@ def test_wyllie_rose_only_run_picks_perm_wr():
 
 def test_axis_labels():
     assert ts.TRACK_SPECS["gr_vsh"].axis_label == "GR (API)"
-    assert ts.TRACK_SPECS["resistivity"].axis_label == "RT (ohm·m, log)"
+    assert ts.TRACK_SPECS["resistivity"].axis_label == "RT (ohm.m, log)"
     assert ts.TRACK_SPECS["permeability"].axis_label == "K (mD, log)"
 
 

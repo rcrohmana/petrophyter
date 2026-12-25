@@ -49,6 +49,8 @@ from .lrlc_mn_invasion import NEW_LABELS, MnInvasionMixin, MultiSpin
 from .lrlc_pickett import zone_labels
 from .lrlc_ts_plot import PefRhobPlot
 from .method_box import MethodReferenceBox
+from themes.tokens import SPACING as SP
+from ui.widgets.section import section_label
 
 logger = logging.getLogger(__name__)
 
@@ -194,15 +196,13 @@ def make_form() -> QFormLayout:
     form = AlignedForm()
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
     form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-    form.setHorizontalSpacing(14)
+    form.setHorizontalSpacing(SP["lg"])
     return form
 
 
 def heading(text: str) -> QLabel:
     """A section heading of a page (``QLabel#SectionLabel``)."""
-    label = QLabel(text)
-    label.setObjectName("SectionLabel")
-    return label
+    return section_label(text)
 
 
 def subheading(text: str) -> QLabel:
@@ -235,7 +235,7 @@ class _ListRow(QWidget):
     def __init__(self, title: str, parent=None):
         super().__init__(parent)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 4, 8, 4)
+        lay.setContentsMargins(SP["md"], SP["xs"], SP["sm"], SP["xs"])
         self.title_label = QLabel(title)
         self.state_label = QLabel("")
         set_status(self.state_label, "muted")
@@ -300,7 +300,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         self.hint_label.setVisible(False)
         root.addWidget(self.hint_label)
         body = QHBoxLayout()
-        body.setSpacing(12)
+        body.setSpacing(SP["md"])
         self.section_list = QListWidget()
         self.section_list.setObjectName("MethodList")
         self.section_list.setFixedWidth(LIST_WIDTH)
@@ -334,7 +334,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
                 self._section_keys[key] = set()
                 page = QWidget()
                 lay = QVBoxLayout(page)
-                lay.setContentsMargins(4, 0, 8, 8)
+                lay.setContentsMargins(SP["xs"], 0, SP["sm"], SP["sm"])
                 title_label = heading(title)
                 self.page_headings[key] = title_label
                 lay.addWidget(title_label)
@@ -385,7 +385,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         texts.addWidget(self.pending_label)
         self.result_label = note("")
         texts.addWidget(self.result_label)
-        row.addSpacing(8)
+        row.addSpacing(SP["sm"])
         row.addLayout(texts, 1)
         return row
 

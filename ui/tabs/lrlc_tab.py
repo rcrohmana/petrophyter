@@ -15,7 +15,6 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -26,7 +25,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from modules.lrlc.config import AUX_ROLES, SWIRR_COLUMNS, WELL_ONLY_KEYS, resolve_lrlc_sources
+from modules.lrlc.config import (
+    AUX_ROLES, LRLC_DEFAULTS, SWIRR_COLUMNS, WELL_ONLY_KEYS, resolve_lrlc_sources)
 from modules.lrlc.methods import METHOD_TEXT
 from modules.lrlc.screening import CRITERIA
 from modules.param_scopes import normalize_zone
@@ -46,6 +46,8 @@ from ..widgets.lrlc_validation import ValidationPanel
 from ..widgets.lrlc_methods_panel import LrlcMethodsPanel
 from ..widgets.method_box import MethodReferenceBox
 from .rock_typing_tab import fit_table_height
+from ui.widgets.fold_section import FoldSection
+from ui.widgets.section import SectionBox, section_label, subsection_label
 
 logger = logging.getLogger(__name__)
 
@@ -148,8 +150,7 @@ class LrlcTab(QWidget):
 
     def _build_header(self) -> QHBoxLayout:
         row = QHBoxLayout()
-        self.well_label = QLabel("")
-        self.well_label.setObjectName("SectionLabel")
+        self.well_label = subsection_label()
         row.addWidget(self.well_label)
         row.addWidget(QLabel("Zone"))
         self.zone_combo = QComboBox()
@@ -188,9 +189,7 @@ class LrlcTab(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
 
         def section(text):
-            label = QLabel(text.upper())
-            label.setObjectName("SectionLabel")
-            v.addWidget(label)
+            v.addWidget(section_label(text))
 
         section("Scope")
         self.scope_buttons = {}
@@ -244,25 +243,30 @@ class LrlcTab(QWidget):
         cutoffs_row.addWidget(self.cutoffs_link, 0, Qt.AlignmentFlag.AlignTop)
         v.addLayout(cutoffs_row)
 
-        section("Indicators")
+        # The settings that are seldom changed fold away; the header counts what differs from
+        # the defaults and the section opens by itself then, so no setting is hidden.
+        self.indicators_fold = FoldSection("Indicators")
+        iv = self.indicators_fold.body_layout
         self.use_gas_check = QCheckBox("Use the gas flag as a hydrocarbon indicator")
         self.use_rs_check = QCheckBox("Use deep / shallow resistivity separation")
-        v.addWidget(self.use_gas_check)
-        v.addWidget(self.use_rs_check)
+        iv.addWidget(self.use_gas_check)
+        iv.addWidget(self.use_rs_check)
         self.use_gas_check.toggled.connect(
             lambda on: self._on_setting("screening", "use_gas_flag", bool(on)))
         self.use_rs_check.toggled.connect(
             lambda on: self._on_setting("screening", "use_rs", bool(on)))
-        v.addWidget(QLabel("Swirr column for the movable-water flag"))
+        iv.addWidget(QLabel("Swirr column for the movable-water flag"))
         self.swirr_combo = QComboBox()
         for name in SWIRR_COLUMNS:
             self.swirr_combo.addItem(name, name)
         self.swirr_combo.currentIndexChanged.connect(
             lambda _i: self._on_setting("movable", "swirr_column", self.swirr_combo.currentData()))
-        v.addWidget(self.swirr_combo)
+        iv.addWidget(self.swirr_combo)
+        v.addWidget(self.indicators_fold)
 
-        self.curves_group = QGroupBox("Curves")
-        grid = QGridLayout(self.curves_group)
+        self.curves_group = FoldSection("Curves")
+        grid = QGridLayout()
+        self.curves_group.body_layout.addLayout(grid)
         self.curve_combos = {}
         for i, role in enumerate(AUX_ROLES):
             grid.addWidget(QLabel(role), i, 0)
@@ -279,7 +283,7 @@ class LrlcTab(QWidget):
         cl = QVBoxLayout(content)
         cl.setContentsMargins(0, 0, 0, 0)
 
-        group = QGroupBox("Screening candidates (last run)")
+        group = SectionBox("Screening candidates (last run)")
         gl = QVBoxLayout(group)
         self.candidate_note = _note("")
         gl.addWidget(self.candidate_note)
@@ -292,7 +296,7 @@ class LrlcTab(QWidget):
         self.screening_box.set_method(METHOD_TEXT["screening"])
         cl.addWidget(self.screening_box)
 
-        self.rt_cutoff_group = QGroupBox("Rt cutoff overlay")
+        self.rt_cutoff_group = SectionBox("Rt cutoff overlay")
         rl = QVBoxLayout(self.rt_cutoff_group)
         self.rt_cut_check = QCheckBox("Compute the Rt cutoff (RT_CUT) on Run")
         self.rt_cut_check.setToolTip(
@@ -708,6 +712,15 @@ class LrlcTab(QWidget):
             i = self.swirr_combo.findData((lrlc.get("movable") or {}).get("swirr_column"))
             if i >= 0:
                 self.swirr_combo.setCurrentIndex(i)
+            screening, movable = lrlc.get("screening") or {}, lrlc.get("movable") or {}
+            base = LRLC_DEFAULTS
+            changed = sum((
+                screening.get("use_gas_flag") != base["screening"]["use_gas_flag"],
+                screening.get("use_rs") != base["screening"]["use_rs"],
+                movable.get("swirr_column") != base["movable"]["swirr_column"]))
+            self.indicators_fold.set_changed_count(changed)
+            if changed:
+                self.indicators_fold.set_expanded(True)
         finally:
             self._updating = was
 
@@ -726,6 +739,9 @@ class LrlcTab(QWidget):
             columns = [str(c) for c in ds.las_data.columns] if (
                 ds is not None and getattr(ds, "las_data", None) is not None) else []
             assigned = (ds.lrlc_curves if ds is not None else None) or {}
+            self.curves_group.set_changed_count(len(assigned))
+            if assigned:
+                self.curves_group.set_expanded(True)
             for role, combo in self.curve_combos.items():
                 combo.setEnabled(ds is not None)
                 combo.clear()
@@ -841,6 +857,8 @@ class LrlcTab(QWidget):
             if target is self.elastic_section:
                 self._scroll_to_top_of(target)
             elif target is not None:
+                if target is self.curves_group:
+                    target.set_expanded(True)          # a link to it shows its settings
                 self.page_scroll.ensureWidgetVisible(target)
         elif name == "methods" and section:
             self.methods_panel.show_method(section)

@@ -25,16 +25,16 @@ The [LRLC Workbench](user-guide.md#lrlc-workbench) can read up to six curves bes
 | `RS` | Shallow resistivity (used for the deep / shallow separation of the screening) | `RS`, `LLS`, `ILS`, `RESS`, `RXOZ`, `RSHALLOW` |
 | `RXO` | Flushed-zone (micro) resistivity *(v1.11.0)* | `RXO`, `MSFL`, `MCFL`, `RXO8` |
 | `PEF` | Photoelectric factor | `PEF`, `PE`, `PEFZ` |
-| `DTS` | Shear slowness *(v1.11.0)*, in us/ft | `DTS`, `DTSM`, `DTSH`, `DT2`, `DTSD` |
+| `DTS` | Shear slowness *(v1.11.0)*, in µs/ft | `DTS`, `DTSM`, `DTSH`, `DT2`, `DTSD` |
 | `HIRES` | High-resolution reference curve of the Rt deconvolution *(v1.14.0)* | none: chosen by hand |
 
 `RXOZ` stays under `RS`, as before. `RS` is used by the screening and `PEF` by the pyrite volume (**From RHOB and PEF**, together with the mapped density curve). The radial invasion step *(v1.13.0)* reads `RM`, `RS` and `RXO` as its medium, shallow and micro-resistivity observations; the elastic flag *(v1.14.0)* reads `DTS` together with the sonic and density curves, and the Rt deconvolution *(v1.14.0)* picks its bed boundaries from `HIRES`, or else `RXO`, `RHOB` or `GR`; the other roles are saved with the well for later tools. The `RM` role is the medium resistivity curve, not the mud resistivity of the header. A mapped curve that is not in the data is ignored with a warning. Values of zero or less in the resistivity roles are set to empty in the LRLC calculations and counted in the run notes; unlike `RT`, a role curve is not reliably masked when the file is loaded (only a curve declared in ohm units is). A resistivity curve that is mapped as `RT` is still the only one that drives Sw.
 
-The elastic flag expects the sonic curves (`DT` and `DTS`) in us/ft; a curve in us/m skips the stage with a note. It computes values only where `DT` lies between 40 and 200 us/ft, `DTS` between 60 and 500 us/ft and `RHOB` between 1.5 and 3.2 g/cc.
+The elastic flag expects the sonic curves (`DT` and `DTS`) in µs/ft; a curve in µs/m skips the stage with a note. It computes values only where `DT` lies between 40 and 200 µs/ft, `DTS` between 60 and 500 µs/ft and `RHOB` between 1.5 and 3.2 g/cc.
 
 ## Mud values in the LAS header *(v1.13.0)*
 
-The radial invasion step can use the mud-filtrate resistivity `Rmf` as a lower bound for the flushed-zone resistivity. When the LAS header holds these values, they are read at load and offered as a proposal in the Workbench (**Header: Rmf 0.35 ohm.m at 68 degF.**, with **Apply header Rmf**); nothing is applied until you use the button and press Apply. The header is searched in the well section and then in the parameter section.
+The radial invasion step can use the mud-filtrate resistivity `Rmf` as a lower bound for the flushed-zone resistivity. When the LAS header holds these values, they are read at load and offered as a proposal in the Workbench (**Header: Rmf 0.35 ohm.m at 68 °F.**, with **Apply header Rmf**); nothing is applied until you use the button and press Apply. The header is searched in the well section and then in the parameter section.
 
 | Value | Header mnemonics | Unit |
 |---|---|---|

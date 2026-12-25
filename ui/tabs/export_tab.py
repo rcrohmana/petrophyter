@@ -5,9 +5,9 @@ Export Tab for Petrophyter PyQt
 from PyQt6.QtWidgets import (
     QWidget,
     QVBoxLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
-    QGroupBox,
     QPushButton,
     QTableView,
     QFileDialog,
@@ -30,6 +30,8 @@ from services.export_service import (
     default_file_stem, depth_interval_label, export_blockers, las_frame,
     provenance_block, well_label, wells_with_results,
 )
+from ui.widgets.section import SectionBox
+from ui.widgets.tables import style_table
 
 # Answers of the freshness confirmation.
 CONFIRM_RUN, CONFIRM_EXPORT, CONFIRM_CANCEL = "run", "export", "cancel"
@@ -66,29 +68,38 @@ class ExportTab(QWidget):
         # =====================================================================
         # DOWNLOAD BUTTONS
         # =====================================================================
-        download_group = QGroupBox("Download Results")
-        download_layout = QHBoxLayout(download_group)
-
-        download_layout.addWidget(QLabel("Scope:"))
+        download_group = SectionBox("Download Results")
+        # The scope on one row and the buttons two to a row, so every button is seen at the
+        # minimum width of the window whatever the font.
+        download_rows = QVBoxLayout(download_group)
+        scope_row = QHBoxLayout()
+        scope_row.addWidget(QLabel("Scope:"))
         self.scope_combo = QComboBox()
         self.scope_combo.addItems([SCOPE_ACTIVE, SCOPE_ALL])
         self.scope_combo.currentIndexChanged.connect(self._on_scope_changed)
-        download_layout.addWidget(self.scope_combo)
+        scope_row.addWidget(self.scope_combo)
+        scope_row.addStretch()
+        download_rows.addLayout(scope_row)
+        download_layout = QGridLayout()
+        buttons_row = QHBoxLayout()
+        buttons_row.addLayout(download_layout)
+        buttons_row.addStretch()
+        download_rows.addLayout(buttons_row)
 
         self.csv_btn = QPushButton("Download CSV")
         self.csv_btn.setIcon(get_icon("download"))
         self.csv_btn.clicked.connect(self._on_export_csv)
-        download_layout.addWidget(self.csv_btn)
+        download_layout.addWidget(self.csv_btn, 0, 0)
 
         self.excel_btn = QPushButton("Download Excel")
         self.excel_btn.setIcon(get_icon("download"))
         self.excel_btn.clicked.connect(self._on_export_excel)
-        download_layout.addWidget(self.excel_btn)
+        download_layout.addWidget(self.excel_btn, 0, 1)
 
         self.las_btn = QPushButton("Download LAS")
         self.las_btn.setIcon(get_icon("download"))
         self.las_btn.clicked.connect(self._on_export_las)
-        download_layout.addWidget(self.las_btn)
+        download_layout.addWidget(self.las_btn, 1, 0)
 
         self.buttons = [self.csv_btn, self.excel_btn, self.las_btn]
 
@@ -98,16 +109,14 @@ class ExportTab(QWidget):
         self.definitions_btn.setToolTip("Rock-type definitions of the project as CSV")
         self.definitions_btn.clicked.connect(self._on_export_definitions)
         self.definitions_btn.setVisible(False)
-        download_layout.addWidget(self.definitions_btn)
-
-        download_layout.addStretch()
+        download_layout.addWidget(self.definitions_btn, 1, 1)
 
         content_layout.addWidget(download_group)
 
         # =====================================================================
         # RESULTS PREVIEW
         # =====================================================================
-        self.preview_group = QGroupBox(PREVIEW_TITLE)
+        self.preview_group = SectionBox(PREVIEW_TITLE)
         preview_group = self.preview_group
         preview_layout = QVBoxLayout(preview_group)
 
@@ -129,6 +138,9 @@ class ExportTab(QWidget):
         self.interval_combo.setToolTip(
             "Applies to the preview and to the exported files (CSV, Excel and LAS)")
         filter_layout.addWidget(self.interval_combo)
+        filter_layout.addStretch()
+        interval_row = filter_layout
+        filter_layout = QHBoxLayout()          # second row: the interval itself
         filter_layout.addWidget(QLabel("Top MD:"))
         self.top_md_spin = QDoubleSpinBox()
         self.top_md_spin.setRange(0, 100000)
@@ -153,6 +165,7 @@ class ExportTab(QWidget):
         filter_layout.addWidget(self.update_table_btn)
 
         filter_layout.addStretch()
+        preview_layout.addLayout(interval_row)
         preview_layout.addLayout(filter_layout)
 
         # Model columns no run consumed (shown only while a well holds a model output)
@@ -170,6 +183,7 @@ class ExportTab(QWidget):
         preview_layout.addWidget(self.ml_note)
 
         self.preview_table = QTableView()
+        style_table(self.preview_table, row_numbers=True)
         self.preview_model = PandasTableModel()
         self.preview_table.setModel(self.preview_model)
         self.preview_table.setMinimumHeight(400)
@@ -522,8 +536,7 @@ class ExportTab(QWidget):
         """Say what the preview shows, and for all wells what the export holds."""
         active = self.model.project.active
         well = f" (well {well_label(active)})" if active is not None else ""
-        self.preview_group.setTitle(
-            f"Preview \u2014 showing {shown:,} of {total:,} rows{well}")
+        self.preview_group.setTitle(PREVIEW_TITLE, f"showing {shown:,} of {total:,} rows{well}")
         if self.export_scope() == "all":
             depth_range = self.depth_range()
             ready = wells_with_results(self.model.project.wells)

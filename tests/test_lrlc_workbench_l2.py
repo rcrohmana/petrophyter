@@ -122,7 +122,7 @@ def test_zone_table_lists_causes_and_follows_the_zone(window, qtbot, run_result)
     assert panel.zone_table.item(0, 5).text() == "Yes"
     tab.select_zone("LOWER")                                  # preselects the table row
     assert panel.selected_row_zone() == "LOWER"
-    assert "Evidence: LOWER" in panel.detail_group.title()
+    assert panel.detail_group.title() == "EVIDENCE  LOWER"
     assert panel.criteria_table.rowCount() >= 3
     assert "Laminar share of the shale volume" in column(panel.criteria_table, 2)
     panel.zone_table.selectRow(0)                             # a click in the table
@@ -448,7 +448,7 @@ def test_laminated_hint_and_method_boxes(window, qtbot, run_result):
     tab.select_zone("LOWER")
     assert "Zone LOWER is laminated by Thomas-Stieber; consider the laminated-sand Rt" in \
         form.hint_label.text()
-    assert tab.ts_panel.method_box.title().replace("&&", "&") == "Method & Reference"
+    assert tab.ts_panel.method_box.title().replace("&&", "&") == "METHOD & REFERENCE"
     for box in (form.laminated_box, form.pyrite_box, form.qv_box, tab.ts_panel.method_box):
         assert "References:" in box.citations.text()
     for box in (form.laminated_box, form.pyrite_box, form.qv_box):   # one-line strips

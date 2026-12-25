@@ -3,7 +3,7 @@ matrix, training range and the notes a model carries. Read-only; it shows a ``ML
 
 import numpy as np
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QGroupBox, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from modules.ml.models import FAMILY_LABELS
 from modules.ml.registry import MLSpec
@@ -12,6 +12,7 @@ from modules.ml.validation import BLIND, SCHEME_LABELS, SINGLE_WELL_BANNER, TWO_
 from themes.colors import get_plot_chrome, get_plot_color
 from .lrlc_common import fmt, item, make_table, note
 from .plot_widget import PlotWidget
+from ui.widgets.section import SectionBox, subsection_label
 
 TASK_TITLES = {"impute": "Log imputation", "perm": "Permeability", "rocktype": "Rock type",
                "property": "Interpreted property"}
@@ -43,25 +44,24 @@ class ModelCardView(QWidget):
         super().__init__(parent)
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
-        self.title_label = QLabel("")
-        self.title_label.setObjectName("SectionLabel")
+        self.title_label = subsection_label()
         v.addWidget(self.title_label)
         self.banner_label = note("", "error")          # the single-well banner
         self.warning_label = note("", "warning")       # two folds, weak reasons, warnings
         self.info_label = note("", "muted")            # scheme, wells, notes
         for label in (self.banner_label, self.warning_label, self.info_label):
             v.addWidget(label)
-        self.metrics_box = QGroupBox("Held-out metrics")
+        self.metrics_box = SectionBox("Held-out metrics")
         mv = QVBoxLayout(self.metrics_box)
         self.metrics_table = make_table(REGRESSION_COLUMNS)
         mv.addWidget(self.metrics_table)
         v.addWidget(self.metrics_box)
-        self.confusion_box = QGroupBox("Confusion matrix (rows observed, columns predicted)")
+        self.confusion_box = SectionBox("Confusion matrix (rows observed, columns predicted)")
         cv = QVBoxLayout(self.confusion_box)
         self.confusion_table = make_table(("",))
         cv.addWidget(self.confusion_table)
         v.addWidget(self.confusion_box)
-        self.plots_box = QGroupBox("Held-out predictions")
+        self.plots_box = SectionBox("Held-out predictions")
         pv = QVBoxLayout(self.plots_box)
         self.plot = PlotWidget(figsize=(9, 4))
         self.plot.setMinimumHeight(PLOT_MIN_HEIGHT)
@@ -70,7 +70,7 @@ class ModelCardView(QWidget):
         pv.addWidget(self.plots_note)
         v.addWidget(self.plots_box)
         self._plot_args = None
-        self.importance_box = QGroupBox("Feature importance (held-out)")
+        self.importance_box = SectionBox("Feature importance (held-out)")
         iv = QVBoxLayout(self.importance_box)
         self.importance_button = QPushButton("Compute feature importance")
         self.importance_button.setToolTip(
@@ -85,7 +85,7 @@ class ModelCardView(QWidget):
         iv.addWidget(self.importance_note)
         v.addWidget(self.importance_box)
         self._importance_args = None
-        self.domain_box = QGroupBox("Training range")
+        self.domain_box = SectionBox("Training range")
         dv = QVBoxLayout(self.domain_box)
         self.domain_table = make_table(("Feature", "Low", "High"))
         dv.addWidget(self.domain_table)

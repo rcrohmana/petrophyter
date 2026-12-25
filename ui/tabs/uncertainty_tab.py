@@ -31,6 +31,8 @@ from themes.helpers import set_status
 from ..widgets.plot_widget import PlotWidget
 from ..widgets.reason_line import ReasonLine
 from ..widgets.table_model import PandasTableModel
+from ui.widgets.section import section_label, subsection_label
+from ui.widgets.tables import style_table
 
 
 logger = logging.getLogger(__name__)
@@ -172,6 +174,7 @@ class UncertaintyTab(QWidget):
         cl.addWidget(self.det_note)
 
         self.table_view = QTableView()
+        style_table(self.table_view)
         self.table_view.setModel(PandasTableModel(pd.DataFrame(), float_decimals=3))
         self.table_view.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
         self.table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
@@ -183,8 +186,7 @@ class UncertaintyTab(QWidget):
         set_status(self.table_note, "muted")
         cl.addWidget(self.table_note)
 
-        self.scope_label = QLabel("")
-        self.scope_label.setObjectName("SectionLabel")
+        self.scope_label = subsection_label()
         cl.addWidget(self.scope_label)
         self.plot_hist = PlotWidget(figsize=(8, 4))
         self.plot_hist.setMinimumHeight(PLOT_MIN_HEIGHT)
@@ -203,14 +205,14 @@ class UncertaintyTab(QWidget):
         self.plot_tornado.canvas.installEventFilter(self)
         tl.addWidget(self.plot_tornado)
         self.tornado_view = QTableView()
+        style_table(self.tornado_view)
         self.tornado_view.setModel(PandasTableModel(pd.DataFrame(), float_decimals=3))
         self.tornado_view.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
         self.tornado_view.model().modelReset.connect(lambda: _fit_table_height(self.tornado_view))
         tl.addWidget(self.tornado_view)
         cl.addWidget(self.tornado_box)
 
-        diag_title = QLabel("DIAGNOSTICS")
-        diag_title.setObjectName("SectionLabel")
+        diag_title = section_label("Diagnostics")
         cl.addWidget(diag_title)
         self.diag_label = QLabel("")
         self.diag_label.setWordWrap(True)

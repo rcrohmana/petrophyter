@@ -224,8 +224,8 @@ def test_sections_exist_and_are_scroll_targets(window, qtbot):
     make_synth_well(window)
     tab = enable(window, qtbot)
     form = tab.remediation_form
-    assert form.page_headings["variable_mn"].text() == "Variable m/n"
-    assert form.page_headings["invasion"].text() == "Radial invasion"
+    assert form.page_headings["variable_mn"].text() == "VARIABLE M/N"
+    assert form.page_headings["invasion"].text() == "RADIAL INVASION"
     assert form.page_headings["invasion"].objectName() == "SectionLabel"
     assert form.scroll_target("invasion") is form.groups["invasion"]
     tab.show_panel("remediation", "variable_mn")
@@ -261,7 +261,7 @@ def test_show_panel_selects_the_remediation_page(window, qtbot):
         assert tab.panels.currentIndex() == 2
         assert form.current_section() == key
         assert form.section_stack.currentWidget().widget() is form.groups[key]
-        assert form.page_headings[key].text() == title
+        assert form.page_headings[key].text() == title.upper()
     assert set(REMEDIATION_PAGES) == set(REMEDIATION_SECTIONS)
     assert not form.show_section("nope")
 
@@ -521,7 +521,7 @@ def test_header_rmf_proposal_is_offered_only_with_a_header_value(window, qtbot):
     ds.identity = {"rmf": 0.35, "rmf_temp": 20.0, "rmf_temp_unit": "degC"}
     form._refresh_info()
     assert not form.header_button.isHidden()
-    assert "Rmf 0.3500 ohm.m at 68.0 degF" in form.header_label.text()
+    assert "Rmf 0.3500 ohm.m at 68.0 °F" in form.header_label.text()
     form.header_button.click()
     assert form.controls["rmf"].value() == pytest.approx(0.35)
     assert form.controls["rmf_temp"].value() == pytest.approx(68.0)

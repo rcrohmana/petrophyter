@@ -10,7 +10,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QGridLayout,
     QLabel,
-    QGroupBox,
     QTableView,
     QScrollArea,
     QFrame,
@@ -34,6 +33,8 @@ from services.issues import collect_issues, link_target
 from themes.colors import get_color, get_plot_chrome, get_plot_color, TITLE_SIZE, LABEL_SIZE
 from themes.helpers import set_status
 from themes.icon_loader import get_icon
+from ui.widgets.section import SectionBox
+from ui.widgets.tables import style_table
 
 
 logger = logging.getLogger(__name__)
@@ -250,7 +251,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # RUN ISSUES (top of the tab, active well)
         # =====================================================================
-        self.run_issues_group = QGroupBox("Run issues")
+        self.run_issues_group = SectionBox("Run issues")
+        self.run_issues_group.set_foldable("diag.run_issues")
         self.run_issues_layout = QVBoxLayout(self.run_issues_group)
         self.run_issues_empty = QLabel("No issues in the last run.")
         self.run_issues_empty.setObjectName("PlaceholderLabel")
@@ -262,7 +264,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # SHALE PARAMETERS CROSS-VALIDATION
         # =====================================================================
-        shale_group = QGroupBox("Shale Parameters Cross-Validation")
+        shale_group = SectionBox("Shale Parameters Cross-Validation")
+        shale_group.set_foldable("diag.shale_parameters_cross_validation")
         shale_layout = QHBoxLayout(shale_group)
 
         # Current values
@@ -302,7 +305,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # POROSITY CROSS-VALIDATION
         # =====================================================================
-        por_group = QGroupBox("Porosity (PHIE) Cross-Validation")
+        por_group = SectionBox("Porosity (PHIE) Cross-Validation")
+        por_group.set_foldable("diag.porosity_phie_cross_validation")
         por_layout = QVBoxLayout(por_group)
 
         # Control row: dropdown + update button
@@ -331,6 +335,7 @@ class DiagnosticsTab(QWidget):
         plot_stats_layout.addWidget(self.phie_hist, stretch=2)
 
         self.phie_stats_table = QTableView()
+        style_table(self.phie_stats_table)
         self.phie_stats_model = SelectedMethodTableModel()
         self.phie_stats_table.setModel(self.phie_stats_model)
         self.phie_stats_table.setMaximumWidth(300)
@@ -348,7 +353,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # WATER SATURATION CROSS-VALIDATION
         # =====================================================================
-        sw_group = QGroupBox("Water Saturation (Sw) Cross-Validation")
+        sw_group = SectionBox("Water Saturation (Sw) Cross-Validation")
+        sw_group.set_foldable("diag.water_saturation_sw_cross_validation")
         sw_layout = QHBoxLayout(sw_group)
 
         self.sw_hist = HistogramPlot()
@@ -356,6 +362,7 @@ class DiagnosticsTab(QWidget):
         sw_layout.addWidget(self.sw_hist, stretch=2)
 
         self.sw_stats_table = QTableView()
+        style_table(self.sw_stats_table)
         self.sw_stats_model = PandasTableModel()
         self.sw_stats_table.setModel(self.sw_stats_model)
         self.sw_stats_table.setMaximumWidth(300)
@@ -369,12 +376,14 @@ class DiagnosticsTab(QWidget):
         content_layout.addWidget(self.sw_warnings)
 
         # Sw solver and porosity checks per model and zone (C3, C6, C14), Swirr (C7, C15)
-        self.sw_checks_group = QGroupBox("Sw Solver and Porosity Checks")
+        self.sw_checks_group = SectionBox("Sw Solver and Porosity Checks")
+        self.sw_checks_group.set_foldable("diag.sw_solver_and_porosity_checks")
         sw_checks_layout = QVBoxLayout(self.sw_checks_group)
         self.sw_checks_empty = QLabel("No Sw model diagnostics in this run")
         set_status(self.sw_checks_empty, "muted")
         sw_checks_layout.addWidget(self.sw_checks_empty)
         self.sw_checks_table = QTableView()
+        style_table(self.sw_checks_table)
         self.sw_checks_model = SwChecksTableModel()
         self.sw_checks_table.setModel(self.sw_checks_model)
         self.sw_checks_table.setMinimumHeight(260)
@@ -384,6 +393,7 @@ class DiagnosticsTab(QWidget):
         self.swirr_summary.setWordWrap(True)
         sw_checks_layout.addWidget(self.swirr_summary)
         self.zone_notes_table = QTableView()
+        style_table(self.zone_notes_table)
         self.zone_notes_model = PandasTableModel()
         self.zone_notes_table.setModel(self.zone_notes_model)
         self.zone_notes_table.setMaximumHeight(120)
@@ -395,7 +405,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # PERMEABILITY VALIDATION
         # =====================================================================
-        perm_group = QGroupBox("Permeability (k) Validation")
+        perm_group = SectionBox("Permeability (k) Validation")
+        perm_group.set_foldable("diag.permeability_k_validation")
         perm_layout = QHBoxLayout(perm_group)
 
         self.perm_crossplot = CrossPlot()
@@ -403,6 +414,7 @@ class DiagnosticsTab(QWidget):
         perm_layout.addWidget(self.perm_crossplot, stretch=2)
 
         self.perm_stats_table = QTableView()
+        style_table(self.perm_stats_table)
         self.perm_stats_model = PandasTableModel()
         self.perm_stats_table.setModel(self.perm_stats_model)
         self.perm_stats_table.setMaximumWidth(300)
@@ -418,7 +430,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # NET PAY VALIDATION
         # =====================================================================
-        pay_group = QGroupBox("Net Pay Validation")
+        pay_group = SectionBox("Net Pay Validation")
+        pay_group.set_foldable("diag.net_pay_validation")
         pay_layout = QHBoxLayout(pay_group)
 
         self.pay_strip = InfoStrip()
@@ -439,7 +452,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # CORE DATA VALIDATION (conditional)
         # =====================================================================
-        self.core_group = QGroupBox("Core Data Validation")
+        self.core_group = SectionBox("Core Data Validation")
+        self.core_group.set_foldable("diag.core_data_validation")
         core_layout = QVBoxLayout(self.core_group)
 
         # Core summary metrics
@@ -457,6 +471,7 @@ class DiagnosticsTab(QWidget):
         por_valid_layout.addWidget(self.core_por_crossplot, stretch=2)
 
         self.core_por_stats = QTableView()
+        style_table(self.core_por_stats)
         self.core_por_stats_model = PandasTableModel()
         self.core_por_stats.setModel(self.core_por_stats_model)
         self.core_por_stats.setMaximumWidth(280)
@@ -473,6 +488,7 @@ class DiagnosticsTab(QWidget):
         perm_valid_layout.addWidget(self.core_perm_crossplot, stretch=2)
 
         self.core_perm_stats = QTableView()
+        style_table(self.core_perm_stats)
         self.core_perm_stats_model = PandasTableModel()
         self.core_perm_stats.setModel(self.core_perm_stats_model)
         self.core_perm_stats.setMaximumWidth(280)

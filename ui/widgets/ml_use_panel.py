@@ -4,12 +4,13 @@ write through ``services.ml_service``; the wells concerned show as out of date a
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
 from modules.ml import RUN_INPUT_TYPES
 from modules.ml.config import propagation
 from services import ml_service as svc
 from .lrlc_common import make_table, note, item
+from ui.widgets.section import SectionBox
 
 PERM_POINTER = ("Choose ML under Primary permeability in the Parameters window to use this "
                 "model's permeability in the analysis.")
@@ -26,7 +27,7 @@ NEEDS_TRAINING_TEXT = "Retrain the model before using it in the analysis."
 CUTOFF_LABEL = "Log cutoffs (no model)"
 
 
-class UsePanel(QGroupBox):
+class UsePanel(SectionBox):
     changed = pyqtSignal(list)           # well keys whose analysis settings changed
     navigate_requested = pyqtSignal(str)
 

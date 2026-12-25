@@ -56,7 +56,7 @@ from .start_page import StartPage
 from .recent_files import add_recent, clear_recent, remove_recent
 from .rendering import AUTO, GPU, SOFTWARE, rendering
 from .data_browser import DataBrowserPanel
-from themes.tokens import METRICS
+from themes.tokens import METRICS, SPACING as SP
 from .widgets.load_summary_dialog import LoadSummaryDialog
 
 try:  # provided by the multi-well data-browser work
@@ -127,8 +127,8 @@ class _WellIndicator(QWidget):
         super().__init__(parent)
         self.setObjectName("WellIndicator")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 0, 8, 0)
-        layout.setSpacing(6)
+        layout.setContentsMargins(SP["sm"], 0, SP["sm"], 0)
+        layout.setSpacing(SP["xs"])
         from ui.widgets.status_dot import StatusDot
 
         self.dot = StatusDot("off")
@@ -266,7 +266,7 @@ class MainWindow(QMainWindow):
         # =====================================================================
         content_widget = QWidget()
         content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(10, 10, 10, 10)
+        content_layout.setContentsMargins(SP["sm"], SP["sm"], SP["sm"], SP["sm"])
 
         self.banner = NotificationBanner()
         content_layout.addWidget(self.banner)

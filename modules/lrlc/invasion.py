@@ -519,10 +519,10 @@ def derive_formation_temperature(*, tvd, params, zone_keys, lrlc, issues=None) -
                       dtype=float)
     if issues is not None and temperature_setup_is_default(params):
         finite = temp[np.isfinite(temp)]
-        span = f" ({finite.min():.0f} to {finite.max():.0f} degF)" if finite.size else ""
+        span = f" ({finite.min():.0f} to {finite.max():.0f} °F)" if finite.size else ""
         issues.append(("LRLC_INV_TEMP_DEFAULT",
                        "The mud-filtrate bound of the invasion correction uses the default formation "
-                       f"temperature settings (surface 80 degF, gradient 1.5 degF/100 ft){span}; enter "
+                       f"temperature settings (surface 80 °F, gradient 1.5 °F/100 ft){span}; enter "
                        "the temperature settings of the well to refine it.", None, None))
     return {"T_FM_F": temp}
 

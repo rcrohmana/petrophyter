@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -38,6 +37,7 @@ from themes.helpers import set_status
 
 from .method_box import MethodReferenceBox
 from .plot_widget import PlotWidget
+from ui.widgets.section import SectionBox
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +132,7 @@ class PickettPanel(QWidget):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
 
-        group = QGroupBox("Wet-point selection")
+        group = SectionBox("Wet-point selection")
         form = QFormLayout(group)
         self.phi_source = QComboBox()
         self.phi_source.addItems(["PHIE", "PHIT"])
@@ -159,7 +159,7 @@ class PickettPanel(QWidget):
             form.addRow(label, widget)
         ll.addWidget(group)
 
-        boxes = QGroupBox("Manual wet points")
+        boxes = SectionBox("Manual wet points")
         bl = QVBoxLayout(boxes)
         row = QHBoxLayout()
         self.add_box_btn = QPushButton("Add box")

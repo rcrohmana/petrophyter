@@ -17,7 +17,6 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -41,6 +40,9 @@ from themes.helpers import set_status
 from ..widgets.plot_widget import PlotWidget
 from ..widgets.reason_line import ReasonLine
 from .rock_typing_tab import fit_table_height
+from ui.widgets.fold_section import FoldSection
+from ui.widgets.section import SectionBox, section_label, subsection_label
+from ui.widgets.tables import style_table
 
 logger = logging.getLogger(__name__)
 
@@ -169,9 +171,7 @@ class ShfTab(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
 
         def section(text):
-            label = QLabel(text.upper())
-            label.setObjectName("SectionLabel")
-            v.addWidget(label)
+            v.addWidget(section_label(text))
 
         section("Analysis")
         self.enable_check = QCheckBox("Compute saturation-height Sw on Run")
@@ -188,63 +188,6 @@ class ShfTab(QWidget):
         self.run_all_button.setVisible(False)
         self.run_all_button.clicked.connect(self.run_all_requested.emit)
         v.addWidget(self.run_all_button)
-
-        section("Fluids (g/cc)")
-        self.fluid_spins = {}
-        grid = QGridLayout()
-        for i, (key, text) in enumerate(FLUID_ROWS):
-            grid.addWidget(QLabel(text), i, 0)
-            spin = _spin(0.01, 2.0, 3, 0.01)
-            self.fluid_spins[key] = spin
-            grid.addWidget(spin, i, 1)
-        v.addLayout(grid)
-        section("Interfacial tension x cos(theta) (dyne/cm)")
-        self.sigma_spins = {}
-        grid = QGridLayout()
-        for i, (key, text) in enumerate(LAB_SYSTEMS + RES_SYSTEMS):
-            grid.addWidget(QLabel(text + (" (lab)" if (key, text) in LAB_SYSTEMS else " (reservoir)")),
-                           i, 0)
-            spin = _spin(0.1, 1000.0, 1, 1.0)
-            self.sigma_spins[key] = spin
-            grid.addWidget(spin, i, 1)
-        v.addLayout(grid)
-        badge_row = QHBoxLayout()
-        self.defaults_badge = QLabel("Defaults, confirm")
-        self.defaults_badge.setToolTip(
-            "These are typical values. Edit them or confirm them for your reservoir fluids.")
-        set_status(self.defaults_badge, "warning")
-        badge_row.addWidget(self.defaults_badge, 1)
-        self.confirm_button = QPushButton("Confirm")
-        badge_row.addWidget(self.confirm_button)
-        v.addLayout(badge_row)
-
-        section("Fit settings")
-        form = QGridLayout()
-        self.model_combo = QComboBox()
-        for key in MODELS:
-            self.model_combo.addItem(MODEL_LABELS[key], key)
-        self.weight_combo = QComboBox()
-        _combo_items(self.weight_combo, WEIGHT_LABELS)
-        self.min_pc_spin = _spin(0.0, 1000.0, 2, 0.5)
-        self.min_pc_spin.setToolTip("Points at or below this Pc (psi) are left out (closure).")
-        self.rt_source_combo = QComboBox()
-        _combo_items(self.rt_source_combo, ROCK_TYPE_LABELS)
-        self.perm_combo = QComboBox()
-        _combo_items(self.perm_combo, PERM_SOURCES)
-        self.phie_combo = QComboBox()
-        _combo_items(self.phie_combo, PHIE_SOURCES)
-        self.fallback_combo = QComboBox()
-        _combo_items(self.fallback_combo, FALLBACK_LABELS)
-        self.fallback_combo.setToolTip(
-            "What a rock type without its own fitted curve uses in the run.")
-        for i, (text, widget) in enumerate((
-                ("Model", self.model_combo), ("Weighting", self.weight_combo),
-                ("Minimum Pc (psi)", self.min_pc_spin), ("Rock type source", self.rt_source_combo),
-                ("Permeability", self.perm_combo), ("Porosity", self.phie_combo),
-                ("Fallback", self.fallback_combo))):
-            form.addWidget(QLabel(text), i, 0)
-            form.addWidget(widget, i, 1)
-        v.addLayout(form)
 
         section("Fit")
         row = QHBoxLayout()
@@ -287,6 +230,72 @@ class ShfTab(QWidget):
         self.pay_check = QCheckBox("Use SHF Sw for pay and HCPV")
         self.pay_check.setToolTip(PAY_TIP)
         v.addWidget(self.pay_check)
+
+        self.settings_fold = FoldSection("Fit settings")
+        form = QGridLayout()
+        self.model_combo = QComboBox()
+        for key in MODELS:
+            self.model_combo.addItem(MODEL_LABELS[key], key)
+        self.weight_combo = QComboBox()
+        _combo_items(self.weight_combo, WEIGHT_LABELS)
+        self.min_pc_spin = _spin(0.0, 1000.0, 2, 0.5)
+        self.min_pc_spin.setToolTip("Points at or below this Pc (psi) are left out (closure).")
+        self.rt_source_combo = QComboBox()
+        _combo_items(self.rt_source_combo, ROCK_TYPE_LABELS)
+        self.perm_combo = QComboBox()
+        _combo_items(self.perm_combo, PERM_SOURCES)
+        self.phie_combo = QComboBox()
+        _combo_items(self.phie_combo, PHIE_SOURCES)
+        self.fallback_combo = QComboBox()
+        _combo_items(self.fallback_combo, FALLBACK_LABELS)
+        self.fallback_combo.setToolTip(
+            "What a rock type without its own fitted curve uses in the run.")
+        for i, (text, widget) in enumerate((
+                ("Model", self.model_combo), ("Weighting", self.weight_combo),
+                ("Minimum Pc (psi)", self.min_pc_spin), ("Rock type source", self.rt_source_combo),
+                ("Permeability", self.perm_combo), ("Porosity", self.phie_combo),
+                ("Fallback", self.fallback_combo))):
+            form.addWidget(QLabel(text), i, 0)
+            form.addWidget(widget, i, 1)
+        self.settings_fold.body_layout.addLayout(form)
+        self.settings_fold.set_expanded(True)
+        v.addWidget(self.settings_fold)
+
+
+        # Below the action: the settings fold away, so Fit is seen without scrolling at the
+        # minimum size of the window. A section opens by itself while it needs attention.
+        self.fluids_fold = FoldSection("Fluids and interfacial tension")
+        fv = self.fluids_fold.body_layout
+        fv.addWidget(subsection_label("Fluids (g/cc)"))
+        self.fluid_spins = {}
+        grid = QGridLayout()
+        for i, (key, text) in enumerate(FLUID_ROWS):
+            grid.addWidget(QLabel(text), i, 0)
+            spin = _spin(0.01, 2.0, 3, 0.01)
+            self.fluid_spins[key] = spin
+            grid.addWidget(spin, i, 1)
+        fv.addLayout(grid)
+        fv.addWidget(subsection_label("Interfacial tension x cos(theta) (dyne/cm)"))
+        self.sigma_spins = {}
+        grid = QGridLayout()
+        for i, (key, text) in enumerate(LAB_SYSTEMS + RES_SYSTEMS):
+            grid.addWidget(QLabel(text + (" (lab)" if (key, text) in LAB_SYSTEMS else " (reservoir)")),
+                           i, 0)
+            spin = _spin(0.1, 1000.0, 1, 1.0)
+            self.sigma_spins[key] = spin
+            grid.addWidget(spin, i, 1)
+        fv.addLayout(grid)
+        badge_row = QHBoxLayout()
+        self.defaults_badge = QLabel("Defaults, confirm")
+        self.defaults_badge.setToolTip(
+            "These are typical values. Edit them or confirm them for your reservoir fluids.")
+        set_status(self.defaults_badge, "warning")
+        badge_row.addWidget(self.defaults_badge, 1)
+        self.confirm_button = QPushButton("Confirm")
+        badge_row.addWidget(self.confirm_button)
+        fv.addLayout(badge_row)
+        v.addWidget(self.fluids_fold)
+
         v.addStretch(1)
 
         self.enable_check.toggled.connect(self._on_enable_toggled)
@@ -330,12 +339,13 @@ class ShfTab(QWidget):
             self.plot_tabs.addTab(widget, title)
         cl.addWidget(self.plot_tabs)
 
-        self.fit_group = QGroupBox("Fits per rock type")
+        self.fit_group = SectionBox("Fits per rock type")
         fl = QVBoxLayout(self.fit_group)
         self.fit_title = QLabel("")
         set_status(self.fit_title, "muted")
         fl.addWidget(self.fit_title)
         self.fit_table = QTableWidget(0, len(FIT_COLUMNS))
+        style_table(self.fit_table)
         self.fit_table.setHorizontalHeaderLabels(list(FIT_COLUMNS))
         self.fit_table.verticalHeader().setVisible(False)
         self.fit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -347,7 +357,7 @@ class ShfTab(QWidget):
         fl.addWidget(self.fit_notes)
         cl.addWidget(self.fit_group)
 
-        self.contact_group = QGroupBox("Contacts (active well)")
+        self.contact_group = SectionBox("Contacts (active well)")
         kl = QVBoxLayout(self.contact_group)
         top = QHBoxLayout()
         top.addWidget(QLabel("Datum"))
@@ -367,6 +377,7 @@ class ShfTab(QWidget):
         set_status(self.kb_hint, "muted")
         kl.addWidget(self.kb_hint)
         self.contact_table = QTableWidget(0, len(CONTACT_COLUMNS))
+        style_table(self.contact_table)
         self.contact_table.setHorizontalHeaderLabels(list(CONTACT_COLUMNS))
         self.contact_table.verticalHeader().setVisible(False)
         self.contact_table.horizontalHeader().setStretchLastSection(True)
@@ -390,9 +401,10 @@ class ShfTab(QWidget):
         kl.addWidget(self.contact_status)
         cl.addWidget(self.contact_group)
 
-        self.stats_group = QGroupBox("Misfit (active well, last run)")
+        self.stats_group = SectionBox("Misfit (active well, last run)")
         sl = QVBoxLayout(self.stats_group)
         self.stats_table = QTableWidget(0, len(STATS_COLUMNS))
+        style_table(self.stats_table)
         self.stats_table.setHorizontalHeaderLabels(list(STATS_COLUMNS))
         self.stats_table.verticalHeader().setVisible(False)
         self.stats_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -516,6 +528,12 @@ class ShfTab(QWidget):
                     and shf.get("sigma_cos") == SHF_DEFAULTS["sigma_cos"])
         self.defaults_badge.setVisible(defaults and not self._confirmed)
         self.confirm_button.setVisible(defaults and not self._confirmed)
+        fluids, sigma = shf.get("fluids") or {}, shf.get("sigma_cos") or {}
+        self.fluids_fold.set_changed_count(
+            sum(1 for k, v in SHF_DEFAULTS["fluids"].items() if fluids.get(k, v) != v)
+            + sum(1 for k, v in SHF_DEFAULTS["sigma_cos"].items() if sigma.get(k, v) != v))
+        if defaults and not self._confirmed:
+            self.fluids_fold.set_expanded(True)      # typical values wait to be confirmed
 
     def _fill_controls(self):
         shf = self._shf

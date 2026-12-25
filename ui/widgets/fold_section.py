@@ -12,6 +12,7 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from themes.icon_loader import get_icon
+from themes.tokens import SPACING as SP
 
 
 class FoldSection(QWidget):
@@ -25,7 +26,7 @@ class FoldSection(QWidget):
         self._changed = 0
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(4)
+        outer.setSpacing(SP["xs"])
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         self.header = QToolButton()

@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -42,6 +41,8 @@ from themes.helpers import set_status
 from ..widgets.plot_widget import PlotWidget
 from ..widgets.reason_line import ReasonLine
 from ..widgets.table_model import PandasTableModel
+from ui.widgets.section import SectionBox, section_label
+from ui.widgets.tables import style_table
 
 
 logger = logging.getLogger(__name__)
@@ -194,9 +195,7 @@ class RockTypingTab(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
 
         def section(text):
-            label = QLabel(text.upper())
-            label.setObjectName("SectionLabel")
-            v.addWidget(label)
+            v.addWidget(section_label(text))
 
         section("Fit")
         form = QGridLayout()
@@ -325,6 +324,7 @@ class RockTypingTab(QWidget):
         set_status(self.lorenz_label, "muted")
         ll.addWidget(self.lorenz_label)
         self.units_view = QTableView()
+        style_table(self.units_view)
         self.units_view.setModel(PandasTableModel(pd.DataFrame(), float_decimals=3))
         self.units_view.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
         self.units_view.model().modelReset.connect(lambda: fit_table_height(self.units_view))
@@ -342,6 +342,7 @@ class RockTypingTab(QWidget):
         self.plot_rqi.canvas.installEventFilter(self)   # wheel over a plot scrolls the page
         rl.addWidget(self.plot_rqi)
         self.fit_table = QTableWidget(0, 5)
+        style_table(self.fit_table)
         self.fit_table.setHorizontalHeaderLabels(
             ["Rock type", "Samples", "Fit slope", "Fit intercept (FZI)", "Fit R\u00b2"])
         self.fit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -361,7 +362,7 @@ class RockTypingTab(QWidget):
         cl.addWidget(self.plot_tabs)
         bl = cl
 
-        self.defs_group = QGroupBox("Rock type definitions")
+        self.defs_group = SectionBox("Rock type definitions")
         dl = QVBoxLayout(self.defs_group)
         top = QHBoxLayout()
         self.defs_basis = QLabel("")
@@ -375,14 +376,16 @@ class RockTypingTab(QWidget):
         top.addWidget(self.set_combo)
         dl.addLayout(top)
         self.defs_table = QTableWidget(0, len(DEF_COLUMNS))
+        style_table(self.defs_table)
         self.defs_table.setHorizontalHeaderLabels(list(DEF_COLUMNS))
         self.defs_table.verticalHeader().setVisible(False)
         dl.addWidget(self.defs_table)
         bl.addWidget(self.defs_group)
 
-        self.excl_group = QGroupBox("Core exclusions")
+        self.excl_group = SectionBox("Core exclusions")
         el = QVBoxLayout(self.excl_group)
         self.excl_table = QTableWidget(0, 4)
+        style_table(self.excl_table)
         self.excl_table.setHorizontalHeaderLabels(
             ["Reason", "Rows", "Wells", "Of which excluded at load"])
         self.excl_table.verticalHeader().setVisible(False)
@@ -394,9 +397,10 @@ class RockTypingTab(QWidget):
         el.addWidget(self.excl_notes)
         bl.addWidget(self.excl_group)
 
-        self.pay_group = QGroupBox("Pay per rock type (active well)")
+        self.pay_group = SectionBox("Pay per rock type (active well)")
         pl = QVBoxLayout(self.pay_group)
         self.pay_table = QTableWidget(0, len(PAY_COLUMNS))
+        style_table(self.pay_table)
         self.pay_table.setHorizontalHeaderLabels([c[1] for c in PAY_COLUMNS])
         self.pay_table.verticalHeader().setVisible(False)
         self.pay_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)

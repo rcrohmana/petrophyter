@@ -8,7 +8,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QGridLayout,
     QLabel,
-    QGroupBox,
     QTableView,
     QScrollArea,
     QSizePolicy,
@@ -24,6 +23,8 @@ from ..widgets.info_strip import InfoStrip
 from ..widgets.plot_widget import HistogramPlot
 from ..widgets.table_model import PandasTableModel
 from ..widgets import track_specs as ts
+from ui.widgets.section import SectionBox
+from ui.widgets.tables import style_table
 
 
 class PetrophysicsTab(QWidget):
@@ -48,7 +49,7 @@ class PetrophysicsTab(QWidget):
         # =====================================================================
         # DATA-DRIVEN PARAMETERS
         # =====================================================================
-        params_group = QGroupBox("Data-Driven Parameters")
+        params_group = SectionBox("Data-Driven Parameters")
         params_layout = QHBoxLayout(params_group)
 
         self.info_strip = InfoStrip()
@@ -59,8 +60,8 @@ class PetrophysicsTab(QWidget):
         for key, text in (
             ("gr_min", "- API"),
             ("gr_max", "- API"),
-            ("rw", "- Ω.m"),
-            ("rsh", "- Ω.m"),
+            ("rw", "- ohm.m"),
+            ("rsh", "- ohm.m"),
         ):
             self.info_strip.set_value(key, text)
         params_layout.addWidget(self.info_strip)
@@ -70,7 +71,7 @@ class PetrophysicsTab(QWidget):
         # =====================================================================
         # RESULTS TABLE (simple like QC tab)
         # =====================================================================
-        results_group = QGroupBox("Calculated Results Preview")
+        results_group = SectionBox("Calculated Results Preview")
         results_layout = QVBoxLayout(results_group)
 
         # Filter controls
@@ -98,6 +99,7 @@ class PetrophysicsTab(QWidget):
 
         # Simple table like QC tab
         self.results_table = QTableView()
+        style_table(self.results_table, row_numbers=True)
         self.results_model = PandasTableModel()
         self.results_table.setModel(self.results_model)
         self.results_table.setMinimumHeight(350)
@@ -124,7 +126,7 @@ class PetrophysicsTab(QWidget):
         # =====================================================================
         # PROPERTY DISTRIBUTIONS (2 rows x 2 cols)
         # =====================================================================
-        dist_group = QGroupBox("Property Distributions")
+        dist_group = SectionBox("Property Distributions")
         dist_group.setMinimumHeight(500)
         dist_layout = QGridLayout(dist_group)
 
@@ -195,8 +197,8 @@ class PetrophysicsTab(QWidget):
         if summary:
             self.info_strip.set_value("gr_min", f"{summary.get('gr_min', 0):.1f} API")
             self.info_strip.set_value("gr_max", f"{summary.get('gr_max', 0):.1f} API")
-            self.info_strip.set_value("rw", f"{summary.get('rw', 0):.3f} Ω.m")
-            self.info_strip.set_value("rsh", f"{summary.get('rsh', 0):.2f} Ω.m")
+            self.info_strip.set_value("rw", f"{summary.get('rw', 0):.3f} ohm.m")
+            self.info_strip.set_value("rsh", f"{summary.get('rsh', 0):.2f} ohm.m")
 
             # The interval follows the active well (kept across runs of the same well)
             from ui.widgets.track_specs import interval_needs_reset
@@ -376,8 +378,8 @@ class PetrophysicsTab(QWidget):
         # Reset metric cards
         self.info_strip.set_value("gr_min", "- API")
         self.info_strip.set_value("gr_max", "- API")
-        self.info_strip.set_value("rw", "- Ω.m")
-        self.info_strip.set_value("rsh", "- Ω.m")
+        self.info_strip.set_value("rw", "- ohm.m")
+        self.info_strip.set_value("rsh", "- ohm.m")
 
         # Clear table
         self.results_model.set_dataframe(pd.DataFrame())

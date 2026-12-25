@@ -5,6 +5,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QHeaderView, QLabel, QScrollArea, QTableWidget, QTableWidgetItem, QWidget
 
 from themes.helpers import set_status
+from ui.widgets.tables import style_table
 
 WHOLE_WELL = "Whole well"
 
@@ -35,6 +36,7 @@ def note(text="", status="muted") -> QLabel:
 
 def make_table(columns) -> QTableWidget:
     table = QTableWidget(0, len(columns))
+    style_table(table)
     table.setHorizontalHeaderLabels(list(columns))
     table.verticalHeader().setVisible(False)
     table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)

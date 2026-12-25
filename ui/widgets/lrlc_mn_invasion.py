@@ -73,7 +73,7 @@ INVASION_ROWS = (
     ("inv_min_contrast", "Minimum curve contrast", 2, 0.05, ""),
     ("inv_max_rms", "Maximum rms of the fit (ln)", 2, 0.05, ""),
     ("rmf", "Rmf (ohm.m)", 4, 0.05, "not set"),
-    ("rmf_temp", "Rmf temperature (degF)", 1, 5.0, ""),
+    ("rmf_temp", "Rmf temperature (°F)", 1, 5.0, ""),
 )
 MN_COEF_LABELS = ("c0", "c1 (PHI)", "c2 (Vsh)", "c3 (1/PHI)")
 N_COEF_LABELS = ("d0", "d1 (Vsh)")
@@ -132,7 +132,7 @@ class MultiSpin(QWidget):
 
 
 def parse_header_mud(info) -> Optional[Dict[str, Any]]:
-    """``{"rmf", "rmf_temp" (degF or None), "note"}`` from the LAS header values, or None.
+    """``{"rmf", "rmf_temp" (°F or None), "note"}`` from the LAS header values, or None.
 
     A thin wrapper over ``mud_header_proposal``: the proposal is empty (None here) when the
     header gives no usable Rmf; the note says which values were assumed or left out.
@@ -146,7 +146,7 @@ def parse_header_mud(info) -> Optional[Dict[str, Any]]:
     if "rmf" in prop["assumed"]:
         notes.append("Rmf unit not stated, taken as ohm.m")
     if "rmf_temp" in prop["assumed"]:
-        notes.append("temperature unit not stated, taken as degF")
+        notes.append("temperature unit not stated, taken as °F")
     if "rmf_temp" in prop["skipped"]:
         notes.append(f"temperature not offered: {prop['skipped']['rmf_temp']}")
     return {"rmf": prop["rmf"], "rmf_temp": prop.get("rmf_temp"), "note": "; ".join(notes)}
@@ -644,7 +644,7 @@ class MnInvasionMixin:
         if mud is None:
             self.header_label.setText("")
         else:
-            t = (f" at {fmt(mud['rmf_temp'], 1)} degF" if mud["rmf_temp"] is not None else "")
+            t = (f" at {fmt(mud['rmf_temp'], 1)} °F" if mud["rmf_temp"] is not None else "")
             self.header_label.setText(
                 f"Header: Rmf {fmt(mud['rmf'], 4)} ohm.m{t}."
                 + (f" ({mud['note']})" if mud["note"] else ""))

@@ -11,7 +11,7 @@ from typing import List, Optional
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+    QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
     QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QSpinBox, QSplitter,
     QStackedWidget, QTableWidget, QVBoxLayout, QWidget)
 
@@ -36,6 +36,7 @@ from ..widgets.ml_apply_dialog import ApplyDialog
 from ..widgets.ml_card import TASK_TITLES, ModelCardView
 from ..widgets.ml_use_panel import UsePanel
 from ..widgets.reason_line import ReasonLine
+from ui.widgets.section import SectionBox
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +167,13 @@ class MLTab(QWidget):
         v.addWidget(self.message_label)
         split = QSplitter(Qt.Orientation.Horizontal)
         self.controls = self._build_controls()
-        split.addWidget(_scroll(self.controls))
+        # The settings scroll; the checks and Train stay below them, always in view.
+        left = QWidget()
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.addWidget(_scroll(self.controls), 1)
+        left_layout.addWidget(self.train_footer)
+        split.addWidget(left)
         split.addWidget(self._build_results())
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
@@ -244,6 +251,9 @@ class MLTab(QWidget):
         adv.addRow("Random seed", self.seed_spin)
         self.advanced.body_layout.addLayout(adv)
         v.addWidget(self.advanced)
+        self.train_footer = QWidget()
+        outer_v, v = v, QVBoxLayout(self.train_footer)
+        v.setContentsMargins(0, 0, 0, 0)
         v.addWidget(QLabel("3  Checks"))
         self.gate_label = _note("", "muted")
         v.addWidget(self.gate_label)
@@ -261,7 +271,7 @@ class MLTab(QWidget):
         v.addWidget(self.progress_bar)
         self.progress_label = _note("", "muted")
         v.addWidget(self.progress_label)
-        v.addStretch(1)
+        outer_v.addStretch(1)
         self.task_combo.currentIndexChanged.connect(self._on_task_changed)
         self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
         self.well_list.itemChanged.connect(self._sync_modes)
@@ -289,7 +299,7 @@ class MLTab(QWidget):
         self.card_view = ModelCardView()
         self.card_view.importance_requested.connect(self.compute_importance)
         v.addWidget(_scroll(self.card_view), 1)
-        box = QGroupBox("Models")
+        box = SectionBox("Models")
         bv = QVBoxLayout(box)
         self.model_table = _table(MODEL_COLUMNS)
         self.model_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)

@@ -113,10 +113,14 @@ QTableCornerButton::section { background-color: $bg_base; border: none;
     border-bottom: 1px solid $border_strong; }
 
 /* ============ Group boxes (borderless per design.md) ============ */
+/* The title is drawn with the font of the box, so the caption size and the letter spacing
+   of a section title (QLabel#SectionLabel) are set on the box; the widgets in it take
+   their font from their own rules. */
 QGroupBox { border: none; margin-top: $space_lg; padding-top: $space_xs;
-            background: transparent; font-weight: 600; }
+            background: transparent; font-size: $font_caption; font-weight: 600;
+            letter-spacing: 1px; }
 QGroupBox::title { subcontrol-origin: margin; left: 0; padding: 0;
-                   color: $text_muted; font-size: $font_caption; font-weight: 600; }
+                   color: $text_muted; }
 
 /* ============ Lists ============ */
 QListWidget, QListView { background-color: $bg_surface; border: 1px solid $border;

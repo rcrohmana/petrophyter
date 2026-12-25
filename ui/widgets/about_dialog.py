@@ -16,7 +16,7 @@ import os
 from themes.colors import get_color
 from themes.helpers import set_status
 from themes.icon_loader import get_icon
-from themes.tokens import TYPOGRAPHY
+from themes.tokens import TYPOGRAPHY, SPACING as SP
 from version import APP_VERSION, APP_VERSION_DISPLAY
 
 
@@ -33,13 +33,13 @@ class AboutDialog(QDialog):
 
         # Setup layout
         layout = QVBoxLayout(self)
-        layout.setSpacing(20)
+        layout.setSpacing(SP["lg"])
         layout.setContentsMargins(0, 0, 0, 0)
 
         # --- Header Section (Logo & Title) ---
         header = QFrame()
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(20, 20, 20, 20)
+        header_layout.setContentsMargins(SP["lg"], SP["lg"], SP["lg"], SP["lg"])
 
         # Logo (if available, otherwise just use text)
         icon_label = QLabel()
@@ -64,8 +64,8 @@ class AboutDialog(QDialog):
         # Title Text
         title_container = QWidget()
         title_layout = QVBoxLayout(title_container)
-        title_layout.setSpacing(5)
-        title_layout.setContentsMargins(10, 0, 0, 0)
+        title_layout.setSpacing(SP["xs"])
+        title_layout.setContentsMargins(SP["sm"], 0, 0, 0)
 
         app_title = QLabel("Petrophyter")
         app_title.setObjectName("AboutTitle")
@@ -90,8 +90,8 @@ class AboutDialog(QDialog):
 
         content_widget = QWidget()
         content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(30, 10, 30, 20)
-        content_layout.setSpacing(15)
+        content_layout.setContentsMargins(SP["xxl"], SP["sm"], SP["xxl"], SP["lg"])
+        content_layout.setSpacing(SP["lg"])
 
         # 1. History Info (paling atas)
         history_group = self._create_info_section("History & Development")
@@ -364,7 +364,7 @@ class AboutDialog(QDialog):
 
         # --- Bottom Button ---
         button_layout = QHBoxLayout()
-        button_layout.setContentsMargins(20, 10, 20, 20)
+        button_layout.setContentsMargins(SP["lg"], SP["sm"], SP["lg"], SP["lg"])
         button_layout.addStretch()
 
         close_btn = QPushButton("Close")
@@ -379,7 +379,7 @@ class AboutDialog(QDialog):
         """Helper to create a titled section with a separator rule."""
         group = QFrame()
         layout = QVBoxLayout(group)
-        layout.setContentsMargins(0, 10, 0, 10)
+        layout.setContentsMargins(0, SP["sm"], 0, SP["sm"])
 
         title_lbl = QLabel(title)
         title_lbl.setObjectName("SubsectionLabel")

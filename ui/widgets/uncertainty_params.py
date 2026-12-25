@@ -17,12 +17,14 @@ from modules.uncertainty import (
     SAMPLINGS, SUGGESTED_RANGES, not_varied_text, rw_quality_text, validate_config,
 )
 from themes.helpers import set_status
+from themes.tokens import SPACING as SP
+from ui.widgets.section import section_label
 
 PARAM_LABELS = {
-    "a": "a", "m": "m", "n": "n", "rw": "Rw (ohm·m)", "rsh": "Rsh (ohm·m)",
+    "a": "a", "m": "m", "n": "n", "rw": "Rw (ohm.m)", "rsh": "Rsh (ohm.m)",
     "vsh_cutoff": "Vsh cutoff", "phi_cutoff": "PHIE cutoff", "sw_cutoff": "Sw cutoff",
 }
-_ADDITIVE_UNIT = {"rw": " ohm·m", "rsh": " ohm·m"}
+_ADDITIVE_UNIT = {"rw": " ohm.m", "rsh": " ohm.m"}
 _KIND_TEXT = {"triangular": "Triangular", "normal": "Normal", "uniform": "Uniform"}
 _MODE_TEXT = {"relative": "Relative", "additive": "Additive"}
 _SAMPLING_TEXT = {"lhs": "Latin hypercube", "random": "Random"}
@@ -108,13 +110,12 @@ class UncertaintyParamsPage(QWidget):
     def _build(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setSpacing(SP["sm"])
         grid = QGridLayout()
-        grid.setHorizontalSpacing(8)
+        grid.setHorizontalSpacing(SP["sm"])
         for col, text in enumerate(("", "Parameter", "Kind", "Mode", "Low", "Mid", "High", "Sd")):
             if text:
-                label = QLabel(text.upper())
-                label.setObjectName("SectionLabel")
+                label = section_label(text)
                 grid.addWidget(label, 0, col)
         for r, name in enumerate(PARAM_ORDER, start=1):
             row = _Row(name)
@@ -159,7 +160,7 @@ class UncertaintyParamsPage(QWidget):
         self.rho_spin.setKeyboardTracking(False)
         self.rho_spin.setToolTip(_RHO_TIP)
         opts = QGridLayout()
-        opts.setHorizontalSpacing(8)
+        opts.setHorizontalSpacing(SP["sm"])
         opts.addWidget(QLabel("N"), 0, 0)
         opts.addWidget(self.n_spin, 0, 1)
         opts.addWidget(QLabel("Seed"), 0, 2)

@@ -13,6 +13,7 @@ from themes.icon_loader import get_icon
 from themes.helpers import set_status
 
 from .recent_files import recent_files
+from themes.tokens import SPACING as SP
 
 STEPS = (
     "Open one or more LAS files. Each file becomes a well.",
@@ -41,7 +42,7 @@ class StartPage(QWidget):
         column.setMaximumWidth(560)
         v = QVBoxLayout(column)
         v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(12)
+        v.setSpacing(SP["md"])
 
         heading = QLabel("Start a project")
         font = heading.font()
@@ -55,7 +56,7 @@ class StartPage(QWidget):
         v.addWidget(intro)
 
         buttons = QHBoxLayout()
-        buttons.setSpacing(8)
+        buttons.setSpacing(SP["sm"])
         self.open_button = QPushButton("Open LAS File(s)…")
         self.session_button = QPushButton("Load Session…")
         for button, icon, signal in ((self.open_button, "folder-open", self.open_las_requested),
@@ -68,11 +69,11 @@ class StartPage(QWidget):
         buttons.addStretch(1)
         v.addLayout(buttons)
 
-        v.addSpacing(8)
+        v.addSpacing(SP["sm"])
         self.recent_heading = self._subheading("Recent")
         v.addWidget(self.recent_heading)
         self._recent_box = QVBoxLayout()
-        self._recent_box.setSpacing(2)
+        self._recent_box.setSpacing(SP["xxs"])
         v.addLayout(self._recent_box)
         self.recent_buttons = []
         self.clear_button = QPushButton("Clear recent files")
@@ -80,7 +81,7 @@ class StartPage(QWidget):
         self.clear_button.clicked.connect(lambda: self.clear_recent_requested.emit())
         v.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignLeft)
 
-        v.addSpacing(8)
+        v.addSpacing(SP["sm"])
         v.addWidget(self._subheading("Next steps"))
         for number, text in enumerate(STEPS, 1):
             step = QLabel(f"{number}.  {text}")

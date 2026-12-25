@@ -96,7 +96,7 @@ def test_the_page_is_in_the_list_after_the_overview_with_its_state(page):
     assert SECTION_GROUPS[0][1][1] == ("decon", "Rt deconvolution")
     assert STEP_PAGES == ("decon", "invasion", "laminated", "pyrite")
     assert STEP_CHECK_TEXT["decon"] == "Apply the Rt deconvolution"
-    assert form.page_headings["decon"].text() == "Rt deconvolution"
+    assert form.page_headings["decon"].text() == "RT DECONVOLUTION"
     row = form._list_rows["decon"]
     assert row.state_label.text() == "off"
     form.step_checks["decon"].setChecked(True)
