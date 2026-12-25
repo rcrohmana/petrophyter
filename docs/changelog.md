@@ -2,7 +2,7 @@
 
 # Version History
 
-## v2.0.0 (Build 20261218) — Current Release
+## v2.0.0 (Build 20261225) — Current Release
 
 See the [release notes](releases/v2.0.0.md) for details. Machine learning arrives as three optional tools.
 A project that uses none of them calculates as in v1.15.0, with **two run messages changed** (two counts
