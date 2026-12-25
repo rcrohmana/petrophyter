@@ -55,7 +55,7 @@ What keeps a model from being mistaken for a measurement:
 - **Synthetic curves are marked everywhere.** They are dashed and labelled *(ML)* on the log display. LAS descriptions start with `SYNTHETIC`, and exports name the model in the provenance block and in an **ML Models** sheet.
 - **Reproducible.** A session stores the description of each model; retraining on the same data gives the same model.
 
-Four model families are offered: gradient boosting (the default), random forest, ridge regression and nearest neighbours, all from scikit-learn. Monte Carlo uncertainty holds model outputs fixed, so the spread is understated where a result rests on a model; the Uncertainty tab says which outputs were held.
+Four model families are offered: gradient boosting (the default), random forest, ridge regression (not for the rock-type classifier) and nearest neighbours, all from scikit-learn. Monte Carlo uncertainty holds model outputs fixed, so the spread is understated where a result rests on a model; the Uncertainty tab says which outputs were held.
 
 See [Machine Learning](docs/user-guide.md#machine-learning) in the User Guide for the workflow, the validation methods and the limits.
 
