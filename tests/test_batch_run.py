@@ -46,7 +46,7 @@ def _run(qtbot, runner, model, **kwargs):
 def runner(qtbot):
     r = BatchRunner()
     yield r
-    r.cancel()
+    r.shutdown()      # a runner destroyed under a live worker hangs the process
 
 
 def _apply(model, runner):
@@ -177,6 +177,31 @@ def test_result_for_a_replaced_or_removed_well_is_dropped(qtbot, runner, monkeyp
         model.project.add_well(_well("WELL:B"))  # same key, new dataset
         gate.set()
     assert blocker.signal_triggered
+    assert delivered == []
+
+
+def test_shutdown_waits_for_the_running_well_and_drops_its_result(qtbot, monkeypatch):
+    runner = BatchRunner()
+    model = _model(["WELL:A", "WELL:B"])
+    started, release = threading.Event(), threading.Event()
+    real = svc.run_pipeline
+
+    def gated(*a, **k):
+        started.set()
+        release.wait(10)
+        return real(*a, **k)
+
+    monkeypatch.setattr(svc, "run_pipeline", gated)
+    delivered = []
+    runner.well_completed.connect(lambda k, *a: delivered.append(k))
+    runner.run(model)
+    assert started.wait(10)
+    assert not runner.shutdown(timeout_ms=50)        # a well is still running
+    assert not runner.is_running()                   # but the batch is cancelled
+    release.set()
+    assert runner.shutdown()                         # waits until the pool is idle
+    assert runner._pool.activeThreadCount() == 0
+    qtbot.wait(50)
     assert delivered == []
 
 
@@ -341,3 +366,15 @@ def test_unmatched_formation_selection_fails_the_well_not_skips_it(qtbot, runner
     assert "WELL:B" in report["failed"]
     assert "none of the selected formations" in report["failed"]["WELL:B"]
     assert "WELL:B" not in report["skipped"] and "WELL:B" not in done
+
+
+def test_closing_the_window_during_a_run_waits_for_the_running_wells(qtbot, monkeypatch):
+    widget = MainWindow()
+    qtbot.addWidget(widget)
+    calls = []
+    monkeypatch.setattr(widget.batch_runner, "is_running", lambda: True)
+    monkeypatch.setattr(widget.batch_runner, "shutdown",
+                        lambda timeout_ms=-1: calls.append(timeout_ms) or True)
+    widget.close()
+    from ui.main_window import QUIT_WAIT_MS
+    assert calls == [QUIT_WAIT_MS]

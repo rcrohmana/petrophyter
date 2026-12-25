@@ -4,6 +4,7 @@ The main application window.
 """
 
 from PyQt6.QtWidgets import (
+    QApplication,
     QMainWindow,
     QWidget,
     QVBoxLayout,
@@ -127,6 +128,10 @@ class _WellIndicator(QWidget):
     def set_empty(self):
         self.dot.set_kind("off")
         self.label.setText("No data loaded")
+
+
+# How long closing the window waits for the wells that are being analysed (ms).
+QUIT_WAIT_MS = 15000
 
 
 class MainWindow(QMainWindow):
@@ -520,9 +525,14 @@ class MainWindow(QMainWindow):
             if not self._confirm_quit(busy):
                 event.ignore()
                 return
-            # Don't wait for the workers: late results are dropped and queued
-            # runnables are discarded.
-            self.batch_runner.cancel()
+            # Late results are dropped and queued runnables are discarded. The wells
+            # already running are waited for, up to QUIT_WAIT_MS: a pool destroyed
+            # under a live worker can crash or hang the process on exit.
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                self.batch_runner.shutdown(QUIT_WAIT_MS)
+            finally:
+                QApplication.restoreOverrideCursor()
             self.uncertainty_runner.cancel()
             self.ml_tab.cancel_task()
             self.merge_service.thread_pool.clear()

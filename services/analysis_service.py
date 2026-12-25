@@ -277,6 +277,19 @@ class BatchRunner(QObject):
             self._report["cancelled"] = True
             self.finished.emit(self._report)
 
+    def shutdown(self, timeout_ms: int = -1) -> bool:
+        """Cancel, then wait until the wells that are already running have ended.
+
+        Call this before the runner is destroyed (window close, end of a test). The pool's
+        destructor waits for its threads while the caller still holds the interpreter lock, and
+        a worker needs that lock to finish, so destroying a runner with a live worker hangs the
+        process. ``waitForDone`` is called from Python here, which releases the lock while it
+        waits. Queued wells were dropped by ``cancel``; only the ones in flight are waited for.
+        Returns False when ``timeout_ms`` passed first.
+        """
+        self.cancel()
+        return bool(self._pool.waitForDone(timeout_ms))
+
     # ---- worker callbacks (GUI thread) ----
     def _on_started(self, generation: int, key: str):
         if generation == self._generation and key in self._pending:
