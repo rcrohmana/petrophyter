@@ -17,8 +17,112 @@
    "target": "params.swirr",
    "text": "Hierarchical Swirr: 7 samples were limited to the measured Sw (Swirr cannot exceed Sw).",
    "zone": null
+  },
+  {
+   "code": "LRLC_CRITERION_UNAVAILABLE",
+   "severity": "info",
+   "target": "diagnostics",
+   "text": "Screening criteria not evaluable for the whole well: HC.",
+   "zone": null
   }
  ],
+ "lrlc": {
+  "chain": [],
+  "counts": {
+   "flag": 0,
+   "n": 277,
+   "rt_sw_written": false,
+   "water_free": 71
+  },
+  "curves": {},
+  "movable": {
+   "swirr_column": "SWIRR",
+   "swirr_method": "Hierarchical (Recommended)",
+   "tol_by_zone": {
+    "WELL": 0.05
+   },
+   "zones": [
+    {
+     "avg_bvw": 0.044840842430426055,
+     "avg_movable_sw": 0.11021714219317859,
+     "n": 142,
+     "net_res_ft": 32.41640000000001,
+     "pct": 33.37940055033873,
+     "water_free_ft": 10.820400000000006,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "params": {
+   "default": {
+    "cut_sw_target": null,
+    "movable_tol": 0.05,
+    "rt_fallback": "nan",
+    "rt_steps": [],
+    "screen_contrast_max": 2.0,
+    "screen_min_score": 5,
+    "screen_rt_max": 5.0
+   },
+   "zones": {}
+  },
+  "screening": {
+   "criteria": {
+    "CONTRAST": {
+     "evaluable": 277,
+     "met": 277
+    },
+    "HC": {
+     "evaluable": 0,
+     "met": 0
+    },
+    "LOW_RT": {
+     "evaluable": 277,
+     "met": 0
+    },
+    "PHI": {
+     "evaluable": 277,
+     "met": 165
+    },
+    "SW_HIGH": {
+     "evaluable": 277,
+     "met": 95
+    },
+    "VSH": {
+     "evaluable": 277,
+     "met": 142
+    }
+   },
+   "thresholds": {
+    "WELL": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    }
+   },
+   "unavailable": [
+    "HC"
+   ],
+   "zones": [
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 277,
+     "net_res_ft": 32.41640000000001,
+     "pct_of_net_res": 0.0,
+     "rt_cut": NaN,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "version": 1
+ },
  "net_pay": 32.41640000000001,
  "net_reservoir": 32.41640000000001,
  "ng_pay": 1.0,

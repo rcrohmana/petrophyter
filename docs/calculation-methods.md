@@ -448,7 +448,7 @@ References:
 
 ## LRLC screening and diagnostics *(v1.11.0)*
 
-Low-resistivity low-contrast (LRLC) pay is hydrocarbon-bearing sand that a conventional Sw calls wet. The LRLC tools are optional and off by default; with them off, a run is exactly as in 1.10.0. With them on and none of the corrections below in use, they add diagnostic columns and leave `SW`, pay, HCPV, Swirr and permeability unchanged. The corrections (the deconvolution *(v1.14.0)*, invasion, laminated-sand and pyrite Rt steps, the Qv estimate, the sand basis and, from v1.13.0, variable m and n) are chosen per zone and change Sw, pay and HCPV only where you switch them on. They need a mapped resistivity curve. Citations marked *(to verify)* are listed in the reference registry (**Help → Scientific References…**) with details that are not yet confirmed against the original.
+Low-resistivity low-contrast (LRLC) pay is hydrocarbon-bearing sand that a conventional Sw calls wet. The LRLC screening is part of every run *(from v2.1.0; before that it was a switch, off by default)*. With none of the corrections below in use, it adds diagnostic columns and leaves `SW`, pay, HCPV, Swirr and permeability unchanged. The corrections (the deconvolution *(v1.14.0)*, invasion, laminated-sand and pyrite Rt steps, the Qv estimate, the sand basis and, from v1.13.0, variable m and n) are chosen per zone and change Sw, pay and HCPV only where you switch them on. They need a mapped resistivity curve. Citations marked *(to verify)* are listed in the reference registry (**Help → Scientific References…**) with details that are not yet confirmed against the original.
 
 ### Screening criteria and flag
 

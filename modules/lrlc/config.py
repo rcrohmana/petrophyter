@@ -616,6 +616,16 @@ def _merge_block(key: str, default, value, out) -> None:
             block["fit_mode"] = PICKETT_DEFAULTS["fit_mode"]
 
 
+def project_lrlc_defaults() -> Dict[str, Any]:
+    """The LRLC settings of a project in the application: the screening is always on. It adds
+    four diagnostic columns to a run and leaves Sw, pay and HCPV unchanged until a correction
+    step is chosen, so there is no switch for it. ``lrlc_defaults`` (off) stays the default of
+    the pipeline itself, for callers that pass no LRLC settings."""
+    out = lrlc_defaults()
+    out["enabled"] = True
+    return out
+
+
 def merge_lrlc(stored) -> Dict[str, Any]:
     """Defaults overlaid with the stored settings.
 
@@ -646,13 +656,12 @@ def _non_empty(value) -> bool:
 def lrlc_in_use(project) -> bool:
     """True when the project holds LRLC content worth saving.
 
-    That is LRLC switched on, any setting or ladder value differing from the defaults
-    (excluding the Workbench-only ``pickett`` and ``buckles`` blocks), or any well with its own
-    ladder levels or curve assignments.
+    That is any setting or ladder value differing from the defaults (excluding the
+    Workbench-only ``pickett`` and ``buckles`` blocks), or any well with its own ladder levels
+    or curve assignments. The screening being on is not content: it is always on in a project
+    (v2.1), so a session that uses nothing else of LRLC stays readable by earlier releases.
     """
     lrlc = getattr(project, "lrlc", None) or {}
-    if lrlc.get("enabled"):
-        return True
     defaults = lrlc_defaults()
     for key in defaults:
         if key in WORKBENCH_ONLY or key == "enabled":

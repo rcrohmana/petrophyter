@@ -38,8 +38,162 @@
    "target": "params.swirr",
    "text": "Hierarchical Swirr: 24 samples were limited to the 0.60 maximum.",
    "zone": null
+  },
+  {
+   "code": "LRLC_CRITERION_UNAVAILABLE",
+   "severity": "info",
+   "target": "diagnostics",
+   "text": "Screening criteria not evaluable for the whole well: HC.",
+   "zone": null
   }
  ],
+ "lrlc": {
+  "chain": [],
+  "counts": {
+   "flag": 0,
+   "n": 100,
+   "rt_sw_written": false,
+   "water_free": 21
+  },
+  "curves": {},
+  "movable": {
+   "swirr_column": "SWIRR",
+   "swirr_method": "Hierarchical (Recommended)",
+   "tol_by_zone": {
+    "LOWER": 0.05,
+    "UPPER": 0.05
+   },
+   "zones": [
+    {
+     "avg_bvw": 0.03376628414600991,
+     "avg_movable_sw": 0.11569584099576932,
+     "n": 9,
+     "net_res_ft": 9.090909090909065,
+     "pct": 33.3333333333325,
+     "water_free_ft": 3.030303030302946,
+     "zone": "UPPER"
+    },
+    {
+     "avg_bvw": 0.03148111916323789,
+     "avg_movable_sw": 0.0632141848595046,
+     "n": 28,
+     "net_res_ft": 28.282828282828177,
+     "pct": 64.28571428571475,
+     "water_free_ft": 18.181818181818244,
+     "zone": "LOWER"
+    }
+   ]
+  },
+  "params": {
+   "default": {
+    "cut_sw_target": null,
+    "movable_tol": 0.05,
+    "rt_fallback": "nan",
+    "rt_steps": [],
+    "screen_contrast_max": 2.0,
+    "screen_min_score": 5,
+    "screen_rt_max": 5.0
+   },
+   "zones": {
+    "LOWER": {
+     "cut_sw_target": null,
+     "movable_tol": 0.05,
+     "rt_fallback": "nan",
+     "rt_steps": [],
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0
+    },
+    "UPPER": {
+     "cut_sw_target": null,
+     "movable_tol": 0.05,
+     "rt_fallback": "nan",
+     "rt_steps": [],
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0
+    }
+   }
+  },
+  "screening": {
+   "criteria": {
+    "CONTRAST": {
+     "evaluable": 100,
+     "met": 100
+    },
+    "HC": {
+     "evaluable": 0,
+     "met": 0
+    },
+    "LOW_RT": {
+     "evaluable": 100,
+     "met": 0
+    },
+    "PHI": {
+     "evaluable": 100,
+     "met": 47
+    },
+    "SW_HIGH": {
+     "evaluable": 100,
+     "met": 30
+    },
+    "VSH": {
+     "evaluable": 100,
+     "met": 37
+    }
+   },
+   "thresholds": {
+    "LOWER": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    },
+    "UPPER": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    }
+   },
+   "unavailable": [
+    "HC"
+   ],
+   "zones": [
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 40,
+     "net_res_ft": 9.090909090909065,
+     "pct_of_net_res": 0.0,
+     "rt_cut": NaN,
+     "zone": "UPPER"
+    },
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 60,
+     "net_res_ft": 28.282828282828177,
+     "pct_of_net_res": 0.0,
+     "rt_cut": NaN,
+     "zone": "LOWER"
+    }
+   ]
+  },
+  "version": 1
+ },
  "net_pay": 37.37373737373724,
  "net_reservoir": 37.37373737373724,
  "ng_pay": 1.0,

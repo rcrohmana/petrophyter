@@ -541,19 +541,21 @@ class Workspace(QWidget):
     def open(self, tool_id: str) -> QWidget:
         """Show a tool, opening it again if it was closed, and make it the open tool."""
         widget = self._widgets[tool_id]
-        if not self._classic and tool_id in self._closed:
+        opened = not self._classic and tool_id in self._closed
+        if opened:
             self._closed.discard(tool_id)
             self._rebuild()
         self.show_start_page(False)              # a tool that is asked for is shown
         self._show(tool_id)
         self._set_current(tool_id)
-        self._bring_into_view(tool_id)
+        self._bring_into_view(tool_id, opened)
         return widget
 
-    def _bring_into_view(self, tool_id: str):
+    def _bring_into_view(self, tool_id: str, opened: bool = False):
         """A tool that is asked for is seen: in sub-window view, a window that lies outside
         the visible part of the workspace (below the fold, or where an earlier layout left
-        it) is moved to a free cascade place inside it."""
+        it) is moved to a free cascade place inside it. A tool opened into an empty
+        workspace goes to the top left corner, wherever it was last."""
         window = self._windows.get(tool_id)
         if window is None or not self._windowed() or window.isMaximized():
             return
@@ -563,7 +565,8 @@ class Workspace(QWidget):
         if area.width() < 50 or area.height() < 50:
             return                                # not laid out yet
         box = window.geometry()
-        if area.contains(box):
+        alone = opened and len(self._windows) == 1
+        if area.contains(box) and not (alone and (box.x() or box.y())):
             return
         min_w, min_h = TOOL_BY_ID[tool_id].min_size
         width = max(min_w, min(box.width(), area.width()))

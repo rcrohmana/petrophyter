@@ -378,9 +378,9 @@ user choice.
   While the start page is shown, every entry is disabled. Help holds Scientific
   References... (`book-open`), which opens a read-only dialog with Export BibTeX....
 - Every iconed menu action is in `_action_icons`, so icons follow the theme.
-- The LRLC Workbench tab (`ui/tabs/lrlc_tab.py`) follows the Saturation-Height tab: a stacked
-  root with a placeholder page (Enable LRLC analysis) and a content page of five panels
-  (Screening, Diagnosis, Remediation, Validation, Methods), scrolling pages, a controls column
+- The LRLC Workbench tab (`ui/tabs/lrlc_tab.py`) follows the Saturation-Height tab: one content
+  page of five panels (Screening, Diagnosis, Remediation, Validation, Methods; the screening is
+  always on, so there is no enable page and no switch), scrolling pages, a controls column
   of 320 to 380 px, `SectionLabel` headings and a status line. The zone selector of the tab
   header drives every panel; no panel has its own. It writes only through `LrlcService` and
   never runs the analysis (it emits `stale_requested`).
@@ -464,6 +464,10 @@ user choice.
   tools that were open.
 - A tool is closed by the x of its tab, the x of its title bar, Window > Close or Close All.
   Closing removes that one sub-window; the others are not built again.
+- **A tool that is asked for is seen.** In sub-window view, `Workspace.open` moves a window
+  whose remembered place is not fully inside the visible part of the workspace to a free
+  cascade place inside it, and puts a tool opened into an empty workspace at the top left
+  corner. A window that is in view is never moved by opening it again.
 - The former `QTabWidget` presentation has no menu entry. The environment variable
   `PETROPHYTER_WORKSPACE=tabs` still selects it, as a support fallback and for the tests.
 - **Layout as data.** `layout_state()` gives the view, the open tools, the open tool, the

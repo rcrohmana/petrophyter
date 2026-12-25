@@ -19,6 +19,13 @@
    "zone": null
   },
   {
+   "code": "LRLC_CRITERION_UNAVAILABLE",
+   "severity": "info",
+   "target": "diagnostics",
+   "text": "Screening criteria not evaluable for the whole well: HC.",
+   "zone": null
+  },
+  {
    "code": "BVH_CAPPED",
    "severity": "warning",
    "target": "diagnostics",
@@ -33,6 +40,103 @@
    "zone": null
   }
  ],
+ "lrlc": {
+  "chain": [],
+  "counts": {
+   "flag": 4,
+   "n": 60,
+   "rt_sw_written": false,
+   "water_free": 35
+  },
+  "curves": {},
+  "movable": {
+   "swirr_column": "SWIRR",
+   "swirr_method": "Buckles Number",
+   "tol_by_zone": {
+    "WELL": 0.05
+   },
+   "zones": [
+    {
+     "avg_bvw": 0.028938806232460732,
+     "avg_movable_sw": 0.058695168017419246,
+     "n": 60,
+     "net_res_ft": 61.01694915254245,
+     "pct": 58.33333333333369,
+     "water_free_ft": 35.593220338983315,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "params": {
+   "default": {
+    "cut_sw_target": null,
+    "movable_tol": 0.05,
+    "rt_fallback": "nan",
+    "rt_steps": [],
+    "screen_contrast_max": 2.0,
+    "screen_min_score": 5,
+    "screen_rt_max": 5.0
+   },
+   "zones": {}
+  },
+  "screening": {
+   "criteria": {
+    "CONTRAST": {
+     "evaluable": 60,
+     "met": 38
+    },
+    "HC": {
+     "evaluable": 0,
+     "met": 0
+    },
+    "LOW_RT": {
+     "evaluable": 60,
+     "met": 28
+    },
+    "PHI": {
+     "evaluable": 60,
+     "met": 60
+    },
+    "SW_HIGH": {
+     "evaluable": 60,
+     "met": 4
+    },
+    "VSH": {
+     "evaluable": 60,
+     "met": 60
+    }
+   },
+   "thresholds": {
+    "WELL": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    }
+   },
+   "unavailable": [
+    "HC"
+   ],
+   "zones": [
+    {
+     "avg_phie": 0.14107772075685973,
+     "avg_rt": 1.811712241617169,
+     "avg_sw": 0.6633495817965824,
+     "avg_vsh": 0.2521390779960031,
+     "candidate_ft": 4.067796610169353,
+     "candidate_not_pay_ft": 4.067796610169353,
+     "n": 60,
+     "net_res_ft": 61.01694915254245,
+     "pct_of_net_res": 6.666666666666431,
+     "rt_cut": NaN,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "version": 1
+ },
  "net_pay": 56.9491525423731,
  "net_reservoir": 61.01694915254245,
  "ng_pay": 0.9333333333333357,

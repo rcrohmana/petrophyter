@@ -31,8 +31,131 @@
    "target": "params.swirr",
    "text": "Hierarchical Swirr: 12 samples were limited to the 0.60 maximum.",
    "zone": null
+  },
+  {
+   "code": "LRLC_CRITERION_UNAVAILABLE",
+   "severity": "info",
+   "target": "diagnostics",
+   "text": "Screening criteria not evaluable for the whole well: HC.",
+   "zone": null
   }
  ],
+ "lrlc": {
+  "chain": [],
+  "counts": {
+   "flag": 0,
+   "n": 60,
+   "rt_sw_written": false,
+   "water_free": 15
+  },
+  "curves": {},
+  "movable": {
+   "swirr_column": "SWIRR",
+   "swirr_method": "Hierarchical (Recommended)",
+   "tol_by_zone": {
+    "LOWER": 0.05
+   },
+   "zones": [
+    {
+     "avg_bvw": 0.031169668933765174,
+     "avg_movable_sw": 0.06335366722246372,
+     "n": 25,
+     "net_res_ft": 25.252525252525174,
+     "pct": 60.00000000000009,
+     "water_free_ft": 15.151515151515127,
+     "zone": "LOWER"
+    }
+   ]
+  },
+  "params": {
+   "default": {
+    "cut_sw_target": null,
+    "movable_tol": 0.05,
+    "rt_fallback": "nan",
+    "rt_steps": [],
+    "screen_contrast_max": 2.0,
+    "screen_min_score": 5,
+    "screen_rt_max": 5.0
+   },
+   "zones": {
+    "LOWER": {
+     "cut_sw_target": null,
+     "movable_tol": 0.05,
+     "rt_fallback": "nan",
+     "rt_steps": [],
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0
+    },
+    "UPPER": {
+     "cut_sw_target": null,
+     "movable_tol": 0.05,
+     "rt_fallback": "nan",
+     "rt_steps": [],
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0
+    }
+   }
+  },
+  "screening": {
+   "criteria": {
+    "CONTRAST": {
+     "evaluable": 60,
+     "met": 60
+    },
+    "HC": {
+     "evaluable": 0,
+     "met": 0
+    },
+    "LOW_RT": {
+     "evaluable": 60,
+     "met": 0
+    },
+    "PHI": {
+     "evaluable": 60,
+     "met": 31
+    },
+    "SW_HIGH": {
+     "evaluable": 60,
+     "met": 13
+    },
+    "VSH": {
+     "evaluable": 60,
+     "met": 25
+    }
+   },
+   "thresholds": {
+    "LOWER": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    }
+   },
+   "unavailable": [
+    "HC"
+   ],
+   "zones": [
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 60,
+     "net_res_ft": 25.252525252525174,
+     "pct_of_net_res": 0.0,
+     "rt_cut": NaN,
+     "zone": "LOWER"
+    }
+   ]
+  },
+  "version": 1
+ },
  "net_pay": 25.252525252525174,
  "net_reservoir": 25.252525252525174,
  "ng_pay": 1.0,

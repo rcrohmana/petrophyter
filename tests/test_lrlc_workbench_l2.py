@@ -78,8 +78,8 @@ def make_well(window, run_result, with_run=True, endpoints=True):
 
 
 def enable(window, qtbot):
-    with qtbot.waitSignal(window.lrlc_tab.stale_requested, timeout=500):
-        window.lrlc_tab.enable_button.click()
+    """The workbench of the window (the screening is always on)."""
+    window.lrlc_tab.update_display()
     return window.lrlc_tab
 
 
@@ -388,7 +388,7 @@ def test_prepare_remedy_fills_the_form_without_writing(window, qtbot, run_result
     tab = enable(window, qtbot)
     panel = tab.zones_panel
     tab.select_zone("UPPER")
-    buttons = [b for b in panel.findChildren(type(tab.enable_button))
+    buttons = [b for b in panel.findChildren(type(tab.run_all_button))
                if b.text() == "Apply remedy"]
     assert buttons
     buttons[0].click()

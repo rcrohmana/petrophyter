@@ -2,7 +2,7 @@
  "analysis_mode": "Whole Well",
  "avg_phie_pay": 0.16910576614734796,
  "avg_sw_pay": 0.18944930640081353,
- "avg_vsh_pay": 0.18855926434485829,
+ "avg_vsh_pay": 0.18855926434485826,
  "data_points": 100,
  "gr_max": 88.41562199612135,
  "gr_min": 42.68115511379288,
@@ -59,8 +59,162 @@
    "target": "ml",
    "text": "8 of 35 classifier labels in effect (22.9%) have a low score or lie outside the training range.",
    "zone": null
+  },
+  {
+   "code": "LRLC_CRITERION_UNAVAILABLE",
+   "severity": "info",
+   "target": "diagnostics",
+   "text": "Screening criteria not evaluable for the whole well: HC.",
+   "zone": null
   }
  ],
+ "lrlc": {
+  "chain": [],
+  "counts": {
+   "flag": 0,
+   "n": 100,
+   "rt_sw_written": false,
+   "water_free": 21
+  },
+  "curves": {},
+  "movable": {
+   "swirr_column": "SWIRR",
+   "swirr_method": "Hierarchical (Recommended)",
+   "tol_by_zone": {
+    "LOWER": 0.05,
+    "UPPER": 0.05
+   },
+   "zones": [
+    {
+     "avg_bvw": 0.03376628414600991,
+     "avg_movable_sw": 0.11569584099576932,
+     "n": 9,
+     "net_res_ft": 9.090909090909065,
+     "pct": 33.3333333333325,
+     "water_free_ft": 3.030303030302946,
+     "zone": "UPPER"
+    },
+    {
+     "avg_bvw": 0.03148111916323789,
+     "avg_movable_sw": 0.0632141848595046,
+     "n": 28,
+     "net_res_ft": 28.282828282828177,
+     "pct": 64.28571428571475,
+     "water_free_ft": 18.181818181818244,
+     "zone": "LOWER"
+    }
+   ]
+  },
+  "params": {
+   "default": {
+    "cut_sw_target": null,
+    "movable_tol": 0.05,
+    "rt_fallback": "nan",
+    "rt_steps": [],
+    "screen_contrast_max": 2.0,
+    "screen_min_score": 5,
+    "screen_rt_max": 5.0
+   },
+   "zones": {
+    "LOWER": {
+     "cut_sw_target": null,
+     "movable_tol": 0.05,
+     "rt_fallback": "nan",
+     "rt_steps": [],
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0
+    },
+    "UPPER": {
+     "cut_sw_target": null,
+     "movable_tol": 0.05,
+     "rt_fallback": "nan",
+     "rt_steps": [],
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0
+    }
+   }
+  },
+  "screening": {
+   "criteria": {
+    "CONTRAST": {
+     "evaluable": 100,
+     "met": 100
+    },
+    "HC": {
+     "evaluable": 0,
+     "met": 0
+    },
+    "LOW_RT": {
+     "evaluable": 100,
+     "met": 0
+    },
+    "PHI": {
+     "evaluable": 100,
+     "met": 47
+    },
+    "SW_HIGH": {
+     "evaluable": 100,
+     "met": 30
+    },
+    "VSH": {
+     "evaluable": 100,
+     "met": 37
+    }
+   },
+   "thresholds": {
+    "LOWER": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    },
+    "UPPER": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    }
+   },
+   "unavailable": [
+    "HC"
+   ],
+   "zones": [
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 40,
+     "net_res_ft": 9.090909090909065,
+     "pct_of_net_res": 0.0,
+     "rt_cut": NaN,
+     "zone": "UPPER"
+    },
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 60,
+     "net_res_ft": 28.282828282828177,
+     "pct_of_net_res": 0.0,
+     "rt_cut": NaN,
+     "zone": "LOWER"
+    }
+   ]
+  },
+  "version": 1
+ },
  "ml": {
   "rock_type": {
    "available": true,
@@ -578,7 +732,7 @@
     "avg_vsh_pay": 0.1423579743379135,
     "fzi": 7.079457843841379,
     "gross_sand": 12.121212121212125,
-    "hcpv_net_pay": 1.6114316277618284,
+    "hcpv_net_pay": 1.6114316277618288,
     "net_pay": 12.121212121212125,
     "net_reservoir": 12.121212121212125,
     "ng_pay": 1.0,
@@ -976,8 +1130,8 @@
    "zone": "UPPER"
   },
   {
-   "avg_phie_pay": 0.18011039468626763,
-   "avg_sw_pay": 0.17478790837183222,
+   "avg_phie_pay": 0.18011039468626766,
+   "avg_sw_pay": 0.1747879083718322,
    "avg_vsh_pay": 0.15837003385665147,
    "bottom": 1100.0,
    "gross_sand": 28.282828282828177,
@@ -1020,7 +1174,7 @@
      "value": 0.4
     }
    },
-   "phih_pay": 5.094031364864116,
+   "phih_pay": 5.094031364864117,
    "samples": 60,
    "top": 1040.4040404040404,
    "zone": "LOWER"

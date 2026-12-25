@@ -279,6 +279,7 @@ def test_lrlc_off_has_no_key_no_column_and_the_same_hash():
     assert "lrlc" not in s and not (L4_COLUMNS | {"RT_SW"}) & set(r.columns)
     model = AppModel()
     model.las_data = data
+    model.project.lrlc["enabled"] = False              # the pipeline's own switch
     before = model.well_params_hash()
     model.project.lrlc["elastic"]["enabled"] = True
     model.project.lrlc["params"]["default"] = {"rt_steps": ["decon"], "dec_fwhm_ft": 3.0}

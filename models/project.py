@@ -16,7 +16,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from modules.las_utils import normalize_well_name, well_key
 from modules.shf_config import shf_defaults
-from modules.lrlc.config import lrlc_defaults
+from modules.lrlc.config import project_lrlc_defaults
 from modules.ml.config import ml_defaults
 from modules.uncertainty import UncertaintyConfig
 
@@ -206,7 +206,7 @@ class Project(QObject):
         # Saturation-height settings and stored fits (modules.shf_config).
         self.shf = shf_defaults()
         # LRLC settings (modules.lrlc.config).
-        self.lrlc = lrlc_defaults()
+        self.lrlc = project_lrlc_defaults()
         # ML: model specs and settings (modules.ml.config); the fitted estimators live beside
         # them in memory only and are never saved.
         self.ml = ml_defaults()
@@ -318,7 +318,7 @@ class Project(QObject):
         self.uncertainty = UncertaintyConfig()
         self.uncertainty_result = None
         self.shf = shf_defaults()
-        self.lrlc = lrlc_defaults()
+        self.lrlc = project_lrlc_defaults()
         self.ml = ml_defaults()
         self.ml_models = {}
         self.wells_changed.emit()

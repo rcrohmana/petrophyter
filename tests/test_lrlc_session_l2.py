@@ -20,11 +20,11 @@ def test_session_version_constant():
 
 def test_rung_guard_default_is_not_configured(three_wells):  # noqa: F811
     model, keys = three_wells
-    LrlcService.set_enabled(model, True)
-    assert session_version_for(model) == "2.5"
+    assert model.project.lrlc["enabled"] is True
+    assert session_version_for(model) == "2.1"        # the always-on screening is not content
     # guard on is the default, so writing it again does not raise the version
     LrlcService.set_guard_enabled(model, True)
-    assert session_version_for(model) == "2.5"
+    assert session_version_for(model) == "2.1"
 
 
 def test_rung_guard_off(three_wells):  # noqa: F811
@@ -147,11 +147,12 @@ def test_l2_values_in_a_2_5_file_are_cleaned(three_wells, tmp_path):  # noqa: F8
     assert fresh.project.get(keys[0]).lrlc_curves == {"RT_SBC": "RT"}
 
 
-def test_session_without_lrlc_keeps_its_version(three_wells, tmp_path):  # noqa: F811
+def test_session_with_default_lrlc_keeps_its_version(three_wells, tmp_path):  # noqa: F811
     model, keys = three_wells
     assert session_version_for(model) == "2.1"
     _, saved = _save(model, tmp_path)
-    assert saved["_session_version"] == "2.1" and "lrlc" not in saved
+    assert saved["_session_version"] == "2.1"
+    assert saved["lrlc"]["enabled"] is True            # written, but it raises no version
 
 
 def test_minor_notice_for_newer_minor():
@@ -164,6 +165,7 @@ def _hash(model, ds):
 
 def test_stale_hash_ignores_l2_settings_while_lrlc_is_off(three_wells):  # noqa: F811
     model, keys = three_wells
+    model.project.lrlc["enabled"] = False              # the pipeline's own switch
     ds = model.project.get(keys[0])
     before = _hash(model, ds)
     LrlcService.set_setting(model, "qv", "min_pairs", 9)

@@ -446,20 +446,6 @@ def test_window_menu_follows_the_workspace(qtbot, monkeypatch):
     assert a["window_subwindows"].isChecked() and a["window_tile"].isEnabled()
 
 
-def test_lrlc_placeholder_column_is_flexible(qtbot):
-    from models.app_model import AppModel
-    from ui.tabs.lrlc_tab import LrlcTab
-
-    tab = LrlcTab(AppModel())
-    qtbot.addWidget(tab)
-    column = tab.enable_button.parentWidget()
-    assert column.maximumWidth() == 560 and column.minimumWidth() == 320
-    tab.resize(1400, 700)
-    tab.show()
-    qtbot.waitExposed(tab)
-    assert column.width() == 560                        # as wide as before where there is room
-
-
 def test_tool_windows_have_a_flat_title_bar_in_the_theme_colours(mdi):
     from PyQt6.QtGui import QColor
     from PyQt6.QtWidgets import QStyle
@@ -762,3 +748,11 @@ def test_a_tool_opened_in_sub_window_view_is_placed_where_it_is_seen(qtbot):
     workspace.open("qc")
     workspace.open("lrlc")
     assert workspace._windows["lrlc"].geometry() == inside
+    workspace.close_all()                                        # an empty workspace:
+    assert inside.y() > 0 and area.contains(inside)
+    workspace.open("lrlc")                                       # the tool opens at the top
+    assert workspace._windows["lrlc"].pos().x() == 0 and workspace._windows["lrlc"].pos().y() == 0
+    assert workspace._windows["lrlc"].size() == inside.size()
+    workspace._windows["lrlc"].move(120, 90)                     # moved by the user: left alone
+    workspace.open("lrlc")
+    assert (workspace._windows["lrlc"].x(), workspace._windows["lrlc"].y()) == (120, 90)

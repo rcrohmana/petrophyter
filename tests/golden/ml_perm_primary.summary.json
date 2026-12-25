@@ -9,7 +9,7 @@
  "gross_sand": 37.37373737373724,
  "hcpv_gross": 2.199287279907507,
  "hcpv_net_pay": 0.03595318757438375,
- "hcpv_net_res": 1.457760588043621,
+ "hcpv_net_res": 1.4577605880436209,
  "issues": [
   {
    "code": "RSH_AUTO_CLAMPED",
@@ -73,8 +73,112 @@
    "target": "ml",
    "text": "PERM_ML: 6 of 100 samples (6.0%) are outside the training range of the model.",
    "zone": null
+  },
+  {
+   "code": "LRLC_CRITERION_UNAVAILABLE",
+   "severity": "info",
+   "target": "diagnostics",
+   "text": "Screening criteria not evaluable for the whole well: HC.",
+   "zone": null
   }
  ],
+ "lrlc": {
+  "chain": [],
+  "counts": {
+   "flag": 0,
+   "n": 100,
+   "rt_sw_written": false,
+   "water_free": 21
+  },
+  "curves": {},
+  "movable": {
+   "swirr_column": "SWIRR",
+   "swirr_method": "Hierarchical (Recommended)",
+   "tol_by_zone": {
+    "WELL": 0.05
+   },
+   "zones": [
+    {
+     "avg_bvw": 0.03203697010499324,
+     "avg_movable_sw": 0.0759799931088663,
+     "n": 37,
+     "net_res_ft": 37.37373737373724,
+     "pct": 56.7567567567569,
+     "water_free_ft": 21.21212121212119,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "params": {
+   "default": {
+    "cut_sw_target": null,
+    "movable_tol": 0.05,
+    "rt_fallback": "nan",
+    "rt_steps": [],
+    "screen_contrast_max": 2.0,
+    "screen_min_score": 5,
+    "screen_rt_max": 5.0
+   },
+   "zones": {}
+  },
+  "screening": {
+   "criteria": {
+    "CONTRAST": {
+     "evaluable": 100,
+     "met": 100
+    },
+    "HC": {
+     "evaluable": 0,
+     "met": 0
+    },
+    "LOW_RT": {
+     "evaluable": 100,
+     "met": 0
+    },
+    "PHI": {
+     "evaluable": 100,
+     "met": 47
+    },
+    "SW_HIGH": {
+     "evaluable": 100,
+     "met": 30
+    },
+    "VSH": {
+     "evaluable": 100,
+     "met": 37
+    }
+   },
+   "thresholds": {
+    "WELL": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    }
+   },
+   "unavailable": [
+    "HC"
+   ],
+   "zones": [
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 100,
+     "net_res_ft": 37.37373737373724,
+     "pct_of_net_res": 0.0,
+     "rt_cut": NaN,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "version": 1
+ },
  "ml": {
   "perm": {
    "available": true,

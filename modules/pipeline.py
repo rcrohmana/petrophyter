@@ -1273,7 +1273,7 @@ def _lrlc_setup(p, labels, data, curve_mapping, has_rt, warnings):
     if not lrlc:
         return None
     if not has_rt:
-        warnings.add("LRLC_NO_RT", "LRLC is on but no RT curve is mapped; no LRLC output.")
+        warnings.add("LRLC_NO_RT", "No RT curve is mapped: the LRLC screening has no output.")
         return None
     aux, aux_names = build_aux(lrlc, data, warnings)
     keys = pd.Series(zone_keys_for(data.index, labels), index=data.index, dtype=object)

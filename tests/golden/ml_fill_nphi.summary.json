@@ -43,10 +43,105 @@
    "code": "ML_INDICATOR_SKIPPED",
    "severity": "info",
    "target": "ml",
-   "text": "Not evaluated on samples with an imputed input: the gas flag (69).",
+   "text": "Not evaluated on samples with an imputed input: the gas flag (69), the low-resistivity screening (69).",
    "zone": null
   }
  ],
+ "lrlc": {
+  "chain": [],
+  "counts": {
+   "flag": 0,
+   "n": 277,
+   "rt_sw_written": false,
+   "water_free": 55
+  },
+  "curves": {},
+  "movable": {
+   "swirr_column": "SWIRR",
+   "swirr_method": "Hierarchical (Recommended)",
+   "tol_by_zone": {
+    "WELL": 0.05
+   },
+   "zones": [
+    {
+     "avg_bvw": 0.13416885026343595,
+     "avg_movable_sw": 0.2859979838569504,
+     "n": 142,
+     "net_res_ft": 32.41640000000001,
+     "pct": 25.857282116459576,
+     "water_free_ft": 8.382000000000005,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "params": {
+   "default": {
+    "cut_sw_target": null,
+    "movable_tol": 0.05,
+    "rt_fallback": "nan",
+    "rt_steps": [],
+    "screen_contrast_max": 2.0,
+    "screen_min_score": 5,
+    "screen_rt_max": 5.0
+   },
+   "zones": {}
+  },
+  "screening": {
+   "criteria": {
+    "CONTRAST": {
+     "evaluable": 277,
+     "met": 277
+    },
+    "HC": {
+     "evaluable": 277,
+     "met": 26
+    },
+    "LOW_RT": {
+     "evaluable": 277,
+     "met": 0
+    },
+    "PHI": {
+     "evaluable": 208,
+     "met": 96
+    },
+    "SW_HIGH": {
+     "evaluable": 208,
+     "met": 183
+    },
+    "VSH": {
+     "evaluable": 277,
+     "met": 142
+    }
+   },
+   "thresholds": {
+    "WELL": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    }
+   },
+   "unavailable": [],
+   "zones": [
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 277,
+     "net_res_ft": 32.41640000000001,
+     "pct_of_net_res": 0.0,
+     "rt_cut": NaN,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "version": 1
+ },
  "ml": {
   "inputs": {
    "NPHI": {
@@ -63,6 +158,7 @@
    "auto_rsh": 69,
    "auto_rw": 69,
    "gas_flag": 69,
+   "screening": 69,
    "swirr": 69
   }
  },

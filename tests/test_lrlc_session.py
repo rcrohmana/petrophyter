@@ -7,7 +7,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from modules.lrlc.config import lrlc_defaults
+from modules.lrlc.config import lrlc_defaults, project_lrlc_defaults
 from services.lrlc_service import LrlcService
 from services.session_service import SessionService, session_version_for
 
@@ -25,7 +25,8 @@ def test_not_in_use_stays_old_version(three_wells, tmp_path):  # noqa: F811
     model.project.lrlc["pickett"]["vsh_max"] = 0.3
     assert session_version_for(model) == "2.1"
     _, saved = _save(model, tmp_path)
-    assert saved["_session_version"] == "2.1" and "lrlc" not in saved
+    assert saved["_session_version"] == "2.1"
+    assert saved["lrlc"]["enabled"] is True            # always written; raises no version
     for w in saved["wells"]:
         assert "lrlc" not in w and "lrlc_curves" not in w
 
@@ -88,7 +89,7 @@ def test_older_session_loads_with_defaults(three_wells, tmp_path):  # noqa: F811
     old = tmp_path / "old.json"
     old.write_text(json.dumps(saved))
     fresh, _, _ = _restore(str(old))
-    assert fresh.project.lrlc == lrlc_defaults()
+    assert fresh.project.lrlc == project_lrlc_defaults()     # opens with the screening on
     assert fresh.project.get(keys[0]).lrlc == {}
     svc = SessionService()
     assert svc.load_session(str(old)) is not None and svc.last_notice == ""

@@ -1,9 +1,12 @@
-"""An upgrade does not mark existing wells out of date: the parameter hash of a well that uses no
-new setting is the same as in v1.14.0.
+"""Which wells an upgrade marks out of date: the parameter hash of a well is compared with v1.14.0.
 
 The expected hashes were computed with v1.14.0 on the same three wells (LRLC off, LRLC on with
 default settings, saturation height on, both on). A change here means wells show as out of date
 after the upgrade; if that is intended, say so in the release notes and update the values.
+
+v2.1: the LRLC screening is always on. A project therefore hashes as "LRLC on" did in v1.14.0:
+a well last run with LRLC on stays current, and a well last run with LRLC off shows as out of
+date once (its next run adds the screening columns; no other result changes).
 """
 from tests.test_session_v2 import three_wells  # noqa: F401
 
@@ -25,19 +28,21 @@ def test_hashes_of_existing_wells_match_v1_14_0(three_wells):  # noqa: F811
     def hashes():
         return [model.well_params_hash(model.project.get(k)) for k in keys]
 
-    assert hashes() == V1_14_0["off"]
-    model.project.lrlc["enabled"] = True
+    assert model.project.lrlc["enabled"] is True          # a project: always on
     assert hashes() == V1_14_0["lrlc"]
-    model.project.lrlc["enabled"] = False
+    assert hashes() != V1_14_0["off"]                     # last run with LRLC off: out of date once
     model.project.shf["enabled"] = True
-    assert hashes() == V1_14_0["shf"]
-    model.project.lrlc["enabled"] = True
     assert hashes() == V1_14_0["both"]
+    model.project.lrlc["enabled"] = False                 # the pipeline's own switch is unchanged
+    assert hashes() == V1_14_0["shf"]
+    model.project.shf["enabled"] = False
+    assert hashes() == V1_14_0["off"]
 
 
 def test_confirming_the_fluids_changes_the_hash(three_wells):  # noqa: F811
     model, keys = three_wells
     model.project.shf["enabled"] = True
+    model.project.lrlc["enabled"] = False
     ds = model.project.get(keys[0])
     model.project.shf["fluids_confirmed"] = True
     assert model.well_params_hash(ds) != V1_14_0["shf"][0]

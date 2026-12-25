@@ -182,8 +182,9 @@ def test_clean_default_run_lists_only_infos(window, qtbot):
     diag.show_run_issues()
     badges = [r.findChildren(type(diag.run_issues_empty))[0].text() for r in diag._issue_rows]
     assert badges and set(badges) == {"Info"}
-    assert {i["code"] for i in ds.summary["issues"]} <= {"SWIRR_LIMITED", "SWIRR_FLOOR",
-                                                         "SWIRR_MAXED", "ZONE_NO_SHALE"}
+    assert {i["code"] for i in ds.summary["issues"]} <= {
+        "SWIRR_LIMITED", "SWIRR_FLOOR", "SWIRR_MAXED", "ZONE_NO_SHALE",
+        "LRLC_CRITERION_UNAVAILABLE"}        # the always-on screening names what it could not test
 
 
 def test_run_issues_empty_state_without_issues(window, qtbot):

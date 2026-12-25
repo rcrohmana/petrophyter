@@ -148,7 +148,7 @@ def test_lrlc_in_use(three_wells):  # noqa: F811
     assert lrlc_in_use(project) is True
     project.lrlc = lrlc_defaults()
     project.lrlc["enabled"] = True
-    assert lrlc_in_use(project) is True
+    assert lrlc_in_use(project) is False           # always on in a project: not content
     project.lrlc = lrlc_defaults()
     project.get(keys[0]).lrlc_curves = {"RXO": None}
     assert lrlc_in_use(project) is True
@@ -163,13 +163,15 @@ def test_lrlc_in_use(three_wells):  # noqa: F811
 def test_project_and_well_defaults(three_wells):  # noqa: F811
     model, keys = three_wells
     p = model.project
-    assert p.lrlc == lrlc_defaults()
+    on = {**lrlc_defaults(), "enabled": True}      # a project: the screening is always on
+    assert lrlc_defaults()["enabled"] is False     # the pipeline alone: off unless asked for
+    assert p.lrlc == on
     ds = p.get(keys[0])
     assert ds.lrlc == {} and ds.lrlc_curves == {}
-    p.lrlc["enabled"] = True
+    p.lrlc["screening"]["use_rs"] = False
     p.clear()
-    assert p.lrlc == lrlc_defaults()
-    assert Project().lrlc == lrlc_defaults()
+    assert p.lrlc == on
+    assert Project().lrlc == on
 
 
 # ---------------------------------------------------------------------------
@@ -178,6 +180,8 @@ def test_project_and_well_defaults(three_wells):  # noqa: F811
 def test_flat_absent_and_hash_unchanged_when_off(three_wells):  # noqa: F811
     model, keys = three_wells
     ds = model.project.get(keys[0])
+    assert "lrlc" in model.params_for_well(ds)     # a project starts with the screening on
+    LrlcService.set_enabled(model, False)          # the pipeline's own switch
     before = model.params_for_well(ds)
     h = model.well_params_hash(ds)
     assert "lrlc" not in before

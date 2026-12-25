@@ -24,8 +24,112 @@
    "target": "params.rw.rw_value",
    "text": "Rw could not be estimated automatically; using the entered Rw of 0.01.",
    "zone": null
+  },
+  {
+   "code": "LRLC_CRITERION_UNAVAILABLE",
+   "severity": "info",
+   "target": "diagnostics",
+   "text": "Screening criteria not evaluable for the whole well: HC.",
+   "zone": null
   }
  ],
+ "lrlc": {
+  "chain": [],
+  "counts": {
+   "flag": 0,
+   "n": 50,
+   "rt_sw_written": false,
+   "water_free": 0
+  },
+  "curves": {},
+  "movable": {
+   "swirr_column": "SWIRR",
+   "swirr_method": "Buckles Number",
+   "tol_by_zone": {
+    "WELL": 0.05
+   },
+   "zones": [
+    {
+     "avg_bvw": NaN,
+     "avg_movable_sw": NaN,
+     "n": 0,
+     "net_res_ft": 0.0,
+     "pct": NaN,
+     "water_free_ft": 0.0,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "params": {
+   "default": {
+    "cut_sw_target": null,
+    "movable_tol": 0.05,
+    "rt_fallback": "nan",
+    "rt_steps": [],
+    "screen_contrast_max": 2.0,
+    "screen_min_score": 5,
+    "screen_rt_max": 5.0
+   },
+   "zones": {}
+  },
+  "screening": {
+   "criteria": {
+    "CONTRAST": {
+     "evaluable": 50,
+     "met": 50
+    },
+    "HC": {
+     "evaluable": 0,
+     "met": 0
+    },
+    "LOW_RT": {
+     "evaluable": 50,
+     "met": 26
+    },
+    "PHI": {
+     "evaluable": 50,
+     "met": 39
+    },
+    "SW_HIGH": {
+     "evaluable": 50,
+     "met": 9
+    },
+    "VSH": {
+     "evaluable": 50,
+     "met": 0
+    }
+   },
+   "thresholds": {
+    "WELL": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    }
+   },
+   "unavailable": [
+    "HC"
+   ],
+   "zones": [
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 50,
+     "net_res_ft": 0.0,
+     "pct_of_net_res": NaN,
+     "rt_cut": NaN,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "version": 1
+ },
  "net_pay": 0.0,
  "net_reservoir": 0.0,
  "ng_pay": 0.0,

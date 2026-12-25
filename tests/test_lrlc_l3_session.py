@@ -186,6 +186,7 @@ def _hash(model, ds):
 
 def test_stale_hash_ignores_l3_settings_while_lrlc_is_off(three_wells):  # noqa: F811
     model, keys = three_wells
+    model.project.lrlc["enabled"] = False              # the pipeline's own switch
     ds = model.project.get(keys[0])
     before = _hash(model, ds)
     model.project.lrlc["invasion"]["max_iter"] = 55

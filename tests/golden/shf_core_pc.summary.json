@@ -66,8 +66,112 @@
    "target": "diagnostics",
    "text": "Saturation-height Sw is used for pay with the built-in fluid densities and interfacial tension (water 1.03 g/cc, oil 0.75 g/cc, 26 dyne/cm). Enter your reservoir values or press Confirm on the Saturation-Height tab.",
    "zone": null
+  },
+  {
+   "code": "LRLC_CRITERION_UNAVAILABLE",
+   "severity": "info",
+   "target": "diagnostics",
+   "text": "Screening criteria not evaluable for the whole well: HC.",
+   "zone": null
   }
  ],
+ "lrlc": {
+  "chain": [],
+  "counts": {
+   "flag": 0,
+   "n": 100,
+   "rt_sw_written": false,
+   "water_free": 21
+  },
+  "curves": {},
+  "movable": {
+   "swirr_column": "SWIRR",
+   "swirr_method": "Hierarchical (Recommended)",
+   "tol_by_zone": {
+    "WELL": 0.05
+   },
+   "zones": [
+    {
+     "avg_bvw": 0.03203697010499324,
+     "avg_movable_sw": 0.0759799931088663,
+     "n": 37,
+     "net_res_ft": 37.37373737373724,
+     "pct": 56.7567567567569,
+     "water_free_ft": 21.21212121212119,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "params": {
+   "default": {
+    "cut_sw_target": null,
+    "movable_tol": 0.05,
+    "rt_fallback": "nan",
+    "rt_steps": [],
+    "screen_contrast_max": 2.0,
+    "screen_min_score": 5,
+    "screen_rt_max": 5.0
+   },
+   "zones": {}
+  },
+  "screening": {
+   "criteria": {
+    "CONTRAST": {
+     "evaluable": 100,
+     "met": 100
+    },
+    "HC": {
+     "evaluable": 0,
+     "met": 0
+    },
+    "LOW_RT": {
+     "evaluable": 100,
+     "met": 0
+    },
+    "PHI": {
+     "evaluable": 100,
+     "met": 47
+    },
+    "SW_HIGH": {
+     "evaluable": 100,
+     "met": 30
+    },
+    "VSH": {
+     "evaluable": 100,
+     "met": 37
+    }
+   },
+   "thresholds": {
+    "WELL": {
+     "phi_cutoff": 0.08,
+     "screen_contrast_max": 2.0,
+     "screen_min_score": 5,
+     "screen_rt_max": 5.0,
+     "sw_cutoff": 0.6,
+     "vsh_cutoff": 0.4
+    }
+   },
+   "unavailable": [
+    "HC"
+   ],
+   "zones": [
+    {
+     "avg_phie": NaN,
+     "avg_rt": NaN,
+     "avg_sw": NaN,
+     "avg_vsh": NaN,
+     "candidate_ft": 0.0,
+     "candidate_not_pay_ft": 0.0,
+     "n": 100,
+     "net_res_ft": 37.37373737373724,
+     "pct_of_net_res": 0.0,
+     "rt_cut": NaN,
+     "zone": "WELL"
+    }
+   ]
+  },
+  "version": 1
+ },
  "net_pay": 31.313131313131237,
  "net_reservoir": 37.37373737373724,
  "ng_pay": 0.8378378378378387,

@@ -21,7 +21,6 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QSpinBox,
-    QStackedWidget,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -84,16 +83,12 @@ SCREEN_COLUMNS = ("Zone", "Samples", "Candidate (ft)", "Candidate, not pay (ft)"
                   "% of net reservoir", "Avg PHIE", "Avg VSH", "Avg Sw", "Avg Rt", "Rt cutoff")
 CUT_COLUMNS = ("Zone", "Sw target", "Rt cutoff (ohm.m)", "Basis", "Samples")
 
-PLACEHOLDER_TEXT = (
-    "LRLC analysis screens for pay that conventional Sw calls wet, and adds the Rt cutoff, "
-    "bulk volume water, Pickett and Buckles diagnostics. It is off by default: enabling it adds "
-    "diagnostic columns to the next run and leaves Sw, pay and HCPV unchanged until an Rt "
-    "correction step is chosen.")
 RUN_FIRST = "Run the analysis first"
 
 
 class LrlcTab(QWidget):
-    """LRLC Workbench: enable placeholder, then Screening, Diagnosis, Remediation, Validation."""
+    """LRLC Workbench: Screening, Diagnosis, Remediation, Validation. The screening is always
+    on (v2.1): it adds diagnostic columns to a run and changes no result by itself."""
 
     stale_requested = pyqtSignal(list)   # well keys to re-check for staleness
     run_all_requested = pyqtSignal()     # "Run All Wells" in the guidance
@@ -105,7 +100,6 @@ class LrlcTab(QWidget):
         super().__init__(parent)
         self.model = model
         self._updating = False
-        self._pending_zone = None        # zone asked for while LRLC was off
         self._scope = "project_default"
         self._batch_running = False
         self._setup_ui()
@@ -135,46 +129,7 @@ class LrlcTab(QWidget):
     def _setup_ui(self):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        self.stack = QStackedWidget()
-        self.stack.addWidget(self._build_placeholder())
-        self.stack.addWidget(self._build_content())
-        outer.addWidget(self.stack)
-
-    def _build_placeholder(self) -> QWidget:
-        # A fixed-width column centred by stretches: a word-wrapped QLabel added with an
-        # alignment flag loses its height-for-width and gets clipped to one line's height.
-        page = QWidget()
-        outer = QVBoxLayout(page)
-        outer.addStretch(1)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        column = QWidget()
-        column.setMinimumWidth(320)      # flexible, so the page fits a narrow tool window
-        column.setMaximumWidth(560)
-        v = QVBoxLayout(column)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(12)
-        heading = QLabel("LRLC analysis is off")
-        font = heading.font()
-        font.setPointSizeF(font.pointSizeF() * 1.4)
-        font.setBold(True)
-        heading.setFont(font)
-        heading.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        v.addWidget(heading)
-        text = QLabel(PLACEHOLDER_TEXT)
-        text.setWordWrap(True)
-        text.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        set_status(text, "muted")
-        v.addWidget(text)
-        self.enable_button = QPushButton("Enable LRLC analysis")
-        self.enable_button.setProperty("variant", "primary")
-        self.enable_button.clicked.connect(self._on_enable_clicked)
-        v.addWidget(self.enable_button, 0, Qt.AlignmentFlag.AlignHCenter)
-        row.addWidget(column, 100)       # takes the width up to its maximum; the rest is margin
-        row.addStretch(1)
-        outer.addLayout(row)
-        outer.addStretch(2)
-        return page
+        outer.addWidget(self._build_content())
 
     def _build_content(self) -> QWidget:
         page = QWidget()
@@ -214,10 +169,6 @@ class LrlcTab(QWidget):
         self.run_all_button.setVisible(False)
         self.run_all_button.clicked.connect(self.run_all_requested.emit)
         row.addWidget(self.run_all_button)
-        self.disable_check = QCheckBox("Disable LRLC analysis")
-        self.disable_check.setToolTip("Switch LRLC off. All LRLC settings are kept.")
-        self.disable_check.toggled.connect(self._on_disable_toggled)
-        row.addWidget(self.disable_check)
         return row
 
     # ---- screening panel
@@ -460,21 +411,6 @@ class LrlcTab(QWidget):
         return (self._lrlc.get("params") or {}), ((ds.lrlc if ds is not None else None) or {})
 
     # ------------------------------------------------------------ handlers
-    def _on_enable_clicked(self):
-        svc.set_enabled(self.model, True)
-        self._request_stale("project")
-        self.update_display()
-        if self._pending_zone:
-            zone, self._pending_zone = self._pending_zone, None
-            self.select_zone(zone)
-
-    def _on_disable_toggled(self, checked):
-        if self._updating or not checked:
-            return
-        svc.set_enabled(self.model, False)
-        self._request_stale("project")
-        self.update_display()
-
     def _on_zone_changed(self, *_):
         if self._updating:
             return
@@ -614,10 +550,7 @@ class LrlcTab(QWidget):
         was = self._updating
         self._updating = True
         try:
-            enabled = self._enabled()
-            self.stack.setCurrentIndex(1 if enabled else 0)
-            self.disable_check.setChecked(False)
-            if enabled:
+            if self._enabled():
                 self._render_header()
                 self._render_zone_combos()
                 self._render_params()
@@ -966,13 +899,9 @@ class LrlcTab(QWidget):
         return self.pickett_panel.manual_boxes_for(getattr(self._ds(), "key", ""), zone)
 
     def select_zone(self, zone):
-        """Select a zone in the zone selectors and the Diagnosis zone table. With LRLC off the
-        zone is remembered and applied after Enable."""
+        """Select a zone in the zone selectors and the Diagnosis zone table."""
         z = normalize_zone(zone) if zone else None
-        if not self._enabled():
-            self._pending_zone = z
-            return
-        if not z:
+        if not z or not self._enabled():
             return
         was = self._updating
         self._updating = True
@@ -996,8 +925,7 @@ class LrlcTab(QWidget):
         self.validation_panel.refresh_theme()
 
     def reset_ui(self):
-        """Reset for New Project: back to the placeholder with empty selections."""
-        self._pending_zone = None
+        """Reset for New Project: empty selections."""
         self._scope = "project_default"
         self.panels.setCurrentIndex(0)
         self.update_display()

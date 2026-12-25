@@ -799,6 +799,9 @@ class SessionService(QObject):
                     model.project.uncertainty_result = None
                     model.project.shf = merge_shf(session_data.get("shf"))
                     model.project.lrlc = merge_lrlc(session_data.get("lrlc"))
+                    # Always on since v2.1: a session saved with the screening off opens with
+                    # it on, and its wells show as out of date until they are run.
+                    model.project.lrlc["enabled"] = True
                     model.project.ml = merge_ml(session_data.get("ml"))
                     model.project.ml_models = {}
                 return True
@@ -1302,7 +1305,9 @@ class SessionService(QObject):
             if not data["shf"].get("fluids_confirmed"):
                 # Written only once confirmed, so an unconfirmed session stays as before.
                 data["shf"].pop("fluids_confirmed", None)
-        if project is not None and lrlc_in_use(project):
+        # The block is always written (the screening is always on); it raises the session
+        # version only when it holds more than the defaults (``session_version_for``).
+        if project is not None and isinstance(getattr(project, "lrlc", None), dict):
             data["lrlc"] = copy.deepcopy(project.lrlc)
         if project is not None and ml_in_use(project):
             # Specs only, never weights, outputs or apply records (those are rebuilt).

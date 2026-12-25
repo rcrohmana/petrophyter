@@ -85,8 +85,8 @@ def run_well(window, elastic_run, with_run=True):
 
 
 def enable(window, qtbot):
-    with qtbot.waitSignal(window.lrlc_tab.stale_requested, timeout=500):
-        window.lrlc_tab.enable_button.click()
+    """The workbench of the window (the screening is always on)."""
+    window.lrlc_tab.update_display()
     return window.lrlc_tab
 
 
@@ -95,15 +95,11 @@ def all_text(widget):
 
 
 # ---- presence --------------------------------------------------------------------------------
-def test_section_only_with_lrlc_on(window, qtbot):
+def test_section_is_part_of_the_workbench(window, qtbot):
     plain_well(window)
-    tab = window.lrlc_tab
-    assert tab.stack.currentIndex() == 0
-    assert not tab.stack.widget(0).isAncestorOf(tab.elastic_section)
-    enable(window, qtbot)
-    assert tab.stack.currentIndex() == 1
-    assert tab.stack.widget(1).isAncestorOf(tab.elastic_section)
-    assert tab.elastic_section.isVisibleTo(tab.stack.widget(1))
+    tab = enable(window, qtbot)
+    assert tab.isAncestorOf(tab.elastic_section)
+    assert tab.elastic_section.isVisibleTo(tab)
 
 
 def test_switch_is_off_and_never_pre_ticked_even_with_dts(window, qtbot, elastic_run):
@@ -309,7 +305,7 @@ def test_score_maximum_follows_score_max(window, qtbot, elastic_run):
     run_well(window, elastic_run)
     tab = enable(window, qtbot)
     assert tab.score_maximum() == 7
-    assert "0 to 7" in tab.score_note.text() and tab.score_note.isVisibleTo(tab.stack.widget(1))
+    assert "0 to 7" in tab.score_note.text() and tab.score_note.isVisibleTo(tab)
     ds = window.model.active_well
     screening = {k: v for k, v in ds.summary["lrlc"]["screening"].items() if k != "score_max"}
     ds.summary = {**ds.summary, "lrlc": {**ds.summary["lrlc"], "screening": screening}}

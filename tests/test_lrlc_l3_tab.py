@@ -97,8 +97,8 @@ def make_synth_well(window, results=None, rw=0.05, rw_mode="manual", invasion=Fa
 
 
 def enable(window, qtbot):
-    with qtbot.waitSignal(window.lrlc_tab.stale_requested, timeout=500):
-        window.lrlc_tab.enable_button.click()
+    """The workbench of the window (the screening is always on)."""
+    window.lrlc_tab.update_display()
     return window.lrlc_tab
 
 

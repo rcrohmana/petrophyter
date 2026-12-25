@@ -51,8 +51,8 @@ def _well(window, tops=("Upper", "Lower")):
 
 
 def _enable(window, qtbot):
-    with qtbot.waitSignal(window.lrlc_tab.stale_requested, timeout=500):
-        window.lrlc_tab.enable_button.click()
+    """The screening is always on; show the workbench for the active well."""
+    window.lrlc_tab.update_display()
 
 
 # ---- tab wiring ---------------------------------------------------------------------------
@@ -64,29 +64,18 @@ def test_tab_sits_between_saturation_height_and_summary(window):
     assert window.workspace.is_lazy("lrlc")
 
 
-def test_placeholder_until_enabled_and_enable_writes(window, qtbot):
+def test_the_screening_is_always_on_and_has_no_switch(window, qtbot):
+    from PyQt6.QtWidgets import QAbstractButton
+
     tab = window.lrlc_tab
-    assert tab.stack.currentIndex() == 0
-    assert window.model.project.lrlc["enabled"] is False
+    assert window.model.project.lrlc["enabled"] is True          # a new project
     _well(window)
-    with qtbot.waitSignal(tab.stale_requested, timeout=500) as blocker:
-        tab.enable_button.click()
-    assert blocker.args == [["WELL:A"]]
+    assert "lrlc" in window.model.params_for_well(window.model.active_well)
+    texts = [b.text() for b in tab.findChildren(QAbstractButton)]
+    assert not [t for t in texts if "Enable LRLC" in t or "Disable LRLC" in t]
+    assert not hasattr(tab, "enable_button") and not hasattr(tab, "disable_check")
+    window.model.reset()                                          # File > New Project
     assert window.model.project.lrlc["enabled"] is True
-    assert window.model.dirty
-    assert tab.stack.currentIndex() == 1
-
-
-def test_disable_keeps_settings_and_emits(window, qtbot):
-    tab = window.lrlc_tab
-    _enable(window, qtbot)
-    LrlcService.set_param(window.model, "project", None, "screen_rt_max", 7.0)
-    with qtbot.waitSignal(tab.stale_requested, timeout=500):
-        tab.disable_check.setChecked(True)
-    assert window.model.project.lrlc["enabled"] is False
-    assert window.model.project.lrlc["params"]["default"]["screen_rt_max"] == 7.0
-    assert tab.stack.currentIndex() == 0
-    assert not tab.disable_check.isChecked()
 
 
 def test_five_panels(window, qtbot):
@@ -289,12 +278,9 @@ def test_browser_action_opens_the_workbench_on_the_zone(window, qtbot):
     window._on_browser_action("lrlc_zone:UPPER")
     assert window.workspace.current_widget() is window.lrlc_tab
     assert window.lrlc_tab.panels.currentIndex() == 1
-    assert window.lrlc_tab._pending_zone == "UPPER"          # LRLC off: remembered
-    assert window.lrlc_tab.stack.currentIndex() == 0
-    window.lrlc_tab.enable_button.click()                    # applied after Enable
     assert window.lrlc_tab.selected_zone() == "UPPER"
     assert window.lrlc_tab.scope_zone_combo.currentData() == "UPPER"
-    window._on_browser_action("lrlc_zone:LOWER")             # LRLC on: immediate
+    window._on_browser_action("lrlc_zone:LOWER")
     assert window.lrlc_tab.selected_zone() == "LOWER"
 
 
@@ -375,5 +361,5 @@ def test_new_project_resets_the_tab(window, qtbot):
     window.lrlc_tab.select_zone("UPPER")
     window.model.reset()
     window.lrlc_tab.reset_ui()
-    assert window.lrlc_tab.stack.currentIndex() == 0
-    assert window.lrlc_tab._pending_zone is None
+    assert window.lrlc_tab.panels.currentIndex() == 0
+    assert window.model.project.lrlc["enabled"] is True

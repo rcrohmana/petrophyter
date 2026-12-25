@@ -511,14 +511,17 @@ def build_case(name):
             "set": defs["sets"]["*"], "zone_sets": {}, "settings": dict(defs["settings"]),
             "basis": "pooled", "core_max_dist": 2.0}
         params["rock_core"] = None
-    if spec.get("lrlc"):
-        # What AppModel.params_for_well hands the pipeline when LRLC is on.
+    if True:
+        # What AppModel.params_for_well hands the pipeline: the LRLC screening is always on in
+        # a project (v2.1), with the case's own settings when it has any.
         from models.app_model import AppModel
 
         model = AppModel()
         model.las_data = data
+        model.curve_mapping = dict(mapping)
         model.formation_tops = tops
-        _set_lrlc(model, spec["lrlc"])
+        if spec.get("lrlc"):
+            _set_lrlc(model, spec["lrlc"])
         if spec.get("lrlc_curves"):
             model._well.lrlc_curves = dict(spec["lrlc_curves"])
         params["lrlc"] = model._lrlc_params(model._well)
