@@ -202,7 +202,7 @@ def test_open_three_files_two_wells_one_merged(window, qtbot, tmp_path, monkeypa
     assert [s["name"] for s in project.get("WELL:BKS-01").sources] == ["a1.las", "a2.las"]
     assert project.active_key == "WELL:BKS-02"  # last added
     assert window.windowTitle() == "*BKS-02 · 2 wells — Petrophyter"
-    assert window.actions_["merge_las"].isEnabled() and window.actions_["open_las"].isEnabled()
+    assert window.actions_["open_las"].isEnabled()
 
 
 def test_cancelled_summary_loads_nothing(window, qtbot, tmp_path, monkeypatch):
@@ -213,18 +213,6 @@ def test_cancelled_summary_loads_nothing(window, qtbot, tmp_path, monkeypatch):
     qtbot.waitUntil(lambda: not window._bulk_loading, timeout=20000)
     assert len(window.model.project) == 0
     assert window.actions_["open_las"].isEnabled()
-
-
-def test_merge_action_opens_the_open_dialog(window, monkeypatch):
-    from PyQt6.QtWidgets import QFileDialog
-
-    calls = []
-    monkeypatch.setattr(
-        QFileDialog, "getOpenFileNames",
-        staticmethod(lambda *a, **k: calls.append(1) or ([], "")),
-    )
-    window.actions_["merge_las"].trigger()
-    assert calls == [1]
 
 
 def test_notes_from_every_file_go_into_one_banner(window, qtbot, tmp_path, monkeypatch):

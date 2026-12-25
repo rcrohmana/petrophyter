@@ -288,8 +288,7 @@ separated by plain hairline rules. License-table HTML takes its border color fro
 
 ### 4.14 Load Summary dialog (`ui/widgets/load_summary_dialog.py`)
 
-Modal task dialog shown when two or more LAS files are opened (File > Open LAS File(s) or
-Merge LAS Files). Files are parsed on a worker thread first. Contents: a note line
+Modal task dialog shown when two or more LAS files are opened (File > Open LAS File(s)). Files are parsed on a worker thread first. Contents: a note line
 ("Files in the same group are merged into one well. Files from different wells are never
 merged."), a file table (File, Well, Key, Depth range, Step, Curves, Notes, Group combo),
 Step (ft) and Gap limit spin boxes (enabled only when a group holds more than one file),

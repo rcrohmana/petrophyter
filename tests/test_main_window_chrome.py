@@ -153,19 +153,14 @@ def test_params_page_headers_not_selectable(window):
     assert all(not (h.flags() & Qt.ItemFlag.ItemIsSelectable) for h in headers)
 
 
-def test_merge_action_always_opens_multi_file_dialog(window):
-    # Merging is decided per group in the Load Summary, so the action is
-    # never tied to pending files; it opens the same multi-file open dialog.
-    assert window.actions_["merge_las"].isEnabled()
-    assert window._action_icons["merge_las"] == "merge"
-
-
-def test_merge_dialog_values_reach_model(window):
-    window.merge_dialog.step_spin.setValue(1.0)
-    window.merge_dialog.gap_spin.setValue(8.0)
+def test_merging_has_one_entry_point(window):
+    # Files are merged per group in the Load Summary of Open LAS File(s); there is no
+    # separate Merge entry, and a sync from the UI leaves the model's merge settings alone.
+    assert "merge_las" not in window.actions_
+    assert not hasattr(window, "merge_dialog")
+    window.model.merge_step, window.model.merge_gap_limit = 1.0, 8.0
     window._sync_model_from_ui()
-    assert window.model.merge_step == 1.0
-    assert window.model.merge_gap_limit == 8.0
+    assert (window.model.merge_step, window.model.merge_gap_limit) == (1.0, 8.0)
 
 
 # Tree tests use a standalone panel: setting model data on the window would fire
@@ -527,12 +522,12 @@ def test_theme_change_recolors_cached_icons(window):
     start = get_current_theme()
     try:
         perm = window.params_window.perm_params_widget
-        merge_ok = window.merge_dialog._ok_button
-        before = (perm.calc_btn.icon().cacheKey(), merge_ok.icon().cacheKey())
+        open_las = window.actions_["open_las"]
+        before = (perm.calc_btn.icon().cacheKey(), open_las.icon().cacheKey())
         set_current_theme("dark" if start == "light" else "light")
         clear_icon_cache()
         window._handle_theme_change(get_current_theme())
-        after = (perm.calc_btn.icon().cacheKey(), merge_ok.icon().cacheKey())
+        after = (perm.calc_btn.icon().cacheKey(), open_las.icon().cacheKey())
         assert before[0] != after[0]
         assert before[1] != after[1]
     finally:

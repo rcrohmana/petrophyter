@@ -52,7 +52,6 @@ from .widgets.notification_banner import NotificationBanner
 from .parameters_window import PAGES, ParametersWindow
 from .data_browser import DataBrowserPanel
 from themes.tokens import METRICS
-from .widgets.merge_dialog import MergeDialog
 from .widgets.load_summary_dialog import LoadSummaryDialog
 
 try:  # provided by the multi-well data-browser work
@@ -234,7 +233,6 @@ class MainWindow(QMainWindow):
         self.data_browser.set_actions(self.actions_)
         self.data_browser.action_requested.connect(self._on_browser_action)
         self.params_window = ParametersWindow(self.model, self)
-        self.merge_dialog = MergeDialog(self)
 
         # =====================================================================
         # MAIN CONTENT (TABS)
@@ -635,7 +633,6 @@ class MainWindow(QMainWindow):
             self._open_core_multi_dialog)
         act("open_pc_multi", "Open Pc Data (Multi-Well)…", "database", None,
             self._open_pc_multi_dialog)
-        act("merge_las", "Merge LAS Files…", "merge", None, self._open_las_dialog)
         act("save_merged", "Save Merged LAS…", "download", None, self._on_download_merged)
         act("exit", "Exit", "log-out", None, self.close)
         act("save_session", "Save Session…", "save", "Ctrl+S", self._on_save_session)
@@ -704,7 +701,7 @@ class MainWindow(QMainWindow):
         file_menu = bar.addMenu("&File")
         self._menus["file"] = file_menu
         for key in ("new_project", None, "open_las", "open_tops", "open_core", "open_pc",
-                    "open_tops_multi", "open_core_multi", "open_pc_multi", "merge_las", None,
+                    "open_tops_multi", "open_core_multi", "open_pc_multi", None,
                     "save_merged", None, "exit"):
             file_menu.addSeparator() if key is None else file_menu.addAction(self.actions_[key])
         session = bar.addMenu("&Session")
@@ -1012,7 +1009,6 @@ class MainWindow(QMainWindow):
 
     def _sync_model_from_ui(self):
         self.params_window.update_model_from_ui()
-        self.merge_dialog.update_model(self.model)
 
     def _refresh_core_actions(self):
         self.actions_["page_core"].setEnabled(self.params_window.core_unit_combo.isEnabled())
@@ -1020,7 +1016,7 @@ class MainWindow(QMainWindow):
     # Actions that could replace the data under a running worker, per busy kind.
     _LOAD_ACTIONS = (
         "open_las", "open_tops", "open_core", "open_pc", "open_tops_multi", "open_core_multi",
-        "open_pc_multi", "merge_las", "run_analysis", "run_all",
+        "open_pc_multi", "run_analysis", "run_all",
     )
     _BUSY_ACTIONS = {
         "load": ("new_project", "load_session") + _LOAD_ACTIONS,
@@ -1062,7 +1058,7 @@ class MainWindow(QMainWindow):
         """Normal gating of the data and run actions; busy actions stay disabled."""
         busy = set(self._BUSY_ACTIONS.get(self._busy, ()))
         for key in ("new_project", "open_las", "open_tops", "open_core", "open_pc",
-                    "load_session", "save_session", "save_session_as", "merge_las"):
+                    "load_session", "save_session", "save_session_as"):
             if key not in busy:
                 self.actions_[key].setEnabled(True)
         self._refresh_import_actions()
@@ -1090,7 +1086,6 @@ class MainWindow(QMainWindow):
         self._refresh_action_icons()
         self.data_browser.refresh_theme()
         self.params_window.refresh_theme()
-        self.merge_dialog.refresh_theme()
         self.banner.refresh_theme()
         for tab in [
             getattr(self, "qc_tab", None),
@@ -1218,8 +1213,6 @@ class MainWindow(QMainWindow):
         if step is not None:
             self._load_step, self._load_gap = float(step), float(gap)
             self.model.merge_step, self.model.merge_gap_limit = self._load_step, self._load_gap
-            self.merge_dialog.step_spin.setValue(self._load_step)
-            self.merge_dialog.gap_spin.setValue(self._load_gap)
         self._advance_load()
 
     def _advance_load(self):
@@ -2953,15 +2946,6 @@ class MainWindow(QMainWindow):
                     self.model.vsh_cutoff,
                     self.model.phi_cutoff,
                     self.model.sw_cutoff,
-                ),
-            ),
-            (
-                "merge settings",
-                lambda: (
-                    self.merge_dialog.step_spin.setValue(self.model.merge_step),
-                    self.merge_dialog.gap_spin.setValue(
-                        self.model.merge_gap_limit
-                    ),
                 ),
             ),
             (

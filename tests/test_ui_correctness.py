@@ -105,8 +105,8 @@ def test_session_ui_restores_all_supported_parameter_groups(window):
     assert pw.porosity_method_widget.get_params() == {
         "primary_phie_method": "PHIE_S", "dn_combination": "RMS"
     }
-    assert window.merge_dialog.step_spin.value() == 1.0
-    assert window.merge_dialog.gap_spin.value() == 8.0
+    assert window.model.merge_step == 1.0
+    assert window.model.merge_gap_limit == 8.0
     assert pw.core_unit_combo.currentText() == "FT"
     assert pw.core_dist_spin.value() == 4.5
     assert pw.gas_correction_widget.get_params() == {
@@ -213,7 +213,7 @@ def test_load_actions_are_disabled_before_merge_service_starts(window, monkeypat
         window.merge_service,
         "merge_files",
         lambda *args: states.append(
-            (window.actions_["merge_las"].isEnabled(), window.actions_["open_las"].isEnabled())
+            (window.actions_["open_tops"].isEnabled(), window.actions_["open_las"].isEnabled())
         ),
     )
 
@@ -221,7 +221,7 @@ def test_load_actions_are_disabled_before_merge_service_starts(window, monkeypat
 
     assert states == [(False, False)]
     window._abort_load()
-    assert window.actions_["merge_las"].isEnabled()
+    assert window.actions_["open_las"].isEnabled()
 
 
 def test_params_window_reset_restores_whole_well_analysis_mode(window):

@@ -56,14 +56,6 @@ def capture_all(window, theme_manager, out_dir: Path, theme: str):
             settle(300)
             params.grab().save(str(out_dir / f"{theme}_params_{key}.png"))
         params.hide()
-    merge = getattr(window, "merge_dialog", None)
-    if merge is not None:
-        merge.set_files([("Well_A-01_run1.las", 6544, 4500.0, 7772.0),
-                         ("Well_A-01_run2.las", 4210, 7700.0, 9805.0)])
-        merge.show()          # show(), not exec(): capture must not block
-        settle(300)
-        merge.grab().save(str(out_dir / f"{theme}_merge_dialog.png"))
-        merge.hide()
 
 
 def main():

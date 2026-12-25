@@ -73,7 +73,7 @@ Merging selects the best curve for each type using quality scoring and interpola
 
 - The Data QC tab shows a **LAS Merge Report** that identifies the source file, coverage, QC score, and gaps filled for each curve.
 - **File → Save Merged LAS…** is available while the active well is a merged well, so you can write its data to a new `.las` file.
-- **File → Merge LAS Files…** opens the same multi-file open dialog as **Open LAS File(s)…**; merging happens per group in the Load Summary.
+- To merge files, open them together with **File → Open LAS File(s)…**; merging happens per group in the Load Summary.
 
 ### Working with several wells
 
@@ -269,7 +269,6 @@ While LAS files are read or merged, these actions are unavailable (greyed out; t
 
 - **New Project**, **Open LAS File(s)…**, **Open Formation Tops…**, **Open Core Data…** and their multi-well variants
 - **Load Session…**
-- **Merge LAS Files…**
 - **Run Analysis** and **Run All Wells**
 
 Save Session, export, the **View** and **Help** menus, the Parameters window, and theme switching stay available.
