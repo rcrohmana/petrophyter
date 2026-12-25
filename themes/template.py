@@ -95,6 +95,9 @@ QMdiArea QTabBar { border-bottom: 1px solid $border; }
 QTabBar::tab { background: transparent; border: none; padding: $space_sm $space_lg;
                color: $text_secondary; border-bottom: 2px solid transparent; }
 QTabBar::tab:hover { color: $text_primary; }
+QTabBar::close-button { image: url($qss_icons/x.svg); subcontrol-position: right;
+                        width: 12px; height: 12px; margin-left: 4px; border-radius: 2px; }
+QTabBar::close-button:hover { background-color: $bg_hover; }
 QTabBar::tab:selected { color: $text_primary; border-bottom: 2px solid $accent; }
 
 /* ============ Tables ============ */

@@ -1,8 +1,18 @@
 """The workspace: tool registry, opening a tool, and the lazy redraw."""
 import pytest
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from ui.workspace import TOOL_BY_ID, TOOLS, VIEW_TABBED, VIEW_WINDOWS, Workspace
+
+
+def _open_every_tool(workspace):
+    """A new workspace opens Data QC only; most tests here want every tool open."""
+    for tool in TOOLS:
+        workspace.open(tool.id)
+    workspace.open("qc")
+    for widget in (workspace.widget(t.id) for t in TOOLS):
+        widget.draws = 0
+    workspace.clear_dirty()
 
 
 class _Tool(QWidget):
@@ -20,6 +30,7 @@ def ws(qtbot, request):
     qtbot.addWidget(workspace)
     for tool in TOOLS:
         workspace.add_tool(tool.id, _Tool())
+    _open_every_tool(workspace)
     return workspace
 
 
@@ -103,13 +114,14 @@ def test_the_tools_are_frameless_sub_windows_in_tabbed_view(qtbot):
     qtbot.addWidget(workspace)
     for tool in TOOLS:
         workspace.add_tool(tool.id, _Tool())
+    _open_every_tool(workspace)
     area = workspace.findChild(QMdiArea)
     assert area.viewMode() == QMdiArea.ViewMode.TabbedView
     windows = area.subWindowList()
     assert [w.windowTitle() for w in windows] == workspace.titles()
     assert all(w.windowFlags() & Qt.WindowType.FramelessWindowHint for w in windows)
     bar = area.findChild(QTabBar)
-    assert bar.count() == 11 and not bar.expanding() and not bar.tabsClosable()
+    assert bar.count() == 11 and not bar.expanding() and bar.tabsClosable()
     workspace.show()
     qtbot.waitExposed(workspace)
     assert workspace.current() == "qc" and bar.currentIndex() == 0     # showing keeps the open tool
@@ -219,10 +231,46 @@ def mdi(qtbot):
     qtbot.addWidget(workspace)
     for tool in TOOLS:
         workspace.add_tool(tool.id, _Tool())
+    _open_every_tool(workspace)
     workspace.resize(1300, 800)
     workspace.show()
     qtbot.waitExposed(workspace)
     return workspace
+
+
+def test_a_new_workspace_opens_data_qc_only_and_other_tools_on_request(qtbot):
+    workspace = Workspace()
+    qtbot.addWidget(workspace)
+    for tool in TOOLS:
+        workspace.add_tool(tool.id, _Tool())
+    assert workspace.open_ids() == ["qc"] and workspace.current() == "qc"
+    workspace.open("shf")
+    assert workspace.open_ids() == ["qc", "shf"] and workspace.current() == "shf"
+    workspace.set_view(VIEW_WINDOWS)
+    assert sorted(workspace._windows) == ["qc", "shf"]      # nothing waits below the fold
+    workspace.close_tool("qc")
+    workspace.close_tool("shf")
+    workspace.set_view(VIEW_TABBED)
+    assert workspace.open_ids() == [] and not workspace._windows
+
+
+def test_closing_one_tool_leaves_the_other_windows_alone(mdi):
+    mdi.set_view(VIEW_WINDOWS)
+    kept = {t: mdi._windows[t] for t in ("qc", "log", "ml")}
+    assert mdi.close_tool("petro")
+    assert "petro" not in mdi._windows and not mdi.widget("petro").isVisible()
+    assert all(mdi._windows[t] is w for t, w in kept.items())    # not built again
+
+
+def test_a_tab_has_a_close_button(mdi):
+    from PyQt6.QtWidgets import QTabBar
+
+    bar = mdi._mdi.findChild(QTabBar)
+    assert bar.tabsClosable() and bar.count() == len(TOOLS)
+    bar.tabCloseRequested.emit(1)                   # the x of the Petrophysics tab
+    QApplication.processEvents()
+    QApplication.processEvents()
+    assert "petro" not in mdi.open_ids() and bar.count() == len(TOOLS) - 1
 
 
 def _tab_titles(workspace):
@@ -355,6 +403,7 @@ def test_window_menu_follows_the_workspace(qtbot, monkeypatch):
     assert titles[-3:] == ["View", "Window", "Help"]
     assert ws.start_page_shown() and not a["window_close"].isEnabled()    # nothing to arrange yet
     assert not a["window_subwindows"].isEnabled()
+    ws.open("petro")
     ws.open("qc")
     keys = ["window_tabbed", "window_subwindows", None, "window_tile", "window_cascade", None,
             "window_close", "window_close_all"]
@@ -366,13 +415,17 @@ def test_window_menu_follows_the_workspace(qtbot, monkeypatch):
 
     window._menus["window"].aboutToShow.emit()
     listed = window._window_list_actions
-    assert [x.text() for x in listed] == ws.titles() and [x.text() for x in listed if x.isChecked()] == ["Data QC"]
+    assert [x.text() for x in listed] == ["Data QC", "Petrophysics"]     # the open tools only
+    assert [x.text() for x in listed if x.isChecked()] == ["Data QC"]
     assert all(not x.icon().isNull() for x in listed)
 
     a["window_close"].trigger()                           # closes the open tool
     assert not ws.is_open("qc") and ws.current() == "petro"
     window._menus["window"].aboutToShow.emit()
     assert "Data QC" not in [x.text() for x in window._window_list_actions]
+    ws.open("export")
+    ws.open("petro")
+    window._menus["window"].aboutToShow.emit()
     window._window_list_actions[-1].trigger()             # the list opens a tool
     assert ws.current() == "export"
 
@@ -574,7 +627,8 @@ def test_the_window_layout_is_restored_on_the_next_start(qtbot, monkeypatch):
     second = _window(qtbot, monkeypatch)
     ws = second.workspace
     assert ws.view() == VIEW_WINDOWS and ws.current() == "diag"
-    assert not ws.is_open("rock") and not ws.is_open("ml") and len(ws.open_ids()) == 8
+    assert not ws.is_open("rock") and not ws.is_open("ml")
+    assert ws.open_ids() == ["qc", "petro", "diag"]
     assert ws.start_page_shown()                          # still no well
     assert second.actions_["window_subwindows"].isChecked()
     ws.open("petro")
@@ -588,7 +642,7 @@ def test_damaged_layout_setting_starts_on_data_qc(qtbot, monkeypatch):
               "Petrophyter").setValue("ui/workspaceLayout", "{not json")
     window = _window(qtbot, monkeypatch)
     assert window.workspace.current() == "qc" and window.workspace.view() == VIEW_TABBED
-    assert len(window.workspace.open_ids()) == 11
+    assert window.workspace.open_ids() == ["qc"]
 
 
 def test_session_carries_the_layout_and_stays_readable_by_the_previous_release(tmp_path, qtbot,

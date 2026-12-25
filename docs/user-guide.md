@@ -60,14 +60,16 @@ The digits follow the order of the tabs. Choosing a tool shows it in the workspa
 
 ### The Window menu
 
-The workspace shows the tools in one of two views:
+Only the tools you open are open. A new workspace starts with **Data QC**; open the others from the **Interpretation** menu (or **File → Export**), by their shortcuts, or through a link that leads to them.
+
+The workspace shows the open tools in one of two views:
 
 - **Tabbed View** (the default): one tool at a time, chosen by its tab.
 - **Sub-window View**: every open tool is a window inside the workspace, with its own title bar. Several tools are visible at once, for example Petrophysics beside Log Display. Drag a window by its title bar and resize it by its edges; a window cannot be made smaller than the minimum size of its tool, and a tool that needs more room than its window scrolls.
 
 In Sub-window View, **Tile** lays the open windows out in rows that fill the workspace, and **Cascade** stacks them with their title bars showing. When the open windows do not fit at their minimum sizes, the tiled rows are taller than the workspace and the workspace scrolls; close the tools you do not need and tile again.
 
-**Close** (`Ctrl+W`) closes the open tool and **Close All** closes every tool. A closed tool keeps what it showed: open it again from the **Interpretation** menu (or **File → Export**), by its shortcut, or by any link that leads to it, and it returns to its place. The end of the menu lists the open tools; the ticked one is the open tool.
+**Close** (`Ctrl+W`) closes the open tool and **Close All** closes every tool. A tool is also closed with the **×** on its tab (Tabbed View) or on its title bar (Sub-window View). A closed tool keeps what it showed: open it again from the **Interpretation** menu (or **File → Export**), by its shortcut, or by any link that leads to it, and it returns to its place. The end of the menu lists the open tools; the ticked one is the open tool.
 
 One well is active for all tools, whichever view is used.
 

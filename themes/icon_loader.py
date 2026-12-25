@@ -11,7 +11,7 @@ from .colors import get_color, get_current_theme
 
 _ICON_DIR = Path(__file__).resolve().parent.parent / "icons" / "lucide"
 _SIZES = (16, 18, 24)
-_QSS_ICON_NAMES = ("chevron-down", "chevron-up", "chevron-right", "check")
+_QSS_ICON_NAMES = ("chevron-down", "chevron-up", "chevron-right", "check", "x")
 _cache: dict[tuple, QIcon] = {}
 
 

@@ -47,6 +47,7 @@ class Tool:
 
 
 # In the order they are shown.
+DEFAULT_OPEN = ("qc",)       # the tools open in a new workspace
 TOOLS: Tuple[Tool, ...] = (
     Tool("qc", "Data QC", True, "circle-check", "Ctrl+1", "data"),
     Tool("petro", "Petrophysics", True, "calculator", "Ctrl+2", "results"),
@@ -208,7 +209,7 @@ class Workspace(QWidget):
         self._stack.setContentsMargins(0, 0, 0, 0)
         self._mdi = QMdiArea()
         self._mdi.setDocumentMode(True)
-        self._mdi.setTabsClosable(False)
+        self._mdi.setTabsClosable(True)      # the x of a tab closes the tool, as its window does
         self._mdi.setTabsMovable(False)
         self._mdi.setActivationOrder(QMdiArea.WindowOrder.CreationOrder)
         self._tabs = QTabWidget()
@@ -248,6 +249,13 @@ class Workspace(QWidget):
         if tool_id != expected:
             raise ValueError(f"tool {tool_id!r} added out of order (expected {expected!r})")
         self._widgets[tool_id] = widget
+        if not self._classic and tool_id not in DEFAULT_OPEN:
+            # Only what the user opens is open: the other tools wait in the Interpretation
+            # menu, and a saved layout brings back the ones that were open.
+            self._closed.add(tool_id)
+            widget.setParent(self)
+            widget.hide()
+            return
         self._moving = True
         try:
             self._place(tool_id)
@@ -510,7 +518,7 @@ class Workspace(QWidget):
         window.setWindowTitle(title)
         window.setWindowIcon(icon)
         window.close_requested.connect(lambda t=tool_id: QTimer.singleShot(
-            0, lambda: self.close_tool(t)))
+            0, lambda: self.close_tool(t)))     # after the close event has returned
         self._mdi.addSubWindow(window)
         self._windows[tool_id] = window
         widget.setVisible(self._view == VIEW_WINDOWS or tool_id == self._current)
@@ -564,10 +572,37 @@ class Workspace(QWidget):
             follower = next((t for t in ids[at + 1:] + ids[:at][::-1] if self.is_open(t)), None)
             self._current = None
             self.visibility_changed.emit(tool_id, False)
-        self._rebuild()
+        self._remove(tool_id)       # only this window: the others stay as they are
         if follower is not None:
             self.open(follower)
+        self.layout_changed.emit()
         return True
+
+    def _remove(self, tool_id: str):
+        """Take one tool out of the present presentation; its widget is kept, hidden."""
+        window = self._windows.get(tool_id)
+        if window is None:
+            return
+        if not self._restoring and self._windowed() and not window.isMaximized():
+            self._geometry[tool_id] = window.geometry()
+        self._moving = True
+        try:
+            widget = self._widgets[tool_id]
+            holder = self._holders.pop(tool_id, None)
+            if holder is not None:
+                holder.takeWidget()
+            window.setWidget(None)
+            widget.setParent(self)
+            widget.hide()
+            if holder is not None:
+                holder.deleteLater()
+            del self._windows[tool_id]
+            if self._maximized == tool_id:
+                self._maximized = None
+            self._mdi.removeSubWindow(window)
+            window.deleteLater()
+        finally:
+            self._moving = False
 
     def close_all(self) -> int:
         """Close every open tool; returns how many were closed."""
@@ -580,7 +615,9 @@ class Workspace(QWidget):
         if self._current is not None:
             before, self._current = self._current, None
             self.visibility_changed.emit(before, False)
-        self._rebuild()
+        for tool_id in closing:
+            self._remove(tool_id)
+        self.layout_changed.emit()
         return len(closing)
 
     # ---- arranging (sub-window view) ----

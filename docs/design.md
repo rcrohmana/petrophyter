@@ -458,6 +458,12 @@ user choice.
 - A lazy tool is redrawn when it is dirty and visible. Visible means: its sub-window is shown,
   not minimised and, in tabbed view, it is the open tool.
 - Choosing a tab does not move the keyboard focus into the tool.
+- **Only what the user opens is open.** A new workspace opens `DEFAULT_OPEN` (Data QC); a
+  tool that is not open has no tab and no window. This keeps the sub-window view free of
+  windows below the fold that the user never asked for. A saved layout brings back the
+  tools that were open.
+- A tool is closed by the x of its tab, the x of its title bar, Window > Close or Close All.
+  Closing removes that one sub-window; the others are not built again.
 - The former `QTabWidget` presentation has no menu entry. The environment variable
   `PETROPHYTER_WORKSPACE=tabs` still selects it, as a support fallback and for the tests.
 - **Layout as data.** `layout_state()` gives the view, the open tools, the open tool, the
