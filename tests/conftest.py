@@ -41,14 +41,33 @@ def _isolated_qsettings(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _collect_garbage():
-    """Free dead Qt wrappers between tests.
+    """Free dead Qt widgets between tests.
 
     Without this, windows from earlier tests pile up (tens of thousands of
     widgets) and the cyclic GC can run inside QApplication.setStyleSheet()
     while Qt iterates over every widget, deleting one under it (segfault).
+
+    ``gc.collect()`` alone is not enough: a widget closed with ``deleteLater()``
+    stays alive until its DeferredDelete event is delivered, and no event loop
+    runs between tests. One file could leave 200 000 widgets behind, which made
+    every later collection slow and a theme switch (a restyle of every live
+    widget) take minutes to hours. Delivering those events here keeps the count
+    near zero. A process that has not created a QApplication has nothing to free.
+
+    Do not skip the collection for tests that leave no widget alive. With it
+    skipped, the suite hung in 2 of 5 runs; the one hang that was traced was in
+    tests/test_batch_run.py, the worker stuck while pytest released the fixtures
+    with a native thread still alive. The likely cause is that the collection
+    gives a pool thread time to end before the runner that owns it is destroyed.
     """
     yield
+    widgets = sys.modules.get("PyQt6.QtWidgets")
+    if widgets is None or widgets.QApplication.instance() is None:
+        return
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
     gc.collect()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture(autouse=True)
