@@ -32,6 +32,13 @@ if "--self-test" in sys.argv[1:]:
 
     sys.exit(run_cli(sys.argv[1:]))
 
+if "--rendering-probe" in sys.argv[1:]:
+    # Support check: which OpenGL answers on this PC, on the real display (the self-test
+    # runs off screen and cannot tell). Prints one line, or writes it with --probe-log PATH.
+    from ui.rendering import probe_cli
+
+    sys.exit(probe_cli(sys.argv[1:]))
+
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import Qt, QLocale

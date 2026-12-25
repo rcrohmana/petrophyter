@@ -180,3 +180,23 @@ def rendering() -> Rendering:
     if _RENDERING is None:
         _RENDERING = Rendering()
     return _RENDERING
+
+
+def probe_cli(argv) -> int:
+    """Entry for ``main.py --rendering-probe [--probe-log PATH]``: report what the probe
+    finds on the real display. Returns 0 when it ran, whatever it found."""
+    import sys
+
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    probe = run_probe()
+    line = f"rendering probe: {probe.kind}: {probe.describe()} [platform {app.platformName()}]"
+    if "--probe-log" in argv and argv.index("--probe-log") + 1 < len(argv):
+        with open(argv[argv.index("--probe-log") + 1], "w", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+    try:
+        print(line)
+    except Exception:           # a windowed build has no console
+        pass
+    return 0

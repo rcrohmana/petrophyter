@@ -291,3 +291,11 @@ def test_self_test_reports_the_rendering_mode():
     from services import self_test
 
     assert "rendering: {mode}" in inspect.getsource(self_test.step_window)
+
+
+def test_rendering_probe_cli_writes_one_line(tmp_path, qtbot):
+    log = tmp_path / "probe.log"
+    assert rd.probe_cli(["--rendering-probe", "--probe-log", str(log)]) == 0
+    text = log.read_text(encoding="utf-8")
+    assert text.startswith("rendering probe: ") and text.count("\n") == 1 and "[platform " in text
+    assert rd.probe_cli(["--rendering-probe"]) == 0           # no log asked for
