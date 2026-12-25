@@ -152,9 +152,9 @@ def test_remediation_follows_registry_and_writes_steps(window, qtbot, register_t
     box = form._other_step_checks["test_scale"]
     box.setChecked(True)
     assert "rt_steps" not in (window.model.active_well.lrlc.get("default") or {})
-    assert "Sw reads after Apply: RT_X2 <- RT" in form.sw_reads_label.text()
+    assert "Sw reads after the write: RT_X2 <- RT" in form.sw_reads_label.text()
     with qtbot.waitSignal(tab.stale_requested, timeout=500) as blocker:
-        form.apply_button.click()
+        form._on_apply()
     assert blocker.args == [["WELL:A"]]                     # well level: the active well only
     assert window.model.active_well.lrlc["default"]["rt_steps"] == ["test_scale"]
     assert form.chain_table.item(0, 1).text() == "RT_X2 <- RT"
@@ -163,7 +163,7 @@ def test_remediation_follows_registry_and_writes_steps(window, qtbot, register_t
     form.fallback_combo.setCurrentIndex(form.fallback_combo.findData("previous"))
     assert "rt_fallback" not in window.model.project.lrlc["params"]["default"]
     with qtbot.waitSignal(tab.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert window.model.project.lrlc["params"]["default"]["rt_fallback"] == "previous"
 
 

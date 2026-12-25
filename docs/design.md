@@ -186,7 +186,7 @@ are not banners: `show_message` rejects other kinds. Non-modal. Shown through
   label widget takes kinds `ok`, `warn`, `off` instead.
 - QC chip in the status bar: `QC 80/100`, 8pt 600, status by threshold (>=90, 70-89, <70).
 - Stale-results label: `MainWindow.stale_label` (objectName `StaleLabel`), a permanent
-  status-bar label reading `Parameters changed — press F5 to update results`. It takes the
+  status-bar label reading `Out of date: run the analysis (F5)`. It takes the
   `warning` status via `set_status`, appears when parameters change after a successful
   analysis, and is cleared on analysis start and on New Project.
 
@@ -392,7 +392,7 @@ user choice.
   `SectionLabel` / `SubsectionLabel` headings over forms. The header row is only Apply to,
   Apply, Discard changes and the pending/result text. One save rule: every control of every
   page, the Rt step switches and the chain options included, is pending until the one Apply
-  (Standard button; "Use fit" and "Use header Rmf" fill pending values, they never write).
+  (Standard button; "Apply fit" and "Apply header Rmf" fill pending values, they never write).
   Each page puts the inputs most zones need first and the tuning values under an "Advanced"
   `SectionLabel`. On the Rt deconvolution page and in the Screening elastic section (v1.14.0)
   the tuning values are a collapsed "Advanced settings" section that opens by itself when a
@@ -402,7 +402,7 @@ user choice.
   Remediation form; plot in `lrlc_decon_plot.py`) sits in the list directly after Overview. It
   holds the step switch, the reference curve and tool presets (with the generic badge), the
   response width, Propose, the response-width sensitivity line, the boundary editor (add,
-  remove, delete or restore a boundary, Reset edits, Use proposal), the window table and the
+  remove, delete or restore a boundary, Reset edits, Apply proposal), the window table and the
   counts. Propose runs in a `QRunnable` (`DeconWorker` in `services/lrlc_service.py`) on a
   snapshot of the well taken on the GUI thread; it writes nothing, and only Apply stores the
   settings and the boundary edits. The step switch is disabled, with the reason, when the
@@ -532,11 +532,29 @@ user choice.
 | Non-blocking warnings (depth-unit ambiguity) | NotificationBanner (warning) |
 | Load notes (files, session restore, tops/core well matching, depth coverage, excluded rows) | One NotificationBanner per load listing every note |
 | Some wells failed in a multi-well run | One NotificationBanner (warning) naming each failed well; a single failed well with no other result still uses the error dialog |
-| Precondition warnings | Prevented by action enablement; otherwise status-bar message |
+| Precondition warnings (no data loaded, a run is needed first) | Prevented by action enablement with a visible reason (4.19); otherwise NotificationBanner (warning), with an action button to the fix where there is one. From the Parameters window: that window's own banner (`MainWindow._params_note`). Never modal. |
 | Failures (parse, merge, analysis, save/load) | `QMessageBox.critical` / `.warning` |
 | Destructive confirmation (New Project with data) | `QMessageBox.question` |
 
-`QMessageBox.information` must not appear anywhere.
+`QMessageBox.information` must not appear anywhere. `QMessageBox.warning` is for a failed
+read or parse only. The banner keeps its last ten messages (**Earlier (n)**), so a message
+replaced by the next one can be read again.
+
+A file read or write on the GUI thread is wrapped in `_wait_cursor()` (`ui/main_window.py`);
+a dialog is never opened inside it.
+
+### 5.1 Wording
+
+| Meaning | Word | Examples | Not |
+|---|---|---|---|
+| Write a computed result (fit, proposal, contact, model output) to the project or a well | **Apply** + what or where | `Apply fit`, `Apply contacts`, `Apply to project`, `Apply proposal`, `Apply to well`, `Apply to wells...` | Use, Accept, Write, Prepare, Store |
+| Results that no longer match the current settings or data | **Out of date**, then a colon and the way to fix it | `Out of date: run the analysis`, `Out of date: retrain`, `Out of date: … Fit again.` | Stale, Needs retraining, refit, Run to update, refresh |
+| A setting changed by the user | written at once, no button | Parameters window, LRLC Screening and Remediation | Apply / Discard for plain settings |
+
+Exceptions, because the meaning differs: **Register model** (adds a trained model to the
+project), **Set here** / **Inherit** (choose the scope a value lives at), **Confirm**
+(fluid defaults: states that typical values are right, writes no result), **Apply to**
+(the scope selector of Remediation). "Stale" stays an internal name in code.
 
 ## 6. Iconography
 

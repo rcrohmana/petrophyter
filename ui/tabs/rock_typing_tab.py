@@ -623,9 +623,9 @@ class RockTypingTab(QWidget):
                 logger.exception("fingerprint check failed")
                 stale = False
             if stale:
-                msg = "Core data changed since this fit; refit."
+                msg = "Out of date: the core data changed since this fit. Fit again."
             elif self._proposal is None and self._fit_settings_differ(defs):
-                msg = "Fit settings changed since this fit; refit."
+                msg = "Out of date: the fit settings changed since this fit. Fit again."
         self.stale_banner.setText(msg)
         self.stale_banner.setVisible(bool(msg))
         scope = (defs or {}).get("fit_scope") if defs else None

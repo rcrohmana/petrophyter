@@ -2,7 +2,7 @@
 Saturation-Height Tab for Petrophyter PyQt
 Fit Leverett J-Sw curves per rock type from core capillary pressure (or from the logs), apply
 them to the project, set the fluid contacts of the active well and estimate its free water
-level. Fit shows results here only; Apply fit and Accept are the explicit writes (they mark the
+level. Fit shows results here only; Apply fit and Apply contacts are the explicit writes (they mark the
 affected wells stale).
 """
 
@@ -377,8 +377,8 @@ class ShfTab(QWidget):
         self.estimate_button = QPushButton("Estimate FWL")
         self.estimate_button.setToolTip(
             "Find the free water level that best reproduces the log Sw with the applied fits, "
-            "for the selected row. Nothing is written until Accept.")
-        self.accept_button = QPushButton("Accept")
+            "for the selected row. Nothing is written until Apply contacts.")
+        self.accept_button = QPushButton("Apply contacts")
         self.accept_button.setToolTip("Store these contacts for the well and mark it stale.")
         row.addWidget(self.estimate_button)
         row.addWidget(self.accept_button)
@@ -603,7 +603,7 @@ class ShfTab(QWidget):
             elif not any((getattr(ds, "shf_contacts", None) or {}).get("default")
                          or (getattr(ds, "shf_contacts", None) or {}).get("zones")
                          for ds in self.model.project.wells):
-                msg = "Set a free water level for the well below, then accept it."
+                msg = "Set a free water level for the well below, then apply the contacts."
             elif any(ds.calculated and ds.stale for ds in self.model.project.wells):
                 msg = "Run Analysis (or Run All Wells) to update the saturation-height Sw."
                 run_all = True
@@ -813,7 +813,7 @@ class ShfTab(QWidget):
             interval = est.interval_ft or [est.fwl_ft, est.fwl_ft]
             self._estimate_text = (
                 f"Estimated FWL {value:.1f} ft ({datum}), interval {interval[0] - shift:.0f} to "
-                f"{interval[1] - shift:.0f} ft, RMSE {est.rmse:.3f}. Press Accept to store it.")
+                f"{interval[1] - shift:.0f} ft, RMSE {est.rmse:.3f}. Press Apply contacts to store it.")
             item = self.contact_table.item(r, 1)
             if item is not None:
                 item.setText(f"{value:.1f}")

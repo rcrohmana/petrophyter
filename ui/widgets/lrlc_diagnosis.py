@@ -111,8 +111,8 @@ class ZonesPanel(QWidget):
 
         self.remedy_group = QGroupBox("Remedy")
         self.remedy_layout = QVBoxLayout(self.remedy_group)
-        self.remedy_note = note("Prepare remediation fills the Remediation panel; nothing is "
-                                "written until you apply it there.")
+        self.remedy_note = note("Apply remedy writes the remedy on the Remediation panel and "
+                                "opens it; the analysis is not run.")
         self.remedy_layout.addWidget(self.remedy_note)
         root.addWidget(self.remedy_group)
 
@@ -263,9 +263,9 @@ class ZonesPanel(QWidget):
             actionable = bool(remedy.get("rt_steps") or remedy.get("qv_source")
                               or remedy.get("sw_basis"))
             if actionable:
-                button = QPushButton("Prepare remediation")
-                button.setToolTip("Fill the Remediation panel with this remedy. Nothing is "
-                                  "written until you apply it there.")
+                button = QPushButton("Apply remedy")
+                button.setToolTip("Write this remedy on the Remediation panel and open it. The "
+                                  "analysis is not run.")
                 zone = res.get("zone")
                 button.clicked.connect(
                     lambda _=False, z=zone, rm=remedy: self.prepare_requested.emit(
@@ -331,10 +331,10 @@ class ThomasStieberPanel(QWidget):
         self.endpoint_table = make_table(TS_COLUMNS)
         root.addWidget(self.endpoint_table)
         buttons = QHBoxLayout()
-        self.prepare_button = QPushButton("Prepare end-points in Remediation")
+        self.prepare_button = QPushButton("Apply end-points")
         self.prepare_button.setToolTip(
-            "Copy the proposal of the selected zone into the Remediation panel. Nothing is "
-            "written until you apply it there.")
+            "Write the proposed end-points of the selected zone on the Remediation panel and "
+            "open it. The analysis is not run.")
         self.prepare_button.clicked.connect(self._on_prepare)
         buttons.addWidget(self.prepare_button)
         buttons.addStretch(1)

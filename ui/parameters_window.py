@@ -30,6 +30,7 @@ from .widgets.parameter_groups import (
     PermParamsGroup, PorosityMethodGroup, ResistivityParamsGroup, ShaleParamsGroup,
     SwirEstimationGroup, SwModelsGroup, TemperatureGroup, VShaleParamsGroup,
 )
+from .widgets.notification_banner import NotificationBanner
 from .widgets.scope_bar import ScopeBar
 from .widgets.uncertainty_params import UncertaintyParamsPage
 from .widgets.zone_grid import ZoneParamGrid
@@ -222,6 +223,9 @@ class ParametersWindow(QDialog):
         main.addWidget(self.page_list)
         main.addWidget(self.stack, 1)
         outer = QVBoxLayout(self)
+        # Notes about an action started in this window are shown here, not behind it.
+        self.banner = NotificationBanner()
+        outer.addWidget(self.banner)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         outer.addWidget(self.scope_bar)
@@ -243,6 +247,10 @@ class ParametersWindow(QDialog):
             self.show()
             self.raise_()
             self.activateWindow()
+
+    def show_note(self, kind: str, message: str):
+        """A note about something done in this window (a Calculate button that found nothing)."""
+        self.banner.show_message(kind, message)
 
     def page_keys(self) -> tuple:
         return tuple(self._rows)

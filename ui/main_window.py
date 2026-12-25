@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, QSettings, QElapsedTimer, QTimer, pyqtSignal
 from datetime import datetime, timezone
+from contextlib import contextmanager
 import functools
 import logging
 
@@ -100,6 +101,17 @@ def _restoring_guard(method):
 
 
 _sanitize_error_detail = sanitize_error_detail
+
+
+@contextmanager
+def _wait_cursor():
+    """A wait cursor around a file read or write that runs on the GUI thread. Nothing that
+    asks the user a question belongs inside: the cursor would sit over the dialog."""
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        yield
+    finally:
+        QApplication.restoreOverrideCursor()
 
 
 def _failure_message(generic: str, detail=None) -> str:
@@ -315,7 +327,7 @@ class MainWindow(QMainWindow):
         self.qc_chip = QLabel()
         self.qc_chip.setObjectName("QcChip")
         self.qc_chip.setVisible(False)
-        self.stale_label = QLabel("Parameters changed — press F5 to update results")
+        self.stale_label = QLabel("Out of date: run the analysis (F5)")
         self.stale_label.setObjectName("StaleLabel")
         self.stale_label.setVisible(False)
         self.statusBar.addPermanentWidget(self.stale_label)
@@ -968,6 +980,14 @@ class MainWindow(QMainWindow):
         self.addToolBar(toolbar)
         self.main_toolbar = toolbar
 
+    def _params_note(self, message: str, kind: str = "warning"):
+        """A note about an action of the Parameters window: shown in that window while it is
+        open (the main window's banner would be behind it), else on the main banner."""
+        if self.params_window.isVisible():
+            self.params_window.show_note(kind, message)
+        else:
+            self.show_banner(kind, message)
+
     def show_banner(self, kind: str, message: str, action_text: str = None, on_action=None):
         self.banner.show_message(kind, message, action_text, on_action)
 
@@ -1474,7 +1494,7 @@ class MainWindow(QMainWindow):
 
         active = self.model.active_well
         if active is None or not active.merged:
-            QMessageBox.warning(self, "Warning", "The active well is not a merged well.")
+            self.show_banner("warning", "The active well is not a merged well.")
             return
         file_path, _ = QFileDialog.getSaveFileName(
             self,
@@ -1484,9 +1504,10 @@ class MainWindow(QMainWindow):
         )
 
         if file_path:
-            self.export_service.export_las(
-                active.las_data, active.las_parser.well_info, file_path
-            )
+            with _wait_cursor():
+                self.export_service.export_las(
+                    active.las_data, active.las_parser.well_info, file_path
+                )
 
     # =========================================================================
     # ACTIVE WELL
@@ -1711,10 +1732,9 @@ class MainWindow(QMainWindow):
     def _require_active_well(self, what: str) -> bool:
         if self.model.active_well is not None:
             return True
-        QMessageBox.warning(
-            self, "Warning",
-            f"Load a LAS file first. The {what} are attached to the active well.",
-        )
+        self.show_banner(
+            "warning", f"Load a LAS file first. The {what} are attached to the active well.",
+            "Open LAS File(s)…", self._open_las_dialog)
         return False
 
     def _on_tops_file_selected(self, file_path: str):
@@ -1728,7 +1748,9 @@ class MainWindow(QMainWindow):
         try:
             tops = FormationTops()
             with open(file_path, "rb") as f:
-                if tops.read_tops_from_buffer(f):
+                with _wait_cursor():
+                    read = tops.read_tops_from_buffer(f)
+                if read:
                     if tops.well_column:
                         self._import_multi_well("tops", file_path)
                         return
@@ -1787,7 +1809,9 @@ class MainWindow(QMainWindow):
             handler = CoreDataHandler()
             depth_unit = self.model.core_depth_unit
             with open(file_path, "rb") as f:
-                if handler.read_core_from_buffer(f, depth_unit=depth_unit):
+                with _wait_cursor():
+                    read = handler.read_core_from_buffer(f, depth_unit=depth_unit)
+                if read:
                     if handler.well_col:
                         self._import_multi_well("core", file_path)
                         return
@@ -1829,7 +1853,8 @@ class MainWindow(QMainWindow):
             unit = self.model.core_depth_unit
             handler = PcDataHandler()
             with open(file_path, "rb") as f:
-                ok = handler.read_pc_from_buffer(f)
+                with _wait_cursor():
+                    ok = handler.read_pc_from_buffer(f)
             if ok and handler.well_col:
                 self._import_multi_well("pc", file_path)
                 return
@@ -1837,7 +1862,8 @@ class MainWindow(QMainWindow):
                     and unit in ("M", "FT"):
                 handler = PcDataHandler()
                 with open(file_path, "rb") as f:
-                    ok = handler.read_pc_from_buffer(f, depth_unit=unit)
+                    with _wait_cursor():
+                        ok = handler.read_pc_from_buffer(f, depth_unit=unit)
             if not ok:
                 QMessageBox.warning(
                     self, "Warning",
@@ -2087,9 +2113,8 @@ class MainWindow(QMainWindow):
     def _on_run_analysis(self):
         """Run the active well (always, even when its results are up to date)."""
         if self.model.las_data is None:
-            QMessageBox.warning(
-                self, "Warning", "No data loaded. Please load a LAS file first."
-            )
+            self.show_banner("warning", "No data loaded. Load a LAS file first.",
+                             "Open LAS File(s)…", self._open_las_dialog)
             return
         self._start_runs([self.model.project.active_key], force=True)
 
@@ -2097,15 +2122,15 @@ class MainWindow(QMainWindow):
         """Run every well with data; wells whose parameters are unchanged are skipped."""
         keys = [ds.key for ds in self.model.project.wells if ds.las_data is not None]
         if not keys:
-            QMessageBox.warning(
-                self, "Warning", "No data loaded. Please load a LAS file first."
-            )
+            self.show_banner("warning", "No data loaded. Load a LAS file first.",
+                             "Open LAS File(s)…", self._open_las_dialog)
             return
         self._start_runs(keys, force=False)
 
     def _start_runs(self, keys, force: bool):
         if self._busy:
             return
+        self.lrlc_tab.remediation_form.flush()     # a change still waiting counts for this run
         if self.ml_tab.service.is_busy():
             self.show_banner("warning", "Wait for the machine-learning task to finish before "
                                         "running the analysis.")
@@ -2529,7 +2554,7 @@ class MainWindow(QMainWindow):
     def _on_calculate_rw_rsh(self):
         """Calculate Rw and Rsh from data."""
         if self.model.las_data is None:
-            QMessageBox.warning(self, "Warning", "No data loaded")
+            self._params_note("No data loaded. Load a LAS file first.")
             return
 
         self._sync_model_from_ui()
@@ -2545,12 +2570,12 @@ class MainWindow(QMainWindow):
                 quality=result.get("rw_quality"),
             )
         else:
-            QMessageBox.warning(self, "Warning", "Could not calculate Rw/Rsh from data")
+            self._params_note("Rw and Rsh could not be calculated from the data.")
 
     def _on_calculate_shale(self):
         """Calculate shale parameters from data."""
         if self.model.las_data is None:
-            QMessageBox.warning(self, "Warning", "No data loaded")
+            self._params_note("No data loaded. Load a LAS file first.")
             return
 
         self._sync_model_from_ui()
@@ -2562,9 +2587,7 @@ class MainWindow(QMainWindow):
             self.model.calculated_shale = result
             self.params_window.show_calculated_shale(result)
         else:
-            QMessageBox.warning(
-                self, "Warning", "Could not calculate shale parameters from data"
-            )
+            self._params_note("The shale parameters could not be calculated from the data.")
 
     def _on_apply_shale(self):
         """Apply calculated shale parameters."""
@@ -2592,13 +2615,11 @@ class MainWindow(QMainWindow):
         )
 
         if not self.model.calculated or self.model.results is None:
-            QMessageBox.warning(self, "Warning", "Please run analysis first")
+            self._params_note("Run the analysis first.")
             return
         results = self.model.results
         if "PHIE" not in results.columns:
-            QMessageBox.warning(
-                self, "Warning", "PHIE not calculated. Run analysis first."
-            )
+            self._params_note("PHIE is not calculated. Run the analysis first.")
             return
 
         ds = self.model.active_well
@@ -2667,7 +2688,7 @@ class MainWindow(QMainWindow):
             if zone:
                 widget.show_message(f"Too few PHIE samples in {zone} to estimate.")
             else:
-                QMessageBox.warning(self, "Warning", "Insufficient data for regression")
+                self._params_note("Too few PHIE samples for the regression.")
             return
         C, P, Q = estimate["C"], estimate["P"], estimate["Q"]
         where = f" in {zone}" if zone else ""
@@ -2705,7 +2726,8 @@ class MainWindow(QMainWindow):
     def _on_export_csv(self, file_path: str):
         """Handle CSV export."""
         if self.model.calculated and self.model.results is not None:
-            self.export_service.export_csv(self.model.results, file_path)
+            with _wait_cursor():
+                self.export_service.export_csv(self.model.results, file_path)
 
     def _on_export_excel(self, file_path: str):
         """Handle Excel export."""
@@ -2714,9 +2736,10 @@ class MainWindow(QMainWindow):
             and self.model.results is not None
             and self.model.summary is not None
         ):
-            self.export_service.export_excel(
-                self.model.results, self.model.summary, file_path
-            )
+            with _wait_cursor():
+                self.export_service.export_excel(
+                    self.model.results, self.model.summary, file_path
+                )
 
     # =========================================================================
     # SESSION SAVE/LOAD (v1.2)
@@ -2747,8 +2770,11 @@ class MainWindow(QMainWindow):
             )
         if not file_path:
             return False
-        if not self.session_service.save_session(
-                self.model, file_path, workspace_layout=self.workspace.layout_state()):
+        self.lrlc_tab.remediation_form.flush()     # a change still waiting belongs in the file
+        with _wait_cursor():
+            saved = self.session_service.save_session(
+                self.model, file_path, workspace_layout=self.workspace.layout_state())
+        if not saved:
             QMessageBox.critical(self, "Error", "Failed to save session")
             return False
         self._note_recent(file_path, "session")
@@ -2807,7 +2833,8 @@ class MainWindow(QMainWindow):
             self._load_session_file(file_path)
 
     def _load_session_file(self, file_path: str):
-        session_data = self.session_service.load_session(file_path)
+        with _wait_cursor():
+            session_data = self.session_service.load_session(file_path)
         if not session_data:
             QMessageBox.critical(self, "Error",
                                  self.session_service.last_error or "Failed to load session")

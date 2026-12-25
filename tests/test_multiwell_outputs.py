@@ -966,7 +966,7 @@ def test_excel_with_uncertainty_sheets(tmp_path, model):
     raw = pd.read_excel(path, sheet_name="Uncertainty", header=None)
     head = dict(zip(raw[0][:6], raw[1][:6]))
     assert head["Seed"] == 7 and head["N"] == 20 and head["Sampling"] == "lhs"
-    assert head["Stale"] == "Yes"
+    assert head["Out of date"] == "Yes"
     assert head["Convention"].startswith("P90 = low case")
     assert "porosity" in head["Not varied"]
     table = pd.read_excel(path, sheet_name="Uncertainty", header=7)
@@ -985,7 +985,7 @@ def test_excel_uncertainty_fresh_flag_and_tornado_rows(tmp_path, model):
     ExportService().export_excel_wells(
         model.project.wells, str(path), uncertainty={"result": result, "stale": False})
     raw = pd.read_excel(path, sheet_name="Uncertainty", header=None)
-    assert dict(zip(raw[0][:6], raw[1][:6]))["Stale"] == "No"
+    assert dict(zip(raw[0][:6], raw[1][:6]))["Out of date"] == "No"
     tor = pd.read_excel(path, sheet_name="Tornado")
     assert len(tor) == sum(len(v) for v in result.tornado.values())
     field = tor[(tor["Scope"] == "Field") & (tor["Metric"] == "Net pay (ft)")]

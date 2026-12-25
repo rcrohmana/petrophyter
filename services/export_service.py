@@ -967,7 +967,7 @@ def uncertainty_header_frame(result, stale: bool) -> pd.DataFrame:
     ]
     if getattr(result, "lrlc_laminated", False):
         rows.append(("Rsh", RSH_LAMINATED_NOTE))
-    rows.append(("Stale", "Yes" if stale else "No"))
+    rows.append(("Out of date", "Yes" if stale else "No"))
     return pd.DataFrame(rows, columns=["Item", "Value"])
 
 

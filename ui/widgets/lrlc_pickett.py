@@ -221,7 +221,7 @@ class PickettPanel(QWidget):
         set_status(self.confirm_label, "warning")
         cl.addWidget(self.confirm_label)
         crow = QHBoxLayout()
-        self.confirm_btn = QPushButton("Write to well")
+        self.confirm_btn = QPushButton("Apply to well")
         self.cancel_btn = QPushButton("Cancel")
         crow.addWidget(self.confirm_btn)
         crow.addWidget(self.cancel_btn)

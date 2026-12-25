@@ -1,11 +1,11 @@
 """Rt deconvolution page of the Remediation form.
 
 ``DeconMixin`` is mixed into ``RemediationForm`` and uses its scratch-copy machinery: the controls
-registered here change nothing until Apply. **Propose** runs ``DeconWorker`` (a snapshot of the
+registered here are written by the form. **Propose** runs ``DeconWorker`` (a snapshot of the
 well taken on the GUI thread, the solve on a pool thread) with the page's current values and fills
 the plot and the tables; it writes nothing. Boundary edits re-run the preview in the worker.
-**Use proposal** copies the inputs it ran with and its boundary edits into the pending values, and
-the form's one Apply writes them. The page never runs the analysis.
+**Apply proposal** copies the inputs it ran with and its boundary edits into the values, and
+the form writes them as they are made. The page never runs the analysis.
 """
 
 import logging
@@ -329,9 +329,9 @@ class DeconMixin:
         self.dec_edits_label = note("")
         edit.addWidget(self.dec_edits_label)
         use = QHBoxLayout()
-        self.dec_use_button = QPushButton("Use proposal")
-        self.dec_use_button.setToolTip("Copy the inputs and boundary edits of the proposal into "
-                                       "the settings of this page. Apply writes them.")
+        self.dec_use_button = QPushButton("Apply proposal")
+        self.dec_use_button.setToolTip("Write the inputs and boundary edits of the proposal as "
+                                       "the settings of this page.")
         self.dec_use_button.clicked.connect(self._on_dec_use)
         use.addWidget(self.dec_use_button)
         use.addStretch(1)

@@ -219,7 +219,7 @@ def test_rt_source_lines_and_marked_rt(window, qtbot, run_result):
     assert "RT_SBC" not in ds.lrlc_curves
     assert "RT shoulder-bed mark" in form.pending_label.text()
     with qtbot.waitSignal(tab.stale_requested, timeout=500) as blocker:
-        form.apply_button.click()
+        form._on_apply()
     assert blocker.args == [["WELL:A"]]
     assert ds.lrlc_curves["RT_SBC"] == "RT"
     ds.curve_mapping["RT"] = "RS"                              # remapped: the mark is ignored
@@ -230,7 +230,7 @@ def test_rt_source_lines_and_marked_rt(window, qtbot, run_result):
     assert form.sbc_check.isChecked()
     form.sbc_check.setChecked(False)
     with qtbot.waitSignal(tab.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert "RT_SBC" not in ds.lrlc_curves
 
 
@@ -247,7 +247,7 @@ def test_invasion_corrected_check_sits_under_the_shoulder_bed_one(window, qtbot,
     assert "RT_IC" not in ds.lrlc_curves
     assert "RT invasion-corrected mark" in form.pending_label.text()
     with qtbot.waitSignal(tab.stale_requested, timeout=500) as blocker:
-        form.apply_button.click()
+        form._on_apply()
     assert blocker.args == [["WELL:A"]]
     assert ds.lrlc_curves["RT_IC"] == "RT" and "RT_SBC" not in ds.lrlc_curves
     assert form.ic_note.text() == (
@@ -260,7 +260,7 @@ def test_invasion_corrected_check_sits_under_the_shoulder_bed_one(window, qtbot,
     tab.update_display()
     form.ic_check.setChecked(False)
     with qtbot.waitSignal(tab.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert "RT_IC" not in ds.lrlc_curves
 
 
@@ -299,7 +299,7 @@ def test_guard_status_texts_and_toggle(window, qtbot, run_result):
     assert window.model.project.lrlc["guard"]["enabled"] is not False and seen == []
     assert "The guard is off" in form.guard_status.text()
     with qtbot.waitSignal(tab.stale_requested, timeout=500) as blocker:
-        form.apply_button.click()
+        form._on_apply()
     assert blocker.args == [["WELL:A"]] and seen == [False]
     assert window.model.project.lrlc["guard"]["enabled"] is False
     assert "The guard is off" in form.guard_status.text()
@@ -312,7 +312,8 @@ def test_guard_status_before_a_run(window, qtbot, run_result):
 
 
 # ---- remediation: form --------------------------------------------------------------------
-def test_changing_a_control_writes_nothing(window, qtbot, run_result, monkeypatch):
+def test_changing_a_control_writes_a_moment_later_and_never_runs(window, qtbot, run_result,
+                                                                 monkeypatch):
     ds = make_well(window, run_result)
     tab = enable(window, qtbot)
     monkeypatch.setattr("modules.pipeline.run_pipeline",
@@ -323,12 +324,13 @@ def test_changing_a_control_writes_nothing(window, qtbot, run_result, monkeypatc
     form.controls["pyr_f"].setValue(0.6)
     form.controls["qv_source"].setCurrentIndex(1)
     assert {"phi_max", "pyr_f", "qv_source"} <= form._dirty
-    assert form.apply_button.isEnabled()
-    assert "Not yet written" in form.pending_label.text()
+    assert form._write_timer.isActive()
+    assert "Not written yet" in form.pending_label.text()
     assert (window.model.project.lrlc["params"]["default"], ds.lrlc or {}) == before
-    form.discard_button.click()
-    assert not form._dirty and not form.apply_button.isEnabled()
-    assert form.controls["phi_max"].value() == pytest.approx(0.30)       # the stored value
+    form.flush()
+    assert not form._dirty and not form._has_pending()
+    assert resolve_lrlc(window.model.project.lrlc["params"], ds.lrlc, None)["phi_max"] == 0.31
+    assert form.controls["phi_max"].value() == pytest.approx(0.31)       # the stored value
 
 
 def test_apply_writes_the_scope_and_asks_for_a_recheck(window, qtbot, run_result, monkeypatch):
@@ -342,7 +344,7 @@ def test_apply_writes_the_scope_and_asks_for_a_recheck(window, qtbot, run_result
     form.controls["phi_sh"].setValue(0.09)
     form.scope_combo.setCurrentIndex(form.scope_combo.findData("zone"))
     with qtbot.waitSignal(tab.stale_requested, timeout=500) as blocker:
-        form.apply_button.click()
+        form._on_apply()
     assert blocker.args == [["WELL:A"]]
     assert ds.lrlc["zones"]["UPPER"]["phi_max"] == 0.32 and ds.lrlc["zones"]["UPPER"]["phi_sh"] == 0.09
     assert "default" not in ds.lrlc or "phi_max" not in ds.lrlc["default"]
@@ -352,7 +354,7 @@ def test_apply_writes_the_scope_and_asks_for_a_recheck(window, qtbot, run_result
     form.controls["pyr_f"].setValue(0.5)
     form.scope_combo.setCurrentIndex(form.scope_combo.findData("project"))
     with qtbot.waitSignal(tab.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert window.model.project.lrlc["params"]["default"]["pyr_f"] == 0.5
 
 
@@ -364,7 +366,7 @@ def test_apply_refuses_a_broken_rule_with_a_message(window, qtbot, run_result):
     form.controls["phi_sh"].setValue(0.31)                    # within 0.02 of phi_max
     emitted = []
     tab.stale_requested.connect(emitted.append)
-    form.apply_button.click()
+    form._on_apply()
     assert emitted == [] and not ds.lrlc
     assert "Nothing was written" in form.result_label.text()
 
@@ -376,7 +378,7 @@ def test_apply_writes_the_switches_through_settings(window, qtbot, run_result):
     form.ts_check.setChecked(True)
     assert window.model.project.lrlc["thomas_stieber"]["enabled"] is False   # not yet written
     with qtbot.waitSignal(tab.stale_requested, timeout=500) as blocker:
-        form.apply_button.click()
+        form._on_apply()
     assert window.model.project.lrlc["thomas_stieber"]["enabled"] is True
     assert blocker.args == [["WELL:A"]]
 
@@ -387,7 +389,7 @@ def test_prepare_remedy_fills_the_form_without_writing(window, qtbot, run_result
     panel = tab.zones_panel
     tab.select_zone("UPPER")
     buttons = [b for b in panel.findChildren(type(tab.enable_button))
-               if b.text() == "Prepare remediation"]
+               if b.text() == "Apply remedy"]
     assert buttons
     buttons[0].click()
     form = tab.remediation_form
@@ -401,7 +403,7 @@ def test_prepare_remedy_fills_the_form_without_writing(window, qtbot, run_result
     assert window.model.project.lrlc["params"]["default"] == {"phi_max": 0.3, "phi_sh": 0.08}
     assert "Thomas-Stieber on" in form.pending_label.text()
     with qtbot.waitSignal(tab.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert ds.lrlc["zones"]["UPPER"]["rt_steps"] == ["laminated"]
     assert "rt_steps" not in (ds.lrlc.get("default") or {})
     assert resolve_lrlc({}, ds.lrlc, "UPPER")["sw_basis"] == "sand"

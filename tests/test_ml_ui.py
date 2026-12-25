@@ -332,7 +332,7 @@ def test_restore_offers_retraining_and_lists_the_specs(qtbot, window, tmp_path, 
     assert "need retraining" in banner.message_label.text()
     assert banner.action_btn.text() == "Retrain 1 ML model (about 15 s)"
     tab = window.ml_tab
-    assert _status_texts(tab) == ["Needs retraining"]
+    assert _status_texts(tab) == ["Out of date: retrain"]
     assert window.model.project.ml_models == {}
 
 
@@ -448,7 +448,7 @@ def test_interpreted_property_task_trains_from_the_last_run(qtbot, window):
     assert len(tab.card_view.plot.figure.axes) == 2            # regression plots
     # The labels are the training wells' results: a parameter change there makes it stale.
     window.model.rw = window.model.rw * 2
-    assert svc.status_of(window.model, mid) == "Stale"
+    assert svc.status_of(window.model, mid) == "Out of date"
     # Back to imputation: the log curves are offered again.
     tab.set_task("impute")
     assert tab.target_combo.itemData(0) == "NPHI"

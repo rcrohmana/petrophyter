@@ -17,8 +17,8 @@ import numpy as np
 from modules.ml.features import DERIVED_TYPES, Domain, FeatureSpec, is_synthetic
 
 STATUS_TRAINED = "Trained"
-STATUS_NEEDS_RETRAINING = "Needs retraining"
-STATUS_STALE = "Stale"
+STATUS_NEEDS_RETRAINING = "Out of date: retrain"
+STATUS_STALE = "Out of date"
 STATUS_DISPLAY = "Display only"
 
 

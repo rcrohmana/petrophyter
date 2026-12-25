@@ -1293,7 +1293,7 @@ class DiagnosticsTab(QWidget):
         """Muted hint when the current settings differ from the last run."""
         active = self.model.project.active
         stale = bool(self.model.calculated and active is not None and active.stale)
-        self.shale_hint.setText("Current settings differ — Run to update" if stale else "")
+        self.shale_hint.setText("Out of date: run the analysis" if stale else "")
 
     # A section that the active well cannot fill is emptied, so it never shows the plots and
     # tables of the well that was active before.

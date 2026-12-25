@@ -57,7 +57,7 @@ CUTOFF_PARAMS = (
     ("vsh_cutoff", "Vsh cutoff"), ("phi_cutoff", "PHIE cutoff"), ("sw_cutoff", "Sw cutoff"),
 )
 HINT_NO_RUN = "Run to see the parameters used"
-HINT_STALE = "Current settings differ — Run to update"
+HINT_STALE = "Out of date: run the analysis"
 _MAX_TABLE_ROWS = 10
 STATE_ROLE = Qt.ItemDataRole.UserRole + 1     # "warning" | "info" on a zone row
 _STATE_COLORS = {"warning": "warning", "info": "text_muted"}
@@ -611,7 +611,7 @@ class SummaryTab(QWidget):
                     "left out. N/G = total Net / total Gross; Avg PHIE and Avg Sw "
                     "are weighted by each well's net pay thickness.")
             elif ds is not None and ds.stale:
-                tooltips[(len(rows) - 1, 1)] = "Results are out of date; re-run the analysis."
+                tooltips[(len(rows) - 1, 1)] = "Out of date: run the analysis."
             elif ds is not None and ds.error:
                 tooltips[(len(rows) - 1, 1)] = str(ds.error)
             if show_zones and ds is not None and ds.summary and ds.calculated:

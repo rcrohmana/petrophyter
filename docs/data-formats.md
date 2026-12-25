@@ -34,7 +34,7 @@ The elastic flag expects the sonic curves (`DT` and `DTS`) in us/ft; a curve in 
 
 ## Mud values in the LAS header *(v1.13.0)*
 
-The radial invasion step can use the mud-filtrate resistivity `Rmf` as a lower bound for the flushed-zone resistivity. When the LAS header holds these values, they are read at load and offered as a proposal in the Workbench (**Header: Rmf 0.35 ohm.m at 68 degF.**, with **Use header Rmf**); nothing is applied until you use the button and press Apply. The header is searched in the well section and then in the parameter section.
+The radial invasion step can use the mud-filtrate resistivity `Rmf` as a lower bound for the flushed-zone resistivity. When the LAS header holds these values, they are read at load and offered as a proposal in the Workbench (**Header: Rmf 0.35 ohm.m at 68 degF.**, with **Apply header Rmf**); nothing is applied until you use the button and press Apply. The header is searched in the well section and then in the parameter section.
 
 | Value | Header mnemonics | Unit |
 |---|---|---|

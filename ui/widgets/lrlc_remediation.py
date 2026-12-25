@@ -13,7 +13,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 import numpy as np
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -149,6 +149,7 @@ SETTING_SECTION = {"ts_enabled": "laminated", "vpyr_enabled": "pyrite", "rt_fall
                    "rt_sbc": "rt_source", "rt_ic": "rt_source", "guard_enabled": "rt_source"}
 SETTING_MARKERS = {"rt_sbc": "RT_SBC", "rt_ic": "RT_IC"}
 PROJECT_SETTINGS = ("ts_enabled", "vpyr_enabled", "guard_enabled")
+WRITE_DELAY_MS = 400
 SCOPE_NOTE = {
     "zone": "Written to this well for the chosen zone.",
     "well": "Written as the default of this well.",
@@ -244,14 +245,14 @@ class _ListRow(QWidget):
 
 
 class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
-    """The Remediation panel: header (Apply to, Apply, Discard), the corrections list and the
+    """The Remediation panel: header (Apply to), the corrections list and the
     selected correction's page; every page edits the same scratch copy. Public:
     ``set_context``, ``prepare``, ``scroll_target``, ``show_section``, ``current_section``."""
 
     stale_requested = pyqtSignal(list)
     navigate_requested = pyqtSignal(str)
     panel_requested = pyqtSignal(str, str)  # another LRLC panel and section, e.g. Screening > Curves
-    guard_changed = pyqtSignal(bool)        # the shoulder-bed guard was written by Apply
+    guard_changed = pyqtSignal(bool)        # the shoulder-bed guard was written
     applied = pyqtSignal(list)              # keys written
     decon_proposed = pyqtSignal()           # a deconvolution proposal arrived from the worker
 
@@ -263,6 +264,14 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         self._zones: List[str] = []
         self._loading = False
         self._loaded_for = None
+        # One write model for the workbench: a change is written a moment after it is made,
+        # as on Screening and in the Parameters window. The short wait gathers the changes of
+        # one action (a typed number, a proposal that sets several fields) into one write.
+        self._writing = False
+        self._write_timer = QTimer(self)
+        self._write_timer.setSingleShot(True)
+        self._write_timer.setInterval(WRITE_DELAY_MS)
+        self._write_timer.timeout.connect(self._on_apply)
         self._dirty: set = set()
         self._step_toggles: Dict[str, bool] = {}
         self._settings: Dict[str, Any] = {}
@@ -370,12 +379,6 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         self.scope_combo.setMaximumWidth(260)
         self.scope_combo.currentIndexChanged.connect(lambda _i: self._on_scope_changed())
         row.addWidget(self.scope_combo)
-        self.apply_button = QPushButton("Apply")
-        self.apply_button.clicked.connect(self._on_apply)
-        row.addWidget(self.apply_button)
-        self.discard_button = QPushButton("Discard changes")
-        self.discard_button.clicked.connect(self._on_discard)
-        row.addWidget(self.discard_button)
         texts = QVBoxLayout()
         texts.setSpacing(0)
         self.pending_label = note("")
@@ -491,7 +494,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         proposal = QHBoxLayout()
         self.proposal_label = note("")
         proposal.addWidget(self.proposal_label, 1)
-        self.use_proposal_button = QPushButton("Use proposal")
+        self.use_proposal_button = QPushButton("Apply proposal")
         self.use_proposal_button.clicked.connect(self._on_use_proposal)
         proposal.addWidget(self.use_proposal_button)
         proposal.addStretch(0)
@@ -547,7 +550,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         row = QHBoxLayout()
         self.cec_label = note("")
         row.addWidget(self.cec_label, 1)
-        self.use_cec_button = QPushButton("Use core CEC")
+        self.use_cec_button = QPushButton("Apply core CEC")
         self.use_cec_button.clicked.connect(self._on_use_cec)
         row.addWidget(self.use_cec_button)
         v.addLayout(row)
@@ -583,6 +586,8 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         new_zone = zone or None
         target = (getattr(ds, "key", None), new_zone)
         moved = self._loaded_for != target
+        if moved:
+            self.flush()        # a change still waiting belongs to the well and zone it was made in
         reload = moved or not self._has_pending()
         dropped = moved and self._loaded_for is not None and self._has_pending()
         old_zone = self.zone
@@ -892,13 +897,24 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         pending += [SETTING_LABELS[k] for k in sorted(self._settings)]
         if self._dec_edits is not None:
             pending.append(KEY_LABELS["dec_edits"])
-        self.apply_button.setEnabled(bool(pending) and self.model is not None)
-        self.discard_button.setEnabled(bool(pending))
         scope = self.scope_combo.currentData()
         self.pending_label.setText(
-            ("Not yet written: " + ", ".join(pending) + ". " + SCOPE_NOTE[scope]) if pending
-            else "Changes on every page are written together by Apply. " + SCOPE_NOTE[scope])
+            ("Not written yet: " + ", ".join(pending) + ". " + SCOPE_NOTE[scope]) if pending
+            else "Changes are written as you make them. " + SCOPE_NOTE[scope])
         self._update_list_states()
+        if pending and self.model is not None and not self._loading and not self._writing:
+            self._write_timer.start()
+
+    def flush(self):
+        """Write what is waiting now (the well, zone or tool is about to change)."""
+        waiting = self._write_timer.isActive()
+        self._write_timer.stop()
+        if waiting and self.model is not None and self._has_pending():
+            self._on_apply()
+
+    def hideEvent(self, event):
+        self.flush()
+        super().hideEvent(event)
 
     def _section_pending(self, key) -> bool:
         if self._dirty & self._section_keys.get(key, set()):
@@ -943,13 +959,6 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
             return [self.ds.key] if self.ds is not None else []
         return list(self.model.project.keys())
 
-    def _on_discard(self):
-        self._clear_pending()
-        self.result_label.setText("")
-        self._load_values()
-        self._refresh_info()
-        self._update_state()
-
     def _write_setting(self, name, value, level) -> bool:
         if name in SETTING_KEYS:
             block, key = SETTING_KEYS[name]
@@ -984,8 +993,18 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         return LrlcService.apply_remediation(self.model, level, zone, values, self.ds), False
 
     def _on_apply(self):
-        if self.model is None or not self._has_pending():
+        """Write the waiting changes at the chosen scope. A set that breaks a rule is not
+        written and stays shown, with the rule, until it is corrected."""
+        self._write_timer.stop()
+        if self.model is None or not self._has_pending() or self._writing:
             return
+        self._writing = True
+        try:
+            self._write_pending()
+        finally:
+            self._writing = False
+
+    def _write_pending(self):
         level, zone = self._target()
         values: Dict[str, Any] = {}
         for key in self._dirty:
@@ -1029,7 +1048,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
             return
         if refused:
             self.result_label.setText(
-                "Written: " + ", ".join(wrote) + f". The other changes are still pending: {rule}.")
+                "Written: " + ", ".join(wrote) + f". The other changes are not written: {rule}.")
             set_status(self.result_label, "warning")
         else:
             tail = ("; tool and solver settings as the default of this well"
@@ -1104,7 +1123,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         self.chain_table_note.setVisible(bool(steps))
         specs, _unknown = chain.resolve_steps(self._displayed_steps())
         where = zone_title(self.zone) if self.zone else OTHER_ZONES
-        after = " after Apply" if self._step_toggles else ""
+        after = " after the write" if self._step_toggles else ""
         self.sw_reads_label.setText(f"Sw reads{after}: {chain.chain_path(specs)} ({where})")
         self._info_sbc()
         self._info_guard()

@@ -404,11 +404,15 @@ def test_tops_attach_to_the_active_well_only(two_wells, tmp_path):
 
 
 def test_tops_and_core_are_refused_without_a_well(window, monkeypatch):
-    warned = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[2]))
+    boxes = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: boxes.append(a[2]))
     window._on_tops_file_selected("nothing.txt")
+    assert "Load a LAS file first" in window.banner.message_label.text()
+    assert window.banner.action_btn.text() == "Open LAS File(s)…"
+    window.banner.clear()
     window._on_core_file_selected("nothing.txt")
-    assert len(warned) == 2 and all("Load a LAS file first" in w for w in warned)
+    assert "Load a LAS file first" in window.banner.message_label.text()
+    assert boxes == []                               # a note, not a box to click away
 
 
 def test_new_project_clears_every_well(two_wells, monkeypatch):

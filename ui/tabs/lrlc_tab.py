@@ -210,7 +210,7 @@ class LrlcTab(QWidget):
         self.guidance_label.setVisible(False)
         row.addWidget(self.guidance_label)
         self.run_all_button = QPushButton("Run All Wells")
-        self.run_all_button.setToolTip("Run the analysis for every well to refresh LRLC results.")
+        self.run_all_button.setToolTip("Out of date: run the analysis for every well.")
         self.run_all_button.setVisible(False)
         self.run_all_button.clicked.connect(self.run_all_requested.emit)
         row.addWidget(self.run_all_button)
@@ -697,7 +697,7 @@ class LrlcTab(QWidget):
     def _render_guidance(self, *_):
         stale = any(ds.calculated and ds.stale for ds in self.model.project.wells)
         show = self._enabled() and stale
-        self.guidance_label.setText("Run the analysis to refresh LRLC results" if show else "")
+        self.guidance_label.setText("Out of date: run the analysis" if show else "")
         self.guidance_label.setVisible(show)
         self.run_all_button.setVisible(show)
         self.run_all_button.setEnabled(not self._batch_running)

@@ -144,7 +144,7 @@ The current session format version is **2.9** (written only when a mapped RT is 
 
 **Unsaved changes** *(v1.7.1)*. An asterisk at the start of the window title marks changes since the last save or load. Closing the window, loading a session, or starting a new project with unsaved changes asks Save, Discard, or Cancel. Loading a session clears the mark; New Project clears it and forgets the current file. Loading a format 1.x session (parameters only) leaves the project unsaved with no current file, so Save asks for a new file instead of overwriting the old one. The mark and the current file are not stored in the session.
 
-A session never restores results. After loading a 1.x session, wells whose effective parameters changed are marked stale until you run the analysis again.
+A session never restores results. After loading a 1.x session, wells whose effective parameters changed are marked out of date until you run the analysis again.
 
 ## Workflow
 
@@ -154,6 +154,6 @@ A session never restores results. After loading a 1.x session, wells whose effec
 
 See the [User Guide](user-guide.md#sessions) for how sessions fit into the overall workflow.
 
-**Format 2.11: machine-learning models.** A session is written as format **2.11** only when the project holds a registered model or a setting that uses one. It then stores the description of each model (task, target, features, training wells, settings, validation scores) under `ml`, and per well which filled curves the analysis takes. The trained models themselves are **not saved**: after loading, the models show **Needs retraining** and the load banner offers to retrain them. A project without models is still written in its 2.x format, so older versions open it as before. Format 2.10 is not used.
+**Format 2.11: machine-learning models.** A session is written as format **2.11** only when the project holds a registered model or a setting that uses one. It then stores the description of each model (task, target, features, training wells, settings, validation scores) under `ml`, and per well which filled curves the analysis takes. The trained models themselves are **not saved**: after loading, the models show **Out of date: retrain** and the load banner offers to retrain them. A project without models is still written in its 2.x format, so older versions open it as before. Format 2.10 is not used.
 
 **Opening a 2.11 session in an older version.** Versions 1.11.0 to 1.15.0 load it as a newer minor format, with the note given above, and drop the model descriptions and the per-well choice of filled curves; versions 1.8.0 to 1.10.0 do the same without a note. The older version then runs on the measured curves alone: where a model fed the analysis (a filled curve, ML rock types, ML permeability), its results differ from those of this version. Saving the session there writes it without the models.

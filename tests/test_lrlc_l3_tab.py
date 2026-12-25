@@ -279,8 +279,9 @@ def test_list_rows_show_the_state_of_the_zone(window, qtbot):
     assert rows["rt_source"].state_label.text() == "1 step on"
     form.controls["mn_mode"].setCurrentIndex(form.controls["mn_mode"].findData("curve"))
     assert rows["variable_mn"].state_label.text() == "curve, changed"
-    form.discard_button.click()
-    assert rows["invasion"].state_label.text() == "off"
+    form.flush()                                              # written a moment after the change
+    assert rows["invasion"].state_label.text() == "on"
+    assert rows["variable_mn"].state_label.text() == "curve"
 
 
 def test_pending_change_on_one_tab_shows_in_the_shared_header(window, qtbot):
@@ -290,7 +291,7 @@ def test_pending_change_on_one_tab_shows_in_the_shared_header(window, qtbot):
     tab.show_panel("remediation", "variable_mn")
     combo = form.controls["m_model"]
     combo.setCurrentIndex(1 - combo.currentIndex())
-    assert form.apply_button.isEnabled()
+    assert form._has_pending() and form._write_timer.isActive()
     assert "m model" in form.pending_label.text()
     tab.show_panel("remediation", "invasion")
     spin = form.controls["inv_p"]
@@ -298,14 +299,15 @@ def test_pending_change_on_one_tab_shows_in_the_shared_header(window, qtbot):
     text = form.pending_label.text()
     assert "m model" in text and "Shape exponent" in text
     tab.show_panel("remediation", "rt_source")
-    assert form.apply_button.isEnabled() and form.pending_label.isVisibleTo(form)
+    assert form._has_pending() and form.pending_label.isVisibleTo(form)
     assert form.section_list.isVisibleTo(form)
-    form.discard_button.click()
-    assert not form.apply_button.isEnabled()
+    form.flush()
+    assert not form._has_pending()
+    assert form.pending_label.text().startswith("Changes are written as you make them.")
 
 
 
-def test_controls_change_nothing_until_apply(window, qtbot):
+def test_a_change_is_written_a_moment_after_it_is_made(window, qtbot):
     ds = make_synth_well(window)
     tab = enable(window, qtbot)
     form = tab.remediation_form
@@ -315,9 +317,10 @@ def test_controls_change_nothing_until_apply(window, qtbot):
     form.controls["n_model"].setCurrentIndex(form.controls["n_model"].findData("vsh"))
     form.controls["n_coef"].spins[1].setValue(0.5)
     assert (dict(window.model.project.lrlc["params"]), dict(ds.lrlc or {})) == before
-    assert form.apply_button.isEnabled()
-    with qtbot.waitSignal(form.stale_requested, timeout=500):
-        form.apply_button.click()
+    assert form._write_timer.isActive()                      # one write for the four changes
+    with qtbot.waitSignal(form.stale_requested, timeout=3000):
+        pass                                                 # nobody presses anything
+    assert not form._has_pending()
     prm = resolve_lrlc({}, ds.lrlc, None)
     assert prm["mn_mode"] == "curve" and prm["n_model"] == "vsh"
     assert prm["m_coef"] == [2.3, 0.0, 0.0, 0.0] and prm["n_coef"] == [2.0, 0.5]
@@ -371,14 +374,14 @@ def test_fit_button_shows_the_proposal_and_use_fit_makes_it_pending(window, qtbo
     assert form.mn_use_fit_button.property("variant") in (None, "")   # a Standard button
     assert not ds.lrlc                                        # fitting wrote nothing
     form.mn_use_fit_button.click()
-    assert not ds.lrlc                                        # Use fit writes nothing either
+    assert not ds.lrlc                                        # Apply fit writes nothing either
     assert {"mn_mode", "m_model", "m_coef", "phi_source"} <= form._dirty
     assert "n_model" not in form._dirty
     assert form.controls["mn_mode"].currentData() == "curve"
     assert form.controls["m_coef"].get()[:3] == pytest.approx(TRUE_COEF, abs=1e-5)
     assert "m coefficients" in form.pending_label.text()
     with qtbot.waitSignal(form.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert stored(window, "mn_mode", ds=ds) == "curve"
     assert stored(window, "m_model", ds=ds) == "formula"
     prop = form._mn_proposal
@@ -396,7 +399,7 @@ def test_use_fit_keeps_the_full_precision_of_the_coefficients(window, qtbot):
     prop.fit.coef = [1.912345678, 0.4987654, 0.3012345, 0.0]
     form.mn_use_fit_button.click()
     assert form.controls["m_coef"].get()[0] == pytest.approx(1.912, abs=1e-9)   # shown rounded
-    form.apply_button.click()
+    form._on_apply()
     assert stored(window, "m_coef", ds=ds) == [1.912346, 0.498765, 0.301235, 0.0]
 
 
@@ -408,7 +411,7 @@ def test_editing_a_coefficient_after_use_fit_writes_the_edit(window, qtbot):
     form.mn_use_fit_button.click()
     form.controls["m_coef"].spins[0].setValue(2.05)
     assert form._fit_coef is None
-    form.apply_button.click()
+    form._on_apply()
     assert stored(window, "m_coef", ds=ds)[0] == 2.05
 
 
@@ -488,7 +491,7 @@ def test_tool_change_loads_the_preset_and_custom_writes_radii(window, qtbot):
     form.controls["rmf_temp"].setValue(68.0)
     assert not ds.lrlc
     with qtbot.waitSignal(form.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     prm = resolve_lrlc({}, ds.lrlc, None)
     assert prm["inv_tool"] == "custom" and prm["inv_r50"] == {
         "deep": 95.0, "medium": 70.0 * 0 + 35.0, "shallow": 25.0}
@@ -506,7 +509,7 @@ def test_back_to_a_preset_clears_the_stored_radii_value(window, qtbot):
     tool = form.controls["inv_tool"]
     tool.setCurrentIndex(tool.findData("generic_induction"))
     assert "inv_r50" in form._dirty and form._read_widget("inv_r50") is None
-    form.apply_button.click()
+    form._on_apply()
     assert resolve_lrlc({}, ds.lrlc, None)["inv_r50"] is None
 
 
@@ -777,7 +780,7 @@ def test_remediation_is_one_list_and_one_scrolling_page(window, qtbot):
     stack = form.section_stack
     assert all(isinstance(stack.widget(i), QScrollArea) for i in range(stack.count()))
     assert not hasattr(form, "zone_combo")                    # the LRLC header picks the zone
-    assert form.apply_button.property("variant") in (None, "")
+    assert not hasattr(form, "apply_button") and not hasattr(form, "discard_button")
 
 
 def test_step_switch_is_pending_and_never_copies_a_zone_list_to_the_default(window, qtbot):
@@ -794,9 +797,9 @@ def test_step_switch_is_pending_and_never_copies_a_zone_list_to_the_default(wind
     assert "as the default of this well" in form.step_checks["invasion"].text()
     form.step_checks["invasion"].setChecked(True)
     assert "rt_steps" not in (ds.lrlc.get("default") or {})  # nothing before Apply
-    assert "Sw reads after Apply" in form.sw_reads_label.text()
+    assert "Sw reads after the write" in form.sw_reads_label.text()
     with qtbot.waitSignal(tab.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert ds.lrlc["default"]["rt_steps"] == ["invasion"]     # not UPPER's laminated step
     assert ds.lrlc["zones"]["UPPER"]["rt_steps"] == ["laminated"]
 
@@ -809,11 +812,11 @@ def test_ticking_laminated_also_switches_thomas_stieber_on(window, qtbot):
     form.step_checks["laminated"].setChecked(True)
     assert form.ts_check.isChecked() and form._settings == {"ts_enabled": True}
     assert not window.model.project.lrlc["thomas_stieber"]["enabled"]
-    form.apply_button.click()
+    form._on_apply()
     assert window.model.project.lrlc["thomas_stieber"]["enabled"] is True
 
 
-def test_switching_zone_drops_pending_changes_with_a_note(window, qtbot):
+def test_switching_zone_writes_the_waiting_change_to_the_zone_it_was_made_in(window, qtbot):
     ds = make_synth_well(window)
     tab = enable(window, qtbot)
     form = tab.remediation_form
@@ -821,8 +824,8 @@ def test_switching_zone_drops_pending_changes_with_a_note(window, qtbot):
     form.controls["inv_p"].setValue(3.0)
     assert form._dirty
     tab.select_zone("LOWER")
-    assert not form._dirty and not ds.lrlc
-    assert "Changes not applied for UPPER were discarded." in form.result_label.text()
+    assert not form._dirty
+    assert ds.lrlc["zones"]["UPPER"]["inv_p"] == 3.0 and "LOWER" not in ds.lrlc["zones"]
 
 
 def test_a_refused_set_stays_pending_while_the_switches_are_written(window, qtbot):
@@ -833,12 +836,13 @@ def test_a_refused_set_stays_pending_while_the_switches_are_written(window, qtbo
     form.controls["phi_sh"].setValue(0.31)                    # breaks the end-point rule
     form.guard_check.setChecked(False)
     with qtbot.waitSignal(tab.guard_toggled, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert window.model.project.lrlc["guard"]["enabled"] is False
     assert not ds.lrlc
-    assert {"phi_max", "phi_sh"} <= form._dirty and form.apply_button.isEnabled()
+    assert {"phi_max", "phi_sh"} <= form._dirty and form._has_pending()
     assert form.controls["phi_sh"].value() == pytest.approx(0.31)
-    assert "still pending" in form.result_label.text()
+    assert "not written" in form.result_label.text()
+    assert not form._write_timer.isActive()                  # no retry until something changes
 
 
 def test_missing_curves_show_one_warning_with_a_link_to_screening(window, qtbot):

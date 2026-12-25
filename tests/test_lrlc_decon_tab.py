@@ -14,6 +14,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QMessageBox
 
 from models.project import WellDataset
+from modules.lrlc.config import resolve_lrlc
 from modules.lrlc import chain
 from modules.lrlc.config import WELL_ONLY_KEYS
 from modules.lrlc.decon import GENERIC_RESPONSES
@@ -100,8 +101,8 @@ def test_the_page_is_in_the_list_after_the_overview_with_its_state(page):
     assert row.state_label.text() == "off"
     form.step_checks["decon"].setChecked(True)
     assert row.state_label.text() == "on, changed"
-    form.discard_button.click()
-    assert row.state_label.text() == "off"
+    form.flush()                                             # written a moment after the change
+    assert row.state_label.text() == "on"
 
 
 def test_step_labels_and_page_texts_agree():
@@ -174,13 +175,12 @@ def test_propose_and_use_proposal_change_no_model_state(page, qtbot, monkeypatch
     assert ds.results is None or True
 
 
-def test_use_proposal_fills_the_pending_values_including_the_edits(page, qtbot):
+def test_apply_proposal_writes_its_inputs_and_the_boundary_edits(page, qtbot):
     window, _tab, form, ds = page
-    form.controls["dec_fwhm_ft"].setValue(3.0)
-    form.discard_button.click()
     form.controls["dec_fwhm_ft"].setValue(3.5)
     propose(qtbot, form)
-    form.discard_button.click()                  # the proposal outlives the pending values
+    form.controls["dec_fwhm_ft"].setValue(4.0)   # the proposal keeps the inputs it ran with
+    form.flush()
     assert form.controls["dec_fwhm_ft"].value() == 4.0
     with qtbot.waitSignal(form.decon_proposed, timeout=WAIT_MS):
         assert form.add_boundary(1031.0)
@@ -189,10 +189,13 @@ def test_use_proposal_fills_the_pending_values_including_the_edits(page, qtbot):
     assert form.controls["dec_fwhm_ft"].value() == 3.5
     assert form._dec_edits == {"add": [1031.0], "remove": []}
     assert "Boundary edits" in form.pending_label.text()
-    assert form.apply_button.isEnabled()
+    assert form._write_timer.isActive()
     assert form._list_rows["decon"].state_label.text().endswith("changed")
-    assert ds.lrlc in (None, {}, ds.lrlc) and "dec_edits" not in (
-        (ds.lrlc or {}).get("default") or {})
+    form.flush()
+    assert not form._has_pending()
+    stored = resolve_lrlc(window.model.project.lrlc["params"], ds.lrlc, form.zone)
+    assert stored["dec_fwhm_ft"] == 3.5
+    assert stored["dec_edits"] == {"add": [1031.0], "remove": []}
 
 
 # ---- boundary edits --------------------------------------------------------------------------
@@ -263,7 +266,7 @@ def test_apply_writes_the_zone_keys_to_the_zone_and_the_tool_keys_to_the_well(pa
     form.controls["dec_solver"].setCurrentIndex(form.controls["dec_solver"].findData("mult"))
     assert "FWHM" in form.pending_label.text() and "Largest change" in form.pending_label.text()
     with qtbot.waitSignal(form.stale_requested, timeout=500) as signal:
-        form.apply_button.click()
+        form._on_apply()
     assert signal.args[0] == [ds.key]
     zone = ds.lrlc["zones"]["UPPER"]
     default = ds.lrlc["default"]
@@ -271,19 +274,17 @@ def test_apply_writes_the_zone_keys_to_the_zone_and_the_tool_keys_to_the_well(pa
     assert default["dec_fwhm_ft"] == 3.0 and default["dec_solver"] == "mult"
     assert not set(zone) & set(WELL_ONLY_KEYS)
     assert "tool and solver settings as the default of this well" in form.result_label.text()
-    assert not form.apply_button.isEnabled()
+    assert not form._has_pending()
     assert form.controls["dec_fwhm_ft"].value() == 3.0       # shown from the well default
 
 
-def test_apply_at_the_well_and_project_scope_and_discard(page, qtbot):
+def test_apply_at_the_well_and_project_scope(page, qtbot):
     window, _tab, form, ds = page
-    form.controls["dec_fwhm_ft"].setValue(2.5)
-    form.discard_button.click()
-    assert form.controls["dec_fwhm_ft"].value() == 4.0 and not form.apply_button.isEnabled()
+    assert not hasattr(form, "apply_button") and not hasattr(form, "discard_button")
     form.controls["dec_fwhm_ft"].setValue(2.5)
     form.scope_combo.setCurrentIndex(form.scope_combo.findData("project"))
     with qtbot.waitSignal(form.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert window.model.project.lrlc["params"]["default"]["dec_fwhm_ft"] == 2.5
     assert "default" not in (ds.lrlc or {}) or "dec_fwhm_ft" not in ds.lrlc["default"]
 
@@ -295,7 +296,7 @@ def test_apply_writes_the_boundary_edits_to_the_well_default(page, qtbot):
         assert form.add_boundary(1031.0)
     form.dec_use_button.click()
     with qtbot.waitSignal(form.stale_requested, timeout=500):
-        form.apply_button.click()
+        form._on_apply()
     assert ds.lrlc["default"]["dec_edits"] == {"add": [1031.0], "remove": []}
     assert form._dec_edits is None
 
@@ -342,7 +343,7 @@ def test_misfit_warning_is_automatic_at_twice_the_noise(page):
     assert box.spin.value() == pytest.approx(0.10)
     assert form._read_widget("dec_misfit_warn") is None
     form.step_checks["decon"].setChecked(True)
-    form.apply_button.click()
+    form._on_apply()
     assert ds.lrlc["default"].get("dec_misfit_warn") is None
     assert ds.lrlc["default"]["dec_noise_rel"] == 0.05
     # unticking keeps the automatic value as the start and writes a number
@@ -350,10 +351,10 @@ def test_misfit_warning_is_automatic_at_twice_the_noise(page):
     assert box.spin.isEnabled() and form._read_widget("dec_misfit_warn") == pytest.approx(0.10)
     box.spin.setValue(0.2)
     assert "Misfit warning" in form.pending_label.text()
-    form.apply_button.click()
+    form._on_apply()
     assert ds.lrlc["default"]["dec_misfit_warn"] == 0.2
     box.auto.setChecked(True)
-    form.apply_button.click()
+    form._on_apply()
     assert ds.lrlc["default"].get("dec_misfit_warn") is None
     assert form.dec_advanced.changed_count() == 1          # only the noise differs from the default
 
@@ -372,8 +373,8 @@ def test_advanced_is_folded_until_a_value_differs_from_the_default(page):
     form.controls["dec_solver"].setCurrentIndex(form.controls["dec_solver"].findData("mult"))
     assert adv.header.text() == "Advanced settings (2 changed)"
     assert adv.is_expanded() and adv.body.isVisibleTo(form)
-    form.discard_button.click()
-    assert adv.header.text() == "Advanced settings"
+    form.flush()                                             # written: still not the default
+    assert adv.header.text() == "Advanced settings (2 changed)"
 
 
 def test_a_stored_advanced_value_opens_the_fold_at_load(page):
@@ -422,7 +423,7 @@ def test_the_step_box_is_disabled_with_the_reason_when_the_guard_is_on_and_rt_is
     form.guard_check.setChecked(False)
     assert check.isEnabled() and "(guard off)" in form.dec_guard_label.text()
     form.guard_check.setChecked(True)
-    form.discard_button.click()
+    form.sbc_check.setChecked(False)
     assert check.isEnabled()
 
 
@@ -601,8 +602,8 @@ def test_the_overview_gains_the_decon_column_and_sw_reads_follow(page):
     assert "Deconvolution" not in [form.other_steps_box.itemAt(i).widget().text()
                                    for i in range(form.other_steps_box.count())]
     form.step_checks["decon"].setChecked(True)
-    assert form.sw_reads_label.text().startswith("Sw reads after Apply: RT_DECON")
-    form.apply_button.click()
+    assert form.sw_reads_label.text().startswith("Sw reads after the write: RT_DECON")
+    form._on_apply()
     assert form.sw_reads_label.text().startswith("Sw reads: RT_DECON")
     rows = {form.chain_table.item(r, 0).text(): r for r in range(form.chain_table.rowCount())}
     assert form.chain_table.item(rows["UPPER"], 2).text() == "on"

@@ -184,7 +184,8 @@ def test_stale_results_cannot_drive_perm_or_export(window, monkeypatch):
     window._on_export_csv("stale.csv")
     window._on_export_excel("stale.xlsx")
 
-    assert warnings == ["Please run analysis first"]
+    assert warnings == []                            # a note on the banner, not a box
+    assert window.banner.message_label.text() == "Run the analysis first."
     assert csv_calls == [] and excel_calls == []
 
 
@@ -688,7 +689,7 @@ def test_summary_shows_the_cutoffs_of_the_run_with_a_hint_when_settings_changed(
     ds.stale = True
     model.project.well_updated.emit("W:A")
     assert tab.vsh_cutoff_label.text() == "Vsh cutoff: 0.25"       # still the run's value
-    assert tab.cutoff_hint.text() == "Current settings differ — Run to update"
+    assert tab.cutoff_hint.text() == "Out of date: run the analysis"
     assert tab.cutoff_hint.property("status") == "muted"
 
 
@@ -727,7 +728,7 @@ def test_diagnostics_shale_block_reads_the_run_snapshot(qtbot):
     assert tab.shale_hint.text() == ""
     ds.stale = True
     model.project.well_updated.emit("W:A")
-    assert tab.shale_hint.text() == "Current settings differ — Run to update"
+    assert tab.shale_hint.text() == "Out of date: run the analysis"
 
 
 def test_export_run_wells_runs_those_wells_and_returns_to_the_export_tab(window, monkeypatch):

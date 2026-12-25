@@ -147,7 +147,8 @@ def test_stale_banner_after_core_change(qtbot, tab):
     core.data.loc[core.data.index[0], "perm"] *= 3.0
     tab.update_display()
     assert tab.stale_banner.isVisibleTo(tab)
-    assert "refit" in tab.stale_banner.text().lower()
+    assert tab.stale_banner.text().startswith("Out of date: ")
+    assert tab.stale_banner.text().endswith("Fit again.")
 
 
 def test_well_scope_shows_persistent_note(qtbot, tab):

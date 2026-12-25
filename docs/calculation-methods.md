@@ -637,7 +637,7 @@ Qv       = CEC_rock / 100 × rho_g × (1 − PHIT) / PHIT          (meq/mL)
 cec_shale = Σ(CEC × Vsh) / Σ(Vsh²)
 ```
 
-with R² against the mean of the core values. It needs at least `min_pairs` (5) pairs. The Remediation panel shows the proposal and writes it only when you press **Use core CEC** and apply. Vsh from the gamma ray is a proxy for clay capacity; calibrate before relying on the values. References: Waxman and Smits (1968); Hill, Shirley and Klein (1979); Juhasz (1981).
+with R² against the mean of the core values. It needs at least `min_pairs` (5) pairs. The Remediation panel shows the proposal and writes it only when you press **Apply core CEC** and apply. Vsh from the gamma ray is a proxy for clay capacity; calibrate before relying on the values. References: Waxman and Smits (1968); Hill, Shirley and Klein (1979); Juhasz (1981).
 
 ### Sand basis for Sw
 
@@ -791,7 +791,7 @@ Points outside the porosity window 0.03 to 0.60, with missing values, or with `R
 | `c0`, `c2` | Vsh spread of at least 0.10, and 30 points |
 | `c0`, `c1`, `c2` | both spreads, and 45 points |
 
-That is 15 points for each free coefficient. A coefficient whose normal equation is singular is fixed at 0 and the status says so. The coefficients are kept inside their allowed ranges. The standard errors are approximate (from the final robust weights). The result reports the points used and left out, the free coefficients, the RMSE in `ln Rt`, the RMSE, bias and R² of the fitted against the observed `m` (points with φ up to 0.5), the porosity, Vsh and `m` ranges, and a status: **ok**, **insufficient points**, **phi range too small, c1 fixed**, **vsh range too small, c2 fixed** or **implausible m**. If more than 5 % of the wet points get a fitted `m` outside the clip range, the status is **implausible m** and the fit cannot be applied. The fit is a proposal: **Use fit** copies Curve mode, the formula model, the coefficients and the porosity source into the pending settings, and nothing is stored until **Apply** writes them to the scope you chose. The `n` model is never changed.
+That is 15 points for each free coefficient. A coefficient whose normal equation is singular is fixed at 0 and the status says so. The coefficients are kept inside their allowed ranges. The standard errors are approximate (from the final robust weights). The result reports the points used and left out, the free coefficients, the RMSE in `ln Rt`, the RMSE, bias and R² of the fitted against the observed `m` (points with φ up to 0.5), the porosity, Vsh and `m` ranges, and a status: **ok**, **insufficient points**, **phi range too small, c1 fixed**, **vsh range too small, c2 fixed** or **implausible m**. If more than 5 % of the wet points get a fitted `m` outside the clip range, the status is **implausible m** and the fit cannot be applied. The fit is a proposal: **Apply fit** copies Curve mode, the formula model, the coefficients and the porosity source into the pending settings, and nothing is stored until **Apply** writes them to the scope you chose. The `n` model is never changed.
 
 ### Monte Carlo
 

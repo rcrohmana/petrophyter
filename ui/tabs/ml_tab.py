@@ -789,7 +789,7 @@ class MLTab(QWidget):
             if prefix in svc.stale_outputs(self.model, ds):
                 stale += 1
         text = ", ".join(names)
-        return f"{text} (stale: re-apply)" if stale else text
+        return f"{text} (out of date: apply again)" if stale else text
 
     def selected_model_id(self) -> Optional[str]:
         data = self._selected()

@@ -1,9 +1,9 @@
 """Variable m/n and Radial invasion sections of the Remediation form.
 
 ``MnInvasionMixin`` is mixed into ``RemediationForm`` and uses its scratch-copy machinery: the
-controls registered here change nothing until Apply. The m fit is a proposal; **Use fit** copies
+controls registered here are written by the form. The m fit is a proposal; **Apply fit** copies
 it into the pending values (curve mode, the formula model, the coefficients and the porosity),
-which the form's one Apply writes. The invasion plots read the last run; nothing here runs the
+which the form writes as they are made. The invasion plots read the last run; nothing here runs the
 analysis.
 """
 
@@ -226,10 +226,10 @@ class MnInvasionMixin:
         self.mn_fit_button = QPushButton("Fit m to the wet points")
         self.mn_fit_button.clicked.connect(self._on_mn_fit)
         fit_row.addWidget(self.mn_fit_button)
-        self.mn_use_fit_button = QPushButton("Use fit")
+        self.mn_use_fit_button = QPushButton("Apply fit")
         self.mn_use_fit_button.setToolTip(
             "Copy the fit into the settings below (curve mode, formula, coefficients, "
-            "porosity). Apply writes them.")
+            "porosity) and write them.")
         self.mn_use_fit_button.clicked.connect(self._on_mn_use_fit)
         fit_row.addWidget(self.mn_use_fit_button)
         fit_row.addStretch(1)
@@ -393,7 +393,7 @@ class MnInvasionMixin:
         if fit.m_range:
             parts.append(f"fitted m {fmt(fit.m_range[0], 2)} to {fmt(fit.m_range[1], 2)}")
         self.mn_fit_stats.setText("; ".join(parts) + ".")
-        text = fit.message or ("Usable: Use fit copies it into the settings below."
+        text = fit.message or ("Usable: Apply fit writes it as the settings below."
                                if fit.apply_allowed else fit.status)
         self.mn_fit_status.setText(f"Status: {fit.status}. {text}")
         set_status(self.mn_fit_status, "success" if fit.apply_allowed else "warning")
@@ -418,8 +418,6 @@ class MnInvasionMixin:
         self._fit_coef = coef
         self._refresh_info()
         self._update_state()
-        self.result_label.setText("The fit is in the settings below. Apply writes it.")
-        set_status(self.result_label, "accent")
 
     def _clip(self, key: str):
         block = self.model.project.lrlc.get("variable_mn") or {} if self.model else {}
@@ -530,7 +528,7 @@ class MnInvasionMixin:
         row = QHBoxLayout()
         self.header_label = note("")
         row.addWidget(self.header_label, 1)
-        self.header_button = QPushButton("Use header Rmf")
+        self.header_button = QPushButton("Apply header Rmf")
         self.header_button.clicked.connect(self._on_use_header_rmf)
         row.addWidget(self.header_button)
         left.addLayout(row)
