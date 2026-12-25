@@ -442,6 +442,8 @@ user choice.
 - The tools are sub-windows of a `QMdiArea` in tabbed view, frameless, so the workspace looks
   like the tab widget: tabs keep their own width, the selected tab has the 2 px `accent`
   underline, and a 1 px `border` line runs under the tab bar (`QMdiArea QTabBar`).
+- Each tab carries the icon of its tool from the registry, the same icon as its Tools menu
+  entry, in both presentations; `Workspace.refresh_theme` sets them again on a theme change.
 - A lazy tool is redrawn when it is dirty and visible. Visible means: its sub-window is shown,
   not minimised and, in tabbed view, it is the open tool.
 - Choosing a tab does not move the keyboard focus into the tool.

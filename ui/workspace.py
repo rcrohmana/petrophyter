@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from themes.colors import get_color
+from themes.icon_loader import get_icon
 
 
 @dataclass(frozen=True)
@@ -163,18 +164,28 @@ class Workspace(QWidget):
 
     def refresh_theme(self):
         self._mdi.setBackground(QBrush(QColor(get_color("bg_base"))))
+        # Icons are coloured for the theme when they are made, so they are set again.
+        for tool_id, window in self._windows.items():
+            window.setWindowIcon(get_icon(TOOL_BY_ID[tool_id].icon))
+        for index in range(self._tabs.count()):
+            tool_id = self.id_of(self._tabs.widget(index))
+            self._tabs.setTabIcon(index, get_icon(TOOL_BY_ID[tool_id].icon))
 
     def _place(self, tool_id: str):
         """Put a tool's widget into the present presentation."""
         widget, title = self._widgets[tool_id], TOOL_BY_ID[tool_id].title
+        # Each tab carries the icon of its tool. Without one, a sub-window shows the
+        # application icon, the same on every tab.
+        icon = get_icon(TOOL_BY_ID[tool_id].icon)
         if self._classic:
-            self._tabs.addTab(widget, title)
+            self._tabs.addTab(widget, icon, title)
             return
         window = _ToolWindow()
         # In tabbed view the tab is the title; a frame would only draw a border round the tool.
         window.setWindowFlags(Qt.WindowType.SubWindow | Qt.WindowType.FramelessWindowHint)
         window.setWidget(widget)
         window.setWindowTitle(title)
+        window.setWindowIcon(icon)
         self._mdi.addSubWindow(window)
         self._windows[tool_id] = window
         widget.setVisible(tool_id == self._current)

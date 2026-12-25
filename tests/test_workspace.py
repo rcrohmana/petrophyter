@@ -185,3 +185,26 @@ def test_the_main_window_keeps_no_tab_widget(qtbot):
     assert [window.workspace.widget(t.id) for t in TOOLS] == [
         getattr(window, f"{t.id}_tab") for t in TOOLS]
     assert window.workspace.current() == "qc"
+
+
+def test_every_tab_carries_the_icon_of_its_tool_and_follows_the_theme(ws):
+    from PyQt6.QtWidgets import QTabBar
+    from themes.colors import get_current_theme, set_current_theme
+    from themes.icon_loader import get_icon
+
+    def pixels(icon):
+        image = icon.pixmap(16, 16).toImage()
+        return bytes(image.constBits().asarray(image.sizeInBytes()))
+
+    bar = [b for b in ws.findChildren(QTabBar) if b.count() == len(TOOLS)][0]
+    start = get_current_theme()
+    try:
+        for theme in ("light", "dark"):
+            set_current_theme(theme)
+            ws.refresh_theme()
+            shown = [pixels(bar.tabIcon(i)) for i in range(bar.count())]
+            assert shown == [pixels(get_icon(t.icon)) for t in TOOLS]
+            assert len(set(shown)) == len(TOOLS)            # no two tabs share an icon
+    finally:
+        set_current_theme(start)
+        ws.refresh_theme()
