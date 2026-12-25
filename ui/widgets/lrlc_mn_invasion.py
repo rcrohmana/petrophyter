@@ -443,7 +443,8 @@ class MnInvasionMixin:
         n = flat.get("n")
         self.scoped_m_label.setText(
             f"Zone values: m {fmt(m, 3)}, n {fmt(n, 3)}. They are used where the curve cannot "
-            "be evaluated and as the constant n." if m is not None else "")
+            "be evaluated and as the constant n." if m is not None
+            else "This zone has no m value, so c0 cannot be set to it.")
         self.set_c0_button.setEnabled(m is not None)
         preset = flat.get("lithology_preset") or "unknown"
         if self._read_widget("m_model") == "shell":

@@ -228,3 +228,24 @@ def test_machine_learning_buttons_have_a_visible_reason(window):
     assert "has finished" in tab.action_reason.text()
     tab.set_batch_running(False)
     assert tab.action_reason.text().startswith("Train a model, or select one")
+
+
+# ---- the smaller buttons ----
+@pytest.mark.parametrize("name", ["rock_tab", "shf_tab", "lrlc_tab"])
+def test_run_all_wells_in_a_tool_says_that_the_analysis_is_running(window, name):
+    tab = getattr(window, name)
+    tab.set_batch_running(True)
+    assert not tab.run_all_button.isEnabled()
+    assert tab.run_all_button.text() == "Analysis is running…"
+    tab.set_batch_running(False)
+    assert tab.run_all_button.isEnabled() and tab.run_all_button.text() == "Run All Wells"
+
+
+def test_contacts_without_a_well_say_what_is_missing(window):
+    tab = window.shf_tab
+    tab._render_datum_state()
+    assert not tab.estimate_button.isEnabled() and not tab.accept_button.isEnabled()
+    assert tab.contact_status.text() == "Open a LAS file to set the contacts of a well."
+    _well(window)
+    tab._render_datum_state()
+    assert tab.contact_status.text() != "Open a LAS file to set the contacts of a well."

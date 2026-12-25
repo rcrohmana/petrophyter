@@ -74,6 +74,9 @@ class ApplyDialog(QDialog):
         self.preview_button = QPushButton("Preview")
         self.preview_button.clicked.connect(self.preview)
         v.addWidget(self.preview_button)
+        self.preview_reason = note("", "muted")     # why Preview cannot be pressed
+        self.preview_reason.setVisible(False)
+        v.addWidget(self.preview_reason)
         self.preview_table = make_table(PREVIEW_COLUMNS)
         v.addWidget(self.preview_table)
         self.warning_label = note("", "warning")
@@ -176,6 +179,10 @@ class ApplyDialog(QDialog):
         busy = self.service.is_busy()
         self.preview_button.setEnabled(not busy and bool(self.keys()))
         self.preview_button.setToolTip("Another machine-learning task is running" if busy else "")
+        reason = ("Another machine-learning task is running." if busy
+                  else "" if self.keys() else "Tick at least one well to preview.")
+        self.preview_reason.setText(reason)
+        self.preview_reason.setVisible(bool(reason))
 
     def _invalidate(self, *_):
         self._results = {}
@@ -190,6 +197,8 @@ class ApplyDialog(QDialog):
         need = self.confirm_check.isVisible()
         self.apply_button.setEnabled(bool(self._results)
                                      and (not need or self.confirm_check.isChecked()))
+        if not self._results and not self.status_label.text():
+            self.status_label.setText("Preview first: Apply writes the previewed curves.")
 
     # ------------------------------------------------------------------ preview
     def preview(self):

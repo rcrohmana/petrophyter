@@ -661,6 +661,9 @@ class RockTypingTab(QWidget):
         """Run All Wells is unavailable while a batch is running."""
         self._batch_running = bool(running)
         self.run_all_button.setEnabled(not self._batch_running)
+        # The button itself says why it cannot be pressed.
+        self.run_all_button.setText("Analysis is running…" if self._batch_running
+                                    else "Run All Wells")
 
     def _render_enable_hint(self, *_):
         msg, status, run_all = self._guidance()

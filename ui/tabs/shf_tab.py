@@ -121,6 +121,9 @@ def _param_text(fit: ShfFit) -> str:
     return ", ".join(parts)
 
 
+NO_WELL_CONTACT = "Open a LAS file to set the contacts of a well."
+
+
 class ShfTab(QWidget):
     """Saturation-Height tab: controls on the left, plots, fit table and contacts on the right."""
 
@@ -614,6 +617,9 @@ class ShfTab(QWidget):
         """Run All Wells is unavailable while a batch is running."""
         self._batch_running = bool(running)
         self.run_all_button.setEnabled(not self._batch_running)
+        # The button itself says why it cannot be pressed.
+        self.run_all_button.setText("Analysis is running…" if self._batch_running
+                                    else "Run All Wells")
 
     # ---- fits table
     def _shown_fits(self):
@@ -743,7 +749,10 @@ class ShfTab(QWidget):
         if datum == "TVDSS" and not self._kb_ok():
             self.contact_status.setText("KB required for TVDSS")
             set_status(self.contact_status, "warning")
-        elif self.contact_status.text() == "KB required for TVDSS":
+        elif self._ds() is None:
+            self.contact_status.setText(NO_WELL_CONTACT)
+            set_status(self.contact_status, "muted")
+        elif self.contact_status.text() in ("KB required for TVDSS", NO_WELL_CONTACT):
             self.contact_status.setText(self._estimate_text)
             set_status(self.contact_status, "muted")
 
