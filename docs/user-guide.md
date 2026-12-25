@@ -28,13 +28,35 @@ This guide walks through a complete Petrophyter session: loading data, setting p
 
 The main window has five areas:
 
-- **Menu bar.** From left to right: **File**, **Session**, **Analysis**, **Specialized**, **Parameters**, **Corrections**, **View**, and **Help**. **Specialized** holds the [LRLC Workbench](#lrlc-workbench), under **Rt Corrections** shortcuts to the laminated-sand, pyrite and radial invasion corrections, the **Shoulder-bed Guard (laminated zones)** switch and, under **Saturation Tools**, shortcuts to the Rt cutoff overlay, the Saturation-Height tab and the variable m/n tool; **Help → Scientific References…** lists the literature behind the methods.
+- **Menu bar.** From left to right: **File**, **Session**, **Analysis**, **Tools**, **Specialized**, **Parameters**, **Corrections**, **View**, and **Help**. **Tools** opens each of the eleven tools (see [The Tools menu](#the-tools-menu)). **Specialized** holds the [LRLC Workbench](#lrlc-workbench), under **Rt Corrections** shortcuts to the laminated-sand, pyrite and radial invasion corrections, the **Shoulder-bed Guard (laminated zones)** switch and, under **Saturation Tools**, shortcuts to the Rt cutoff overlay and the variable m/n tool; **Help → Scientific References…** lists the literature behind the methods.
 - **Main toolbar.** Four controls on the left: **Open LAS File(s)…**, **Save Session…**, **Parameters Window**, and **Run Analysis**, plus **Run All Wells** once two or more wells are loaded. On the right, a well selector appears once two or more wells are loaded, next to a well indicator that shows a status dot and a summary of the active well such as `Well name · 12,345 rows · 18 curves`, or `No data loaded`.
 - **Data Browser.** A read-only tree on the left that summarizes the loaded well. See [What the Data Browser shows](#what-the-data-browser-shows).
-- **Result tabs.** Ten tabs in the central area: **Data QC**, **Petrophysics**, **Log Display**, **Diagnostics**, **Rock Typing**, **Saturation-Height**, **LRLC Workbench**, **Summary**, **Uncertainty**, and **Export**. A notification banner appears above the tabs when there is something to report.
+- **Workspace.** The central area shows the tools as eleven tabs: **Data QC**, **Petrophysics**, **Log Display**, **Diagnostics**, **Rock Typing**, **Saturation-Height**, **LRLC Workbench**, **Machine Learning**, **Summary**, **Uncertainty**, and **Export**. Click a tab, or open a tool from the **Tools** menu. A notification banner appears above the tabs when there is something to report.
 - **Status bar.** The left side shows the latest message. The right side holds the stale-results label, a progress bar, and the QC chip. See [Running the analysis](#running-the-analysis).
 
 Parameters are not part of the main window. They live in the separate [Parameters window](#the-parameters-window).
+
+### The Tools menu
+
+**Tools** lists every tool, in four groups, each with a shortcut:
+
+| Group | Tool | Shortcut |
+|---|---|---|
+| Data | Data QC | `Ctrl+1` |
+| Results | Petrophysics | `Ctrl+2` |
+| | Log Display | `Ctrl+3` |
+| | Diagnostics | `Ctrl+4` |
+| | Summary | `Ctrl+9` |
+| Specialized | Rock Typing | `Ctrl+5` |
+| | Saturation-Height | `Ctrl+6` |
+| | LRLC Workbench | `Ctrl+7` |
+| | Machine Learning | `Ctrl+8` |
+| | Uncertainty | `Ctrl+0` |
+| Output | Export | `Ctrl+E` |
+
+The digits follow the order of the tabs. Choosing a tool shows it in the workspace; the tool keeps what it showed before.
+
+**View → Classic Tabs** shows the tools in the tab widget of earlier versions instead of the workspace. The two look the same; the setting is there in case the workspace misbehaves on your PC, and it is remembered.
 
 ### Typical workflow
 
@@ -379,7 +401,7 @@ The **Rock Typing** tab turns core porosity and permeability into rock types, wh
 
 ### Saturation-height
 
-The **Saturation-Height** tab (after Rock Typing) turns capillary pressure data into a second water saturation, `SW_SHF`, from the height of each sample above the free water level. It is optional: until you turn on **Compute saturation-height Sw on Run**, no column is added and results, exports and saved sessions are the same as in version 1.9.0. `SW` stays the resistivity result. The equations and their limits are in [Calculation Methods](calculation-methods.md#saturation-height-modelling-v1100).
+The **Saturation-Height** tab (after Rock Typing; **Tools → Saturation-Height**, `Ctrl+6`) turns capillary pressure data into a second water saturation, `SW_SHF`, from the height of each sample above the free water level. It is optional: until you turn on **Compute saturation-height Sw on Run**, no column is added and results, exports and saved sessions are the same as in version 1.9.0. `SW` stays the resistivity result. The equations and their limits are in [Calculation Methods](calculation-methods.md#saturation-height-modelling-v1100).
 
 **Workflow**
 
@@ -402,7 +424,7 @@ The **Saturation-Height** tab (after Rock Typing) turns capillary pressure data 
 
 ### LRLC Workbench
 
-Low-resistivity low-contrast (LRLC) pay is sand that holds hydrocarbons but reads a low resistivity, so a conventional Sw calls it wet. The **LRLC Workbench** tab (after Saturation-Height; **Specialized → LRLC Workbench…**, `Ctrl+L`) screens for such intervals, overlays the resistivity cutoff that the Sw model implies, offers Pickett, Buckles and Thomas-Stieber diagnostics, finds the likely cause of the low resistivity in each zone, and applies and checks the corrections for it. It is optional and off by default. The equations and their limits are in [Calculation Methods](calculation-methods.md#lrlc-screening-and-diagnostics-v1110).
+Low-resistivity low-contrast (LRLC) pay is sand that holds hydrocarbons but reads a low resistivity, so a conventional Sw calls it wet. The **LRLC Workbench** tab (after Saturation-Height; **Tools → LRLC Workbench**, `Ctrl+7`; **Specialized → LRLC Workbench…**, `Ctrl+L`, opens it on the Screening panel) screens for such intervals, overlays the resistivity cutoff that the Sw model implies, offers Pickett, Buckles and Thomas-Stieber diagnostics, finds the likely cause of the low resistivity in each zone, and applies and checks the corrections for it. It is optional and off by default. The equations and their limits are in [Calculation Methods](calculation-methods.md#lrlc-screening-and-diagnostics-v1110).
 
 **Enabling.** Until you press **Enable LRLC analysis** on the placeholder page, no LRLC column is added and results, exports and saved sessions are the same as before. **Disable LRLC analysis** (a check box in the tab header) switches it off again and keeps every LRLC setting. Enabling or disabling marks every well out of date, because the settings are part of the parameter hash. As long as no correction is switched on (an Rt step, a Qv estimate, the sand basis or variable m/n), **LRLC changes no Sw, pay, HCPV, Swirr or permeability value**: it only adds the diagnostic columns below. Switching a correction on is a separate step for each zone in the Remediation panel. A well without a resistivity curve mapped gets no LRLC output and a note.
 
@@ -504,7 +526,7 @@ Each tool has a compact **Method & Reference** strip; on Diagnosis it shows the 
 
 ### Machine Learning
 
-The **Machine Learning** tab (also **Specialized → Machine Learning…**) trains three kinds of model on the wells of the project. All three are optional: a project that uses none of them calculates exactly as before. The tab needs scikit-learn; without it the tab says so and nothing else changes.
+The **Machine Learning** tab (also **Tools → Machine Learning**, `Ctrl+8`) trains three kinds of model on the wells of the project. All three are optional: a project that uses none of them calculates exactly as before. The tab needs scikit-learn; without it the tab says so and nothing else changes.
 
 | Task | What it predicts | How a run can use it |
 |---|---|---|
@@ -644,9 +666,11 @@ Sessions store paths, not the data or the results. Restored wells need a run: pr
 | `Esc` | Stop the running analysis (only while a run is active) | **Analysis → Stop analysis** |
 | `Ctrl+P` | Open the Parameters window | **View → Parameters Window** |
 | `Ctrl+B` | Show or hide the Data Browser | **View → Data Browser** |
-| `Ctrl+L` | Open the LRLC Workbench | Specialized → LRLC Workbench… |
+| `Ctrl+L` | Open the LRLC Workbench on its Screening panel | **Specialized → LRLC Workbench…** |
 
-`F5`, `Ctrl+P`, and `Ctrl+B` work from any window of the application. Other menu items, including **Open Formation Tops…**, **Open Core Data…**, **Merge LAS Files…**, **Save Merged LAS…**, and **Exit**, have no shortcut. The Export tab buttons have no shortcut either.
+Each tool also has a shortcut, `Ctrl+1` to `Ctrl+9`, `Ctrl+0` and `Ctrl+E`; see [The Tools menu](#the-tools-menu).
+
+`F5`, `Ctrl+P`, and `Ctrl+B` work from any window of the application. Other menu items, including **Open Formation Tops…**, **Open Core Data…**, **Save Merged LAS…**, and **Exit**, have no shortcut. The Export tab buttons have no shortcut either.
 
 ## Troubleshooting
 

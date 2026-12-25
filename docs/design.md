@@ -232,7 +232,7 @@ separated by plain hairline rules. License-table HTML takes its border color fro
   `Open LAS File(s)...` link.
 - Selection `accent_subtle`; hover `bg_hover`; unloaded and merged-away sources are muted.
 - Context menus reuse the main window's `QAction` objects (passed in via `set_actions`),
-  chosen per node kind: Open LAS and Merge LAS on well and LAS nodes, Curve Mapping on
+  chosen per node kind: Open LAS on well and LAS nodes, Curve Mapping on
   curve nodes, Open Tops and Analysis Scope on tops, Open Core and Core Matching on core,
   Run Analysis on results. Double-clicking a "Not loaded" tops or core node, or a curve
   node, emits `action_requested(str)` (`open_tops`, `open_core`, `page_curves`).
@@ -351,12 +351,16 @@ user choice.
 
 ### 4.16 Menu bar and the LRLC Workbench
 
-- Menu bar order, left to right: File, Session, Analysis, Specialized, Parameters,
-  Corrections, View, Help (`test_menu_order`). Specialized is created as `Speciali&zed`
+- Menu bar order, left to right: File, Session, Analysis, Tools, Specialized, Parameters,
+  Corrections, View, Help (`test_menu_order`). Tools lists the eleven tools of the registry
+  (`ui/workspace.py`) in four groups split by separators (Data, Results, Specialized, Output),
+  each with the icon and shortcut of the registry (`Ctrl+1` to `Ctrl+9`, `Ctrl+0`, `Ctrl+E`). An
+  entry that only opens a tool belongs in Tools, not in Specialized. View holds the checkable
+  Classic Tabs (`layers`). Specialized is created as `Speciali&zed`
   because `P` belongs to Parameters.
 - Specialized holds LRLC Workbench... (`activity`, `Ctrl+L`), a separator, the Saturation
   Tools submenu (`droplets`, built like the Theme submenu) with Rt Cutoff Overlay...
-  (`scissors`), Saturation-Height (Rt-independent Sw)... (`droplets`) and Variable m/n...,
+  (`scissors`) and Variable m/n...,
   the Rt Corrections submenu with Laminated Sand Rt (Hagiwara)..., Pyrite Correction...,
   Radial Invasion Correction... and Rt Deconvolution... (v1.14.0, opens the Remediation page
   `decon`), a separator and the checkable Shoulder-bed Guard. It lists only entries that
@@ -421,12 +425,28 @@ user choice.
 
 ### 4.17 Machine Learning tab (`ui/tabs/ml_tab.py`)
 
-- Sits between **LRLC Workbench** and **Summary**; also **Specialized → Machine Learning…**. Without scikit-learn the tab shows one placeholder line and the menu entry is disabled with a tooltip.
+- Sits between **LRLC Workbench** and **Summary**; also **Tools → Machine Learning**. Without scikit-learn the tab shows one placeholder line.
 - Left: task, target, training wells, features, model family, the gate text, **Train** and **Cancel**. Right: the model list with a status (Trained, Not registered, Needs retraining, Stale, Display only) and the model card.
 - A disabled **Train** always says why, in the label and the tooltip. Failures and cancels are inline messages; only **Discard** asks for confirmation and lists the settings it resets.
 - Nothing is kept or written implicitly: **Register model** keeps a trained model, **Apply to wells…** writes a prediction, and the choice to use an output in the analysis is a separate control.
 - A modelled curve never looks like a measurement: dashed and labelled *(ML)* in the log views, `SYNTHETIC` in exports. Warning banners on the card (one training well, two folds, weaker than the baseline) use the standard status styles, not colour alone.
 - Training and the analysis do not run at the same time: each disables the other's actions with a tooltip.
+
+### 4.18 Workspace (`ui/workspace.py`)
+
+- The tools (Data QC to Export) are listed in one registry: id, title, icon, shortcut, menu
+  group, and whether the tool is redrawn lazily. A new tool is added there.
+- `Workspace` is the only object that knows how the tools are shown. Other code opens a tool
+  with `workspace.open(tool_id)` and reports changed data with `workspace.mark_dirty(tool_id)`;
+  it never touches a tab bar or a sub-window.
+- The tools are sub-windows of a `QMdiArea` in tabbed view, frameless, so the workspace looks
+  like the tab widget: tabs keep their own width, the selected tab has the 2 px `accent`
+  underline, and a 1 px `border` line runs under the tab bar (`QMdiArea QTabBar`).
+- A lazy tool is redrawn when it is dirty and visible. Visible means: its sub-window is shown,
+  not minimised and, in tabbed view, it is the open tool.
+- Choosing a tab does not move the keyboard focus into the tool.
+- **View > Classic Tabs** swaps the sub-windows for the former `QTabWidget` while the
+  application runs; the tool widgets and their state move with it.
 
 ## 5. Notification policy
 
@@ -457,15 +477,15 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `folder-input` | Load Session |
 | `save` | Save Session; matplotlib toolbar save |
 | `play` | Run Analysis |
-| `merge` | Merge LAS |
 | `download` | Save merged LAS, CSV and Excel export |
 | `layers` | Formation tops |
 | `database` | Core data |
 | `file-text` | LAS file nodes |
 | `activity` | Curve nodes; Specialized > LRLC Workbench; Data Browser "Analyze as LRLC candidate" |
 | `scissors` | Specialized > Saturation Tools > Rt Cutoff Overlay |
-| `droplets` | Specialized > Saturation Tools (submenu and Saturation-Height entry) |
-| `sigma` | Results node, computed curves |
+| `droplets` | Specialized > Saturation Tools (submenu); Tools > Saturation-Height |
+| `sigma` | Results node, computed curves; Tools > Machine Learning |
+| `circle-check`, `calculator`, `spline`, `crosshair`, `mountain`, `file-text`, `percent`, `download` | Tools > Data QC, Petrophysics, Log Display, Diagnostics, Rock Typing, Summary, Uncertainty, Export |
 | `sun`, `moon` | Theme menu items |
 | `panel-left` | View > Data Browser |
 | `sliders-horizontal` | Parameters toolbar button; matplotlib "tune" |

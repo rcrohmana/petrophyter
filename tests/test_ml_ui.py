@@ -85,13 +85,13 @@ def test_tab_sits_between_lrlc_and_summary(window):
     assert window.workspace.is_lazy("ml")
 
 
-def test_specialized_menu_entry_selects_the_tab(window):
-    acts = window._menus["specialized"].actions()
-    action = window.actions_["machine_learning"]
-    guard = window.actions_["lrlc_guard"]
-    assert acts[acts.index(guard) + 1].isSeparator() and acts[acts.index(guard) + 2] is action
-    assert action.text() == "Machine Learning…" and action.isEnabled()
-    assert "machine_learning" in window._action_icons and not action.icon().isNull()
+def test_tools_menu_entry_selects_the_tab(window):
+    action = window.actions_["tool_ml"]
+    assert action in window._menus["tools"].actions()
+    assert action not in window._menus["specialized"].actions()
+    assert action.text() == "Machine Learning" and action.isEnabled()
+    assert action.shortcut().toString() == "Ctrl+8"
+    assert "tool_ml" in window._action_icons and not action.icon().isNull()
     window.workspace.open("qc")
     action.trigger()
     assert window.workspace.current_widget() is window.ml_tab
@@ -114,8 +114,7 @@ def test_placeholder_without_scikit_learn(qtbot, monkeypatch):
     tab = _add_wells(window)
     assert tab.stack.currentIndex() == 0
     assert "scikit-learn is not available in this installation" in tab.placeholder_label.text()
-    action = window.actions_["machine_learning"]
-    assert not action.isEnabled() and "scikit-learn is not installed" in action.toolTip()
+    assert window.actions_["tool_ml"].isEnabled()         # the tool opens and says why
     assert window.workspace.titles().count(
         "Machine Learning") == 1
     monkeypatch.setattr(ml_pkg, "HAS_SKLEARN", True)

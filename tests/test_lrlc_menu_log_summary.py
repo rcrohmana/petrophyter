@@ -49,8 +49,7 @@ def test_specialized_menu_has_rt_corrections_and_guard(window):
                                     window.actions_["rt_invasion"], window.actions_["rt_decon"]]
     assert window.actions_["rt_decon"].text() == "Rt Deconvolution\u2026"
     tools = window.actions_["saturation_tools_menu"].menu().actions()
-    assert tools == [window.actions_["rt_cutoff_overlay"], window.actions_["shf_shortcut"],
-                     window.actions_["variable_mn"]]
+    assert tools == [window.actions_["rt_cutoff_overlay"], window.actions_["variable_mn"]]
     assert window.actions_["variable_mn"].text() == "Variable m/n…"
     assert window.actions_["rt_invasion"].text() == "Radial Invasion Correction…"
     assert window.actions_["rt_laminated"].text() == "Laminated Sand Rt (Hagiwara)…"

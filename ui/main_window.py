@@ -49,7 +49,7 @@ from services.restore_service import RestoreWorker
 from .widgets.about_dialog import AboutDialog
 from .widgets.notification_banner import NotificationBanner
 from .parameters_window import PAGES, ParametersWindow
-from .workspace import TOOLS, Workspace
+from .workspace import TOOL_GROUPS, TOOLS, Workspace
 from .data_browser import DataBrowserPanel
 from themes.tokens import METRICS
 from .widgets.load_summary_dialog import LoadSummaryDialog
@@ -127,6 +127,20 @@ class _WellIndicator(QWidget):
     def set_empty(self):
         self.dot.set_kind("off")
         self.label.setText("No data loaded")
+
+
+def classic_tabs_setting() -> bool:
+    """Whether the tools start in the classic tab widget (View > Classic Tabs).
+
+    The environment variable PETROPHYTER_WORKSPACE (``tabs`` or ``windows``) overrules the saved
+    choice; the test suite uses it to run with either presentation.
+    """
+    forced = os.environ.get("PETROPHYTER_WORKSPACE", "").strip().lower()
+    if forced in ("tabs", "windows"):
+        return forced == "tabs"
+    settings = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
+                         "Petrophyter")
+    return settings.value("ui/classicTabs", False, type=bool)
 
 
 # How long closing the window waits for the wells that are being analysed (ms).
@@ -245,7 +259,7 @@ class MainWindow(QMainWindow):
         content_layout.addWidget(self.banner)
 
         # The workspace shows the tools; nothing else knows how (ui/workspace.py)
-        self.workspace = Workspace()
+        self.workspace = Workspace(classic=classic_tabs_setting())
 
         # Create the tools
         self.qc_tab = QCTab(self.model)
@@ -554,6 +568,12 @@ class MainWindow(QMainWindow):
             self.params_window.open_page(page, show=False)
         self.workspace.open("qc")
 
+    def _on_classic_tabs_toggled(self, checked: bool):
+        """View > Classic Tabs: the former tab widget in place of the workspace windows."""
+        self.workspace.set_classic(checked)
+        QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
+                  "Petrophyter").setValue("ui/classicTabs", bool(checked))
+
     def _toggle_browser(self, checked: bool):
         """Show or hide the left panel (retargeted to the Data Browser in Task 12C)."""
         self.data_browser.setVisible(checked)
@@ -645,12 +665,18 @@ class MainWindow(QMainWindow):
             lambda: self.show_lrlc("remediation", "laminated"))
         act("rt_pyrite", "Pyrite Correction…", "hexagon", None,
             lambda: self.show_lrlc("remediation", "pyrite"))
-        act("machine_learning", "Machine Learning…", "sigma", None, self.show_ml)
         act("lrlc_guard", "Shoulder-bed Guard (laminated zones)", None, None,
             self._on_lrlc_guard_toggled, checkable=True)
         self.actions_["lrlc_guard"].setChecked(True)
-        act("shf_shortcut", "Saturation-Height (Rt-independent Sw)…", "droplets", None,
-            lambda: self.workspace.open("shf"))
+        # One entry per tool (Tools menu), from the registry
+        for tool in TOOLS:
+            act(f"tool_{tool.id}", tool.title, tool.icon, tool.shortcut,
+                lambda _=False, t=tool.id: self.workspace.open(t))
+        act("classic_tabs", "Classic Tabs", "layers", None, self._on_classic_tabs_toggled,
+            checkable=True)
+        self.actions_["classic_tabs"].setChecked(classic_tabs_setting())
+        self.actions_["classic_tabs"].setStatusTip(
+            "Show the tools in the former tab widget instead of the workspace windows")
         for key, title, _menu, icon in PAGES:
             act(f"page_{key}", f"{title}…", icon, None,
                 lambda _=False, k=key: self.params_window.open_page(k))
@@ -695,8 +721,17 @@ class MainWindow(QMainWindow):
         analysis.addAction(self.actions_["stop_uncertainty"])
         analysis.addAction(self.actions_["stop_analysis"])
         self._menus["analysis"] = analysis
+        tools = bar.addMenu("&Tools")
+        self._menus["tools"] = tools
+        for index, group in enumerate(TOOL_GROUPS):
+            if index:
+                tools.addSeparator()
+            for tool in TOOLS:
+                if tool.group == group:
+                    tools.addAction(self.actions_[f"tool_{tool.id}"])
         view = bar.addMenu("&View")
         view.addAction(self.actions_["toggle_browser"])
+        view.addAction(self.actions_["classic_tabs"])
         self._menus["view"] = view
         self._menus["view_theme_sep"] = view.addSeparator()
         analysis.addSeparator()
@@ -714,7 +749,6 @@ class MainWindow(QMainWindow):
         self.actions_["saturation_tools_menu"] = saturation_tools.menuAction()
         saturation_tools.menuAction().setIcon(get_icon("droplets"))
         saturation_tools.addAction(self.actions_["rt_cutoff_overlay"])
-        saturation_tools.addAction(self.actions_["shf_shortcut"])
         saturation_tools.addAction(self.actions_["variable_mn"])
         rt_corrections = specialized.addMenu("Rt Corrections")
         self._action_icons["rt_corrections_menu"] = "waves-horizontal"
@@ -726,12 +760,6 @@ class MainWindow(QMainWindow):
         rt_corrections.addAction(self.actions_["rt_decon"])
         specialized.addSeparator()
         specialized.addAction(self.actions_["lrlc_guard"])
-        specialized.addSeparator()
-        specialized.addAction(self.actions_["machine_learning"])
-        ml_action = self.actions_["machine_learning"]
-        ml_action.setEnabled(ml_available())
-        if not ml_available():
-            ml_action.setToolTip("scikit-learn is not installed (see Installation)")
         for key, _title, menu, _icon in PAGES:
             if key == "rock":
                 menus[menu].addSeparator()  # Basic | Advanced split (spec §2.2)
@@ -1064,6 +1092,7 @@ class MainWindow(QMainWindow):
     def _handle_theme_change(self, theme: str):
         """Refresh widgets when theme changes."""
         self._refresh_action_icons()
+        self.workspace.refresh_theme()
         self.data_browser.refresh_theme()
         self.params_window.refresh_theme()
         self.banner.refresh_theme()
@@ -2276,7 +2305,7 @@ class MainWindow(QMainWindow):
         self.workspace.mark_lazy_dirty(skip=("rock",) if rock_clean else ())
         if rock_clean:
             self.rock_tab.update_active_well()
-        self.workspace.refresh_current()
+        self.workspace.refresh_visible()
         self.summary_tab.update_display()
         self.export_tab.update_display()
 

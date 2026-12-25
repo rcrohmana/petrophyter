@@ -310,8 +310,8 @@ def test_show_lrlc_forwards_panel_section_zone(window, qtbot):
 # ---- menus ---------------------------------------------------------------------------------
 def test_specialized_menu_entries_and_order(window):
     titles = [a.text().replace("&", "") for a in window.menuBar().actions()]
-    assert titles == ["File", "Session", "Analysis", "Specialized", "Parameters", "Corrections",
-                      "View", "Help"]
+    assert titles == ["File", "Session", "Analysis", "Tools", "Specialized", "Parameters",
+                      "Corrections", "View", "Help"]
     menu = window._menus["specialized"]
     assert menu.title() == "Speciali&zed"
     acts = menu.actions()
@@ -320,10 +320,10 @@ def test_specialized_menu_entries_and_order(window):
     sub = window.actions_["saturation_tools_menu"]
     assert acts[2] is sub and sub.text() == "Saturation Tools"
     assert sub.menu().actions() == [window.actions_["rt_cutoff_overlay"],
-                                    window.actions_["shf_shortcut"], window.actions_["variable_mn"]]
+                                    window.actions_["variable_mn"]]
     help_actions = [a for a in window.menuBar().actions() if a.text() == "&Help"][0].menu().actions()
     assert window.actions_["references"] in help_actions
-    for key in ("lrlc_workbench", "rt_cutoff_overlay", "shf_shortcut", "saturation_tools_menu",
+    for key in ("lrlc_workbench", "rt_cutoff_overlay", "tool_shf", "saturation_tools_menu",
                 "references"):
         assert key in window._action_icons and not window.actions_[key].icon().isNull()
 
@@ -335,7 +335,7 @@ def test_ctrl_l_and_menu_actions_route(window, qtbot):
     window.workspace.open("qc")
     window.actions_["rt_cutoff_overlay"].trigger()
     assert window.workspace.current_widget() is window.lrlc_tab
-    window.actions_["shf_shortcut"].trigger()
+    window.actions_["tool_shf"].trigger()
     assert window.workspace.current_widget() is window.shf_tab
 
 

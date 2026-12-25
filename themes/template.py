@@ -90,6 +90,8 @@ QCheckBox:disabled, QRadioButton:disabled { color: $text_disabled; }
 /* ============ Tabs ============ */
 QTabWidget::pane { border: none; border-top: 1px solid $border; background-color: $bg_base; }
 QTabBar { background: transparent; }
+/* The workspace: tool windows of a QMdiArea in tabbed view look like the tab widget */
+QMdiArea QTabBar { border-bottom: 1px solid $border; }
 QTabBar::tab { background: transparent; border: none; padding: $space_sm $space_lg;
                color: $text_secondary; border-bottom: 2px solid transparent; }
 QTabBar::tab:hover { color: $text_primary; }

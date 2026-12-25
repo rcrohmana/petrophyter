@@ -48,6 +48,9 @@ def test_guide_documents_the_machine_learning_tab():
     text = _read(GUIDE)
     assert "### Machine Learning" in text
     assert "Needs retraining" in text
-    assert "Specialized → Machine Learning…" in text
-    assert "Machine Learning\u2026" in _read(MAIN_WINDOW) or "Machine Learning…" in _read(MAIN_WINDOW)
+    assert "Tools → Machine Learning" in text
+    assert "### The Tools menu" in text and "View → Classic Tabs" in text
+    from ui.workspace import TOOLS
+    for tool in TOOLS:                      # every tool and its shortcut is in the guide
+        assert f"| {tool.title} | `{tool.shortcut}` |" in text, tool.title
 
