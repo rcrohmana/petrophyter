@@ -13,7 +13,7 @@ import numpy as np
 
 from models.app_model import AppModel
 from services.analysis_service import AnalysisWorker
-from tests.golden.cases import CASES, apply_to_model, build_case
+from tests.golden.cases import CASES, ML_CASES, apply_to_model, build_case, build_ml_model
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -24,6 +24,10 @@ def run_worker(name, data, mapping, params, tops):
     model.curve_mapping = mapping
     model.formation_tops = tops
     apply_to_model(model, name, params)
+    return run_model(model)
+
+
+def run_model(model):
     out, errors = [], []
     worker = AnalysisWorker(model)
     worker.signals.completed.connect(lambda r, s: out.append((r, s)))
@@ -42,8 +46,11 @@ def _json_default(value):
 
 
 def main(names=None):
-    for name in names or CASES:
-        results, summary = run_worker(name, *build_case(name))
+    for name in names or [*CASES, *ML_CASES]:
+        if name in ML_CASES:
+            results, summary = run_model(build_ml_model(name))
+        else:
+            results, summary = run_worker(name, *build_case(name))
         results.to_csv(HERE / f"{name}.results.csv", float_format="%.17g")
         (HERE / f"{name}.summary.json").write_text(
             json.dumps(summary, indent=1, sort_keys=True, default=_json_default) + "\n"

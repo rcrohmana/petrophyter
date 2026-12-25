@@ -35,6 +35,43 @@ _TOOLBAR_ICONS = {
     "subplots": "settings-2",
 }
 
+
+def ml_segments(flag) -> list:
+    """``(first, last)`` row runs where the ML flag is 2 (outside the training range)."""
+    flag = np.nan_to_num(np.asarray(flag, dtype=float), nan=0.0) == 2
+    runs, start = [], None
+    for i, on in enumerate(flag):
+        if on and start is None:
+            start = i
+        elif not on and start is not None:
+            runs.append((start, i - 1))
+            start = None
+    if start is not None:
+        runs.append((start, len(flag) - 1))
+    return runs
+
+
+def _plot_ml_curve(ax, data, depth, ctype: str) -> bool:
+    """Draw ``<ctype>_ML`` dashed in the curve's colour, labelled (ML); hatch flag-2 intervals.
+
+    A modelled curve must never look like a measurement. Returns whether anything was drawn.
+    """
+    column = f"{ctype}_ML"
+    if column not in data.columns:
+        return False
+    values = pd.to_numeric(data[column], errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(values).any():
+        return False
+    depth = np.asarray(depth, dtype=float)
+    ax.plot(values, depth, color=get_plot_color(ctype), linewidth=1.0, linestyle="--",
+            label=f"{ctype} (ML)")
+    flag_column = f"{column}_FLAG"
+    if flag_column in data.columns:
+        for first, last in ml_segments(data[flag_column].to_numpy()):
+            ax.axhspan(depth[first], depth[last], facecolor="none", hatch="////",
+                       edgecolor=get_plot_color(ctype), alpha=0.35, linewidth=0.0)
+    return True
+
 class _ChromeCanvas(FigureCanvas):
     """Canvas that re-applies theme chrome to titles, labels and legends before drawing."""
 
@@ -1111,6 +1148,7 @@ class TripleComboPlot(PlotWidget):
                 linestyle="-",
                 label="NPHI",
             )
+            _plot_ml_curve(ax3, data, depth, "NPHI")
             ax3.set_xlim(0.45, -0.15)  # Reversed scale
             ax3.set_xlabel("NPHI (v/v)", fontsize=LABEL_SIZE, color=get_plot_color("NPHI"))
             ax3.tick_params(axis="x", colors=get_plot_color("NPHI"))
@@ -1129,6 +1167,7 @@ class TripleComboPlot(PlotWidget):
                 linestyle="-",
                 label="RHOB",
             )
+            _plot_ml_curve(ax3_rhob, data, depth, "RHOB")
             ax3_rhob.set_xlim(1.95, 2.95)  # Standard scale
             ax3_rhob.set_xlabel("RHOB (g/cc)", fontsize=LABEL_SIZE, color=get_plot_color("RHOB"))
             ax3_rhob.tick_params(axis="x", colors=get_plot_color("RHOB"))

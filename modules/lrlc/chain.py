@@ -130,6 +130,8 @@ class ChainOutput:
 
 STEPS: Dict[str, StepSpec] = {}
 DERIVES: Dict[str, DeriveSpec] = {}
+# Steps that model a tool response; they leave a sample that is not a measurement unchanged.
+MEASUREMENT_ONLY = ("decon", "invasion")
 
 
 def register(spec: StepSpec) -> None:
@@ -256,7 +258,13 @@ def _exec_step(spec: StepSpec, cur: np.ndarray, ctx: ChainContext, prm: dict, fa
     n = len(ctx.rows)
     res = spec.fn(cur.copy(), ctx, step_params(prm, spec))
     out = np.array(res.rt_out, dtype=float)
-    vm = np.asarray(res.valid_mask, dtype=bool)
+    vm = np.array(res.valid_mask, dtype=bool)
+    if ctx.data_mask is not None and spec.name in MEASUREMENT_ONLY and out.shape == (n,):
+        # Not a measurement (a modelled RT): a step that models a tool response does not run
+        # there; the sample keeps the value it came in with.
+        skip = ~np.asarray(ctx.data_mask, dtype=bool) & np.isfinite(cur)
+        out[skip] = cur[skip]
+        vm[skip] = True
     if out.shape != (n,) or vm.shape != (n,):
         raise ValueError(f"step {spec.name!r} must return {n} values (got {out.shape}, {vm.shape})")
     elig = np.isfinite(cur)

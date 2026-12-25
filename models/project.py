@@ -17,6 +17,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from modules.las_utils import normalize_well_name, well_key
 from modules.shf_config import shf_defaults
 from modules.lrlc.config import lrlc_defaults
+from modules.ml.config import ml_defaults
 from modules.uncertainty import UncertaintyConfig
 
 
@@ -39,6 +40,7 @@ class WellDataset:
         "calculated_shale", "shale_method_used", "calculated_rw",
         "calculated_rsh", "calculated_C", "calculated_P", "calculated_Q",
         "run_params_hash", "error", "run_time", "last_run",
+        "ml_outputs", "ml_applied",
     )
 
     def __init__(self, key: str = "", display_name: str = ""):
@@ -86,6 +88,10 @@ class WellDataset:
         # assignments {role: mnemonic or None}. Inputs, so kept out of DERIVED_FIELDS.
         self.lrlc: Dict = {}
         self.lrlc_curves: Dict[str, Optional[str]] = {}
+        # ML: which filled curves the analysis uses, {curve type: {"model_id": str}} for NPHI,
+        # RHOB and DT only. An input (saved, kept out of DERIVED_FIELDS). The predictions
+        # themselves (ml_outputs, ml_applied) are derived and never saved.
+        self.ml_inputs: Dict[str, dict] = {}
         self.curve_mapping: Dict[str, str] = default_curve_mapping()
         self.analysis_mode = "Whole Well"
         self.selected_formations: List[str] = []
@@ -129,6 +135,10 @@ class WellDataset:
         # The last successful run's {"params", "state", "tops"} for the change summary
         # and Revert (U12); not saved, so a loaded session has none.
         self.last_run = None
+        # ML predictions for this well (DEPTH + *_ML columns on the las_data rows) and, per
+        # output prefix, the record of the model and options that produced them. Derived.
+        self.ml_outputs = None
+        self.ml_applied = {}
         self.stale = False
 
     @property
@@ -197,6 +207,10 @@ class Project(QObject):
         self.shf = shf_defaults()
         # LRLC settings (modules.lrlc.config).
         self.lrlc = lrlc_defaults()
+        # ML: model specs and settings (modules.ml.config); the fitted estimators live beside
+        # them in memory only and are never saved.
+        self.ml = ml_defaults()
+        self.ml_models: Dict[str, object] = {}
 
     # ---- access ----
     def __len__(self) -> int:
@@ -305,5 +319,7 @@ class Project(QObject):
         self.uncertainty_result = None
         self.shf = shf_defaults()
         self.lrlc = lrlc_defaults()
+        self.ml = ml_defaults()
+        self.ml_models = {}
         self.wells_changed.emit()
         self.active_well_changed.emit("")

@@ -241,6 +241,10 @@ def effective_sw(swt, phit, phie):
     return swe
 
 
+# Sw difference below which a Swirr estimate and the measured Sw count as equal.
+SW_TIE_TOLERANCE = 1e-9
+
+
 class PetrophysicsCalculator:
     """
     Petrophysics calculations engine.
@@ -267,6 +271,10 @@ class PetrophysicsCalculator:
         Args:
             data: DataFrame containing log curves
         """
+        # Samples where an input of the run is modelled (ML fill); None without one.
+        # Detections are not evaluated there; well-level estimators leave them out.
+        self.detect_exclude = None
+        self.estimate_exclude = None
         self.data = data.copy()
         self.results = pd.DataFrame(index=data.index)
         if "DEPTH" in data.columns:
@@ -658,6 +666,8 @@ class PetrophysicsCalculator:
             vsh = self.results.get("VSH", self._make_series(0))
         flag = ((phid - phin) >= gas_crossover_min) & (vsh <= gas_vsh_max)
         flag = pd.Series(np.asarray(flag, dtype=bool), index=self.data.index)
+        if self.detect_exclude is not None:
+            flag &= ~np.asarray(self.detect_exclude, dtype=bool)
         self.results["GAS_FLAG"] = flag.astype(int)
         return flag
 
@@ -1787,6 +1797,12 @@ class PetrophysicsCalculator:
         self.results["SWIRR_BUCKLES"] = swirr
         return swirr
 
+    def _estimator_sw(self, sw: pd.Series) -> pd.Series:
+        """``sw`` as a well-level estimator reads it: NaN on the samples it must leave out."""
+        if self.estimate_exclude is None:
+            return sw
+        return sw.mask(np.asarray(self.estimate_exclude, dtype=bool))
+
     def calculate_swirr_clean_zone(
         self,
         sw: pd.Series = None,
@@ -1817,6 +1833,7 @@ class PetrophysicsCalculator:
             vsh = self.results.get("VSH", self._make_series(0.3))
 
         # Identify clean hydrocarbon zones
+        sw = self._estimator_sw(sw)
         clean_hc_zone = (vsh < vsh_threshold) & (sw < sw_threshold)
         sw_valid = sw.dropna()
 
@@ -1864,6 +1881,7 @@ class PetrophysicsCalculator:
             vsh = self.results.get("VSH", self._make_series(0.3))
 
         # Use Sw in relatively clean zones
+        sw = self._estimator_sw(sw)
         clean_mask = vsh < 0.4
 
         if clean_mask.sum() > 0:
@@ -1936,8 +1954,9 @@ class PetrophysicsCalculator:
         }
 
         # Step 1: Try to find Clean Hydrocarbon Zone (Vsh < 10%, Sw < 50%)
+        sw_est = self._estimator_sw(sw)
         clean_hc_zone = (
-            (vsh < vsh_clean_threshold) & (sw < sw_hc_threshold) & (phie > 0.05)
+            (vsh < vsh_clean_threshold) & (sw_est < sw_hc_threshold) & (phie > 0.05)
         )
         clean_hc_count = clean_hc_zone.sum()
         info["clean_hc_zones_found"] = int(clean_hc_count)
@@ -1968,7 +1987,10 @@ class PetrophysicsCalculator:
         sw_a = np.asarray(sw, dtype=float)
         with np.errstate(invalid="ignore"):
             limited = np.minimum(estimate, sw_a)
-            by_sw = estimate > sw_a
+            # Counted only where the estimate is above Sw by more than rounding: a sample
+            # whose estimate equals its Sw is a tie, and which side the last digit falls on
+            # differs between processors.
+            by_sw = estimate > sw_a + SW_TIE_TOLERANCE
             raised = limited < 0.05
             capped = limited > 0.60
         swirr = pd.Series(np.clip(limited, 0.05, 0.60), index=self.data.index)

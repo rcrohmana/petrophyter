@@ -607,7 +607,7 @@ RHOB              = phi × rho_f + Vma × rho_ma + Vpy × rho_py + Vsh × rho_sh
 PEF × RHOB        = phi × U_f  + Vma × U_ma  + Vpy × U_py  + Vsh × U_sh
 ```
 
-`U_f` is the fluid value (`u_fluid`, 0.4), `U_ma = PEF_ma × rho_ma`, `U_py = PEF_py × rho_py`, `U_sh = PEF_sh × rho_sh`. Pyrite and matrix defaults are 4.99 g/cc with PEF 16.97, and 2.65 g/cc (the zone matrix density) with PEF 1.81; the shale density is the zone shale density with PEF 3.4. The fluid density is the run's fluid density. If the 3 × 3 end-point matrix has a condition number above 10⁴ the zone gets no `VPYR` and a warning. A sample needs RHOB, PEF (0 to `pef_max`, default 25) and Vsh. A negative `Vpy` below −`neg_tol` (0.01) is left empty, a negative one within the tolerance is set to 0, and a `Vpy` above `vpyr_max` (0.25) is left empty; each is counted. A `Vpy` within ±10⁻¹² of zero is rounding noise of the solve: it is set to 0 and not counted, so the counts are the same on every computer. The other method, **Constant VPYR**, uses one value per zone (`pyr_vpyr`) and needs no PEF.
+`U_f` is the fluid value (`u_fluid`, 0.4), `U_ma = PEF_ma × rho_ma`, `U_py = PEF_py × rho_py`, `U_sh = PEF_sh × rho_sh`. Pyrite and matrix defaults are 4.99 g/cc with PEF 16.97, and 2.65 g/cc (the zone matrix density) with PEF 1.81; the shale density is the zone shale density with PEF 3.4. The fluid density is the run's fluid density. If the 3 × 3 end-point matrix has a condition number above 10⁴ the zone gets no `VPYR` and a warning. A sample needs RHOB, PEF (0 to `pef_max`, default 25) and Vsh. A negative `Vpy` below −`neg_tol` (0.01) is left empty, a negative one within the tolerance is set to 0, and a `Vpy` above `vpyr_max` (0.25) is left empty; each is counted. A `Vpy` within ±10⁻⁹ of zero is rounding noise of the solve: it is set to 0 and not counted, so the counts are the same on every computer. The other method, **Constant VPYR**, uses one value per zone (`pyr_vpyr`) and needs no PEF.
 
 Limits: barite mud, siderite and other heavy minerals raise PEF without pyrite, and a PEF measured on a pad is a pad-contact measurement. Where pyrite is present the density porosity is biased low; the run notes this for the net reservoir.
 
@@ -1110,6 +1110,46 @@ each well and each zone.
 One-at-a-time ignores interactions between parameters and any correlation. As a cross-check, the Monte Carlo
 sample gives the Spearman rank correlation between each parameter's draws and the field value of the metric
 over all realisations (positive: a larger offset gives a larger result).
+
+## Machine Learning *(v2.0.0)*
+
+Three optional tools trained on the wells of the project. None changes a result unless its output is used in the analysis.
+
+**Training data.**
+
+| Task | One row is | Target | Leaves out |
+|---|---|---|---|
+| Log imputation | a log sample with every feature and the target present | the measured curve | samples with a missing feature |
+| Permeability | a core plug matched to the log within the core match distance | log10 of core permeability | plugs with k ≤ 0, plugs beside a log gap, core on a TVD depth basis |
+| Rock type | a core plug with a rock type under the current definitions | the rock-type class | plugs without a class |
+
+Depth and zone are never features. RT is a feature only when ticked; a model that uses it is marked, because a permeability or rock type predicted from resistivity is not independent of the resistivity Sw.
+
+**Minimum data.** Training is refused below 500 rows for imputation, 30 plugs for permeability, and 30 plugs in at least 2 classes of 8 plugs each for rock types. Above these but below 2000 rows, 100 plugs or 15 plugs per class the card carries a warning.
+
+**Models.** Histogram gradient boosting (default), ridge regression, random forest and k-nearest neighbours, each with fixed settings and a fixed random seed, so the same data gives the same model. Ridge and k-nearest neighbours standardise the features. Permeability is fitted in log10 space and returned in mD.
+
+**Validation.** Never a random split of samples: neighbouring log samples are nearly the same, so a random split scores a model on data it has in effect seen.
+
+- Two or more wells: each well is left out in turn and predicted by a model trained on the others.
+- Eight or more wells: the wells can instead be dealt into folds, whole wells at a time.
+- One well: contiguous depth blocks with a gap between training and test samples. The card says the score is optimistic.
+
+Reported per well and pooled: RMSE, MAE and R² for regression (in log10 for permeability), accuracy, balanced accuracy and the confusion matrix for rock types. Each model is compared with a baseline (ridge on the same features; for permeability also the Timur and Wyllie-Rose values of the last run; for rock types the log cutoffs). A model that does not beat its baseline says so on the card and in the run.
+
+**Range of the training data.** For each feature the 0.5th and 99.5th percentile of the training set, widened by 5 %. A prediction with a feature outside it gets flag 2.
+
+**Flags.** 0 not predicted, 1 predicted, 2 predicted outside the training range or with a missing feature (rock types: also a score below 0.60). The score of a rock type is the model's own, not a calibrated probability.
+
+**A filled curve in the analysis.** `<CURVE>_FILLED` is the measured value where it is finite and `<CURVE>_ML` elsewhere. `ML_INPUT_FLAG` is the highest flag among the filled curves at a sample. On samples with `ML_INPUT_FLAG` above 0:
+
+- the shale point, automatic Rw, Swirr (clean-zone, statistical, hierarchical), the saturation-height fit on log Sw, Thomas-Stieber end-point proposals, the variable-m fit, the Pickett plot and the comparison with core leave the sample out;
+- the gas flag is not set and the porosity uses the combination without gas; the pyrite volume is empty; the elastic attributes are empty; the porosity and Sw criteria of the low-resistivity screening are not evaluable;
+- Vsh, porosity, Sw, permeability, pay and HCPV are calculated on the filled curve.
+
+**Rock types from the classifier.** Among the samples the rock typing settings make eligible, a sample with a classifier label takes it (source `ml`). Core labels are applied afterwards and win. Samples without a label keep the log class. `PERM_RT`, flow units and the saturation-height curve follow the label in effect.
+
+**Monte Carlo.** Filled curves, `PERM_ML` and classifier labels are the same in every realisation. The error of the model is not sampled.
 
 ## Rock Typing *(v1.8.0)*
 

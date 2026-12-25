@@ -1,0 +1,252 @@
+{
+ "analysis_mode": "Whole Well",
+ "avg_phie_pay": 0.21129729505221762,
+ "avg_sw_pay": 0.4497867513424799,
+ "avg_vsh_pay": 0.10419826480405564,
+ "data_points": 277,
+ "gr_max": 82.64326281897446,
+ "gr_min": 32.663287094724765,
+ "gross_sand": 32.41640000000001,
+ "hcpv_gross": 1.8472063688532574,
+ "hcpv_net_pay": 1.381988886893771,
+ "hcpv_net_res": 1.7958567592301409,
+ "issues": [
+  {
+   "code": "SWIRR_LIMITED",
+   "severity": "info",
+   "target": "params.swirr",
+   "text": "Hierarchical Swirr: 37 samples were limited to the measured Sw (Swirr cannot exceed Sw).",
+   "zone": null
+  },
+  {
+   "code": "ML_INPUT_USED",
+   "severity": "warning",
+   "target": "ml",
+   "text": "NPHI is imputed on 69 of 277 samples (24.9%) and on 53 of 78 net-pay samples (model impunp).",
+   "zone": null
+  },
+  {
+   "code": "ML_INPUT_OUT_OF_DOMAIN",
+   "severity": "info",
+   "target": "ml",
+   "text": "NPHI: 8 of 69 imputed samples (11.6%) are outside the training range of the model or were predicted with a missing feature.",
+   "zone": null
+  },
+  {
+   "code": "ML_ESTIMATOR_MASKED",
+   "severity": "info",
+   "target": "ml",
+   "text": "Samples with an imputed input were left out of: the automatic Rsh (69), the automatic Rw (69), the Swirr estimate (69).",
+   "zone": null
+  },
+  {
+   "code": "ML_INDICATOR_SKIPPED",
+   "severity": "info",
+   "target": "ml",
+   "text": "Not evaluated on samples with an imputed input: the gas flag (69).",
+   "zone": null
+  }
+ ],
+ "ml": {
+  "inputs": {
+   "NPHI": {
+    "available": true,
+    "imputed_in_net_pay": 53,
+    "model_id": "impunphi0001",
+    "n_imputed": 69,
+    "n_total": 277,
+    "net_pay_samples": 78,
+    "out_of_domain": 8
+   }
+  },
+  "masked": {
+   "auto_rsh": 69,
+   "auto_rw": 69,
+   "gas_flag": 69,
+   "swirr": 69
+  }
+ },
+ "net_pay": 11.887200000000007,
+ "net_reservoir": 32.41640000000001,
+ "ng_pay": 0.36670327365160854,
+ "ng_reservoir": 1.0,
+ "param_sources": {
+  "(well)": {
+   "a": {
+    "source": "project",
+    "value": 0.62
+   },
+   "dn_combination": {
+    "source": "project",
+    "value": "Average"
+   },
+   "dt_fluid": {
+    "source": "project",
+    "value": 189.0
+   },
+   "dt_matrix": {
+    "source": "project",
+    "value": 55.5
+   },
+   "dt_shale": {
+    "source": "project",
+    "value": 100.0
+   },
+   "dw_rwb": {
+    "source": "project",
+    "value": 0.2
+   },
+   "dw_swb": {
+    "source": "project",
+    "value": 0.1
+   },
+   "gas_correction_enabled": {
+    "source": "project",
+    "value": true
+   },
+   "gas_crossover_min": {
+    "source": "project",
+    "value": 0.02
+   },
+   "gas_vsh_max": {
+    "source": "project",
+    "value": 0.4
+   },
+   "gr_baseline": {
+    "source": "auto",
+    "value": [
+     32.663287094724765,
+     82.64326281897446
+    ]
+   },
+   "k_buckles": {
+    "source": "project",
+    "value": 0.02
+   },
+   "lithology_preset": {
+    "source": "project",
+    "value": "Sandstone (Humble)"
+   },
+   "m": {
+    "source": "project",
+    "value": 2.15
+   },
+   "n": {
+    "source": "project",
+    "value": 2.0
+   },
+   "nphi_matrix": {
+    "source": "project",
+    "value": null
+   },
+   "nphi_shale": {
+    "source": "project",
+    "value": 0.35
+   },
+   "perm_C": {
+    "source": "project",
+    "value": 8581.0
+   },
+   "perm_P": {
+    "source": "project",
+    "value": 4.4
+   },
+   "perm_Q": {
+    "source": "project",
+    "value": 2.0
+   },
+   "phi_cutoff": {
+    "source": "project",
+    "value": 0.08
+   },
+   "rho_fluid": {
+    "source": "project",
+    "value": 1.0
+   },
+   "rho_matrix": {
+    "source": "project",
+    "value": 2.65
+   },
+   "rho_shale": {
+    "source": "project",
+    "value": 2.45
+   },
+   "rsh": {
+    "source": "auto",
+    "value": 41.36005803780962
+   },
+   "rw": {
+    "source": "auto",
+    "value": 0.5065538427667587
+   },
+   "rw_ref_temp": {
+    "source": "project",
+    "value": 75.0
+   },
+   "surface_temp": {
+    "source": "project",
+    "value": 80.0
+   },
+   "sw_cutoff": {
+    "source": "project",
+    "value": 0.6
+   },
+   "temp_correction": {
+    "source": "project",
+    "value": false
+   },
+   "temp_gradient": {
+    "source": "project",
+    "value": 1.5
+   },
+   "vsh_cutoff": {
+    "source": "project",
+    "value": 0.4
+   },
+   "ws_b": {
+    "source": "project",
+    "value": 1.0
+   },
+   "ws_qv": {
+    "source": "project",
+    "value": 0.2
+   }
+  }
+ },
+ "phih_pay": 2.5117332057447226,
+ "rsh": 41.36005803780962,
+ "rsh_shale_samples": 81,
+ "rsh_source": "auto",
+ "rw": 0.5065538427667587,
+ "rw_hc_samples": 21,
+ "rw_quality": "water_leg",
+ "rw_source": "auto",
+ "rw_water_samples": 15,
+ "selected_formations": [],
+ "solver_diagnostics": {
+  "SW_SIMAN": {
+   "at_lower_bound": 0,
+   "at_upper_bound": 72,
+   "bvh_exceeds_phie": 0,
+   "failed": 0,
+   "no_phit": 0,
+   "no_porosity": 0,
+   "no_root": 0,
+   "phie_above_phit": 0
+  }
+ },
+ "swirr_diagnostics": {
+  "fallback_samples": 0,
+  "floor_samples": 0,
+  "limited_by_sw": 37,
+  "limited_to_max": 0,
+  "method_used": "Hierarchical (Recommended)",
+  "samples": 277
+ },
+ "swirr_mean": 0.44657435348850316,
+ "swirr_method": "Hierarchical (Recommended)",
+ "warnings": [
+  "NPHI is imputed on 69 of 277 samples (24.9%) and on 53 of 78 net-pay samples (model impunp)."
+ ],
+ "zones": []
+}

@@ -2,7 +2,43 @@
 
 # Version History
 
-## v1.15.0 (Build 20261115) — Current Release
+## v2.0.0 (Build 20261218) — Current Release
+
+See the [release notes](releases/v2.0.0.md) for details. Machine learning arrives as three optional tools.
+A project that uses none of them calculates as in v1.15.0, with **two run messages changed** (two counts
+that depended on rounding, below).
+
+- **Machine Learning tab** (also **Specialized → Machine Learning…**): train, register, apply, retrain and
+  discard models. Needs scikit-learn, which the installer now includes.
+- **Log imputation**: NPHI, RHOB, DT, GR and RT predicted from the other curves. A filled curve can replace
+  the measured one in the analysis, per well. A filled GR or RT, and a model with VSH or PHIE as a
+  feature, state their risk beside the switch, on the card and in every run that uses them.
+- **Permeability**: `PERM_ML` trained on core permeability; **ML** is a new choice of **Primary
+  permeability** and `PERM_ML` a permeability source of the saturation-height tool.
+- **Rock types**: a classifier trained on core rock types can propagate them in place of the log cutoffs.
+  Core labels still take precedence.
+- **Interpreted properties**: a model can learn the VSH, PHIE, PHIT or SW of wells already run and
+  predict it from the logs (`VSH_ML`, `PHIE_ML`, `PHIT_ML`, `SW_ML`), for display, QC and export.
+- **Validation by well**: a model is scored on wells it was not trained on, by the method chosen before
+  training (each well in turn, a blind test on chosen test wells, or depth blocks of one well); the model card shows the score
+  per well, a baseline and every warning, with predicted-vs-observed and residual-vs-depth plots of the
+  held-out samples, and feature importance on request.
+- **Core crossplots** on the Diagnostics tab mark the plugs whose log sample rests on a modelled input
+  (hollow markers); those plugs stay out of the statistics.
+- **Samples that rest on a model** carry `ML_INPUT_FLAG`. Shale point, automatic Rw, Swirr and the fits
+  leave them out; the gas flag, pyrite volume, elastic flag and the porosity criteria of the
+  low-resistivity screening are not evaluated there. The summary states their share of net pay.
+- **Synthetic marking**: dashed curves labelled (ML) in both log views, `SYNTHETIC` in LAS descriptions,
+  provenance lines, an **ML Models** sheet and CSV sidecar, **Include ML columns** in the Export tab.
+- **Session format 2.11**, only for projects that use a model. Model descriptions are saved, trained models
+  are not; after loading they show **Needs retraining**. An older version opens such a session without
+  the models, so its results differ where a model fed the analysis.
+- **Uncertainty**: model outputs are held fixed in every realisation and listed as not varied.
+- **Pyrite volume**: volumes below zero by less than 1e-9 are still set to zero but no longer counted, so
+  the message no longer differs between computers. The same for the "limited to the measured Sw" count
+  of the hierarchical Swirr, which no longer counts ties. Result columns are unchanged.
+
+## v1.15.0 (Build 20261115)
 
 See the [release notes](releases/v1.15.0.md) for details. A clean-up release: the run now warns where a
 number could be wrong. **Two calculations change**: the laminated-zone check of the shoulder-bed guard

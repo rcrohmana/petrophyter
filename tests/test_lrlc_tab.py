@@ -59,7 +59,7 @@ def _enable(window, qtbot):
 def test_tab_sits_between_saturation_height_and_summary(window):
     texts = [window.tab_widget.tabText(i) for i in range(window.tab_widget.count())]
     i = texts.index("Saturation-Height")
-    assert texts[i:i + 3] == ["Saturation-Height", "LRLC Workbench", "Summary"]
+    assert texts[i:i + 4] == ["Saturation-Height", "LRLC Workbench", "Machine Learning", "Summary"]
     assert window.tab_widget.widget(i + 1) is window.lrlc_tab
     assert window.lrlc_tab in window._lazy_tabs
 
@@ -354,7 +354,7 @@ def test_restore_appends_the_newer_minor_notice(window, tmp_path, monkeypatch, q
     path = tmp_path / "s.json"
     assert window.session_service.save_session(window.model, str(path))
     data = json.loads(path.read_text(encoding="utf-8"))
-    data["_session_version"] = "2.10"
+    data["_session_version"] = "2.12"
     path.write_text(json.dumps(data), encoding="utf-8")
     window.model.reset()
     monkeypatch.setattr(QFileDialog, "getOpenFileName",
@@ -362,7 +362,7 @@ def test_restore_appends_the_newer_minor_notice(window, tmp_path, monkeypatch, q
     window._on_load_session()
     qtbot.waitUntil(lambda: window._restore_worker is None, timeout=15000)
     text = window.banner.message_label.text()
-    assert "saved by a newer Petrophyter (format 2.10)" in text
+    assert "saved by a newer Petrophyter (format 2.12)" in text
     window._cancel_restore()
 
 

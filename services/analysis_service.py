@@ -14,6 +14,7 @@ import traceback
 
 logger = logging.getLogger(__name__)
 
+from modules.ml.inputs import run_inputs
 from modules.param_scopes import normalize_zone
 from modules.pipeline import (
     PipelineError,
@@ -41,18 +42,25 @@ class WellSnapshot:
     tops: Optional[list] = field(default=None, repr=False, compare=False)
     # The dataset the snapshot was taken from (identity check on delivery).
     dataset: object = field(default=None, repr=False, compare=False)
+    # ML columns the run was told to use (rock types, permeability), or None.
+    ml: Optional[pd.DataFrame] = field(default=None, repr=False, compare=False)
 
 
 def snapshot_well(model, ds, params_hash: Optional[str] = None) -> WellSnapshot:
     """Snapshot ``ds`` for a worker thread. GUI thread only."""
     params = model.params_for_well(ds)
     data = ds.las_data
+    # Without an "ml" block this returns the copy and the mapping as they are.
+    inputs = run_inputs(data.copy() if data is not None else None,
+                        getattr(ds, "ml_outputs", None), params)
+    params["curve_mapping"] = inputs.curve_mapping
     return WellSnapshot(
         key=ds.key,
         display_name=ds.display_name or ds.key,
-        data=data.copy() if data is not None else None,
+        data=inputs.data,
         curve_mapping=params["curve_mapping"],
         params=params,
+        ml=inputs.ml,
         formation_tops=ds.formation_tops,
         params_hash=params_hash if params_hash is not None else model.well_params_hash(ds),
         state=model.param_state(ds),
@@ -89,14 +97,19 @@ class AnalysisWorker(QRunnable):
             las_data = model.las_data
             project = getattr(model, "project", None)
             self._key = (project.active_key or "") if project is not None else ""
-            self._data = las_data.copy() if las_data is not None else None
             self._params = model.to_params()
+            active = project.active if project is not None else None
+            inputs = run_inputs(las_data.copy() if las_data is not None else None,
+                                getattr(active, "ml_outputs", None), self._params)
+            self._data, self._ml = inputs.data, inputs.ml
+            self._params["curve_mapping"] = inputs.curve_mapping
             self._formation_tops = model.formation_tops
         else:
             self._key = snapshot.key
             self._data = snapshot.data
             self._params = snapshot.params
             self._formation_tops = snapshot.formation_tops
+            self._ml = snapshot.ml
 
     @classmethod
     def from_snapshot(cls, snapshot: WellSnapshot) -> "AnalysisWorker":
@@ -121,6 +134,7 @@ class AnalysisWorker(QRunnable):
                 self._params,
                 progress=self.signals.progress.emit,
                 formation_tops=self._formation_tops,
+                ml=self._ml,
             )
             self.signals.completed.emit(results, summary)
             self.signals.completed_key.emit(self._key, results, summary)
@@ -364,10 +378,15 @@ class AnalysisService(QObject):
             return None
 
         try:
+            # With a filled curve in use the estimate reads what a run reads, and leaves the
+            # imputed samples out (the estimator says how many).
+            flat = model.to_params()
+            ri = run_inputs(model.las_data, getattr(model.active_well, "ml_outputs", None), flat)
+            flat["curve_mapping"] = ri.curve_mapping
             estimate = estimate_rw_rsh(
-                model.las_data,
-                model.curve_mapping,
-                model.to_params(),
+                ri.data,
+                ri.curve_mapping,
+                flat,
                 formation_tops=model.formation_tops,
                 zone=zone,
             )

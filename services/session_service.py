@@ -20,6 +20,7 @@ from modules.lrlc.config import (
     clean_curves, clean_well_lrlc, lrlc_in_use, lrlc_l2_configured, lrlc_l3_configured,
     lrlc_l4_configured, lrlc_l5_configured,
     merge_lrlc)
+from modules.ml.config import merge_ml, merge_ml_inputs, ml_in_use
 from modules.uncertainty import UncertaintyConfig, config_from_dict, config_to_dict
 from version import APP_VERSION, version_tuple
 
@@ -128,12 +129,15 @@ def _json_safe(value):
     return value
 
 
-def is_v2_session(session_data: Dict) -> bool:
-    """True for a v2.x session (a whole project: wells, scopes, tops and core)."""
-    return str(session_data.get("_session_version", "1.0")).split(".")[0] == "2"
+def is_project_session(session_data: Dict) -> bool:
+    """True for a v2.x or newer session (a whole project: wells, scopes, tops and core)."""
+    major = str(session_data.get("_session_version", "1.0")).split(".")[0]
+    return major.isdigit() and int(major) >= 2
 
 
-_is_v2 = is_v2_session
+# Aliases kept for older callers.
+is_v2_session = is_project_session
+_is_v2 = is_project_session
 
 
 def _major(version) -> Optional[int]:
@@ -196,6 +200,8 @@ def _clean_contacts(raw) -> Dict:
 def session_version_for(project_or_model) -> str:
     """The highest version among the features the project uses.
 
+    "2.11" when the project holds an ML model spec, ML rock-type propagation, or a well fill
+    (2.10 is not used);
     "2.9" when a well marks its mapped RT as invasion corrected;
     "2.8" when LRLC uses Rt deconvolution, the elastic flag or a setting of either;
     "2.7" when LRLC uses variable m/n curves or the radial invasion step;
@@ -210,7 +216,7 @@ def session_version_for(project_or_model) -> str:
     project = getattr(project_or_model, "project", project_or_model)
     rock = (bool(getattr(project_or_model, "rock_typing_enabled", False))
             or bool(getattr(project, "rock_types", None)))
-    ladder = ((lrlc_l5_configured(project), "2.9"), (lrlc_l4_configured(project), "2.8"), (lrlc_l3_configured(project), "2.7"), (lrlc_l2_configured(project), "2.6"), (lrlc_in_use(project), "2.5"), (shf_in_use(project), "2.4"), (_uncertainty_configured(project), "2.3"),
+    ladder = ((ml_in_use(project), "2.11"), (lrlc_l5_configured(project), "2.9"), (lrlc_l4_configured(project), "2.8"), (lrlc_l3_configured(project), "2.7"), (lrlc_l2_configured(project), "2.6"), (lrlc_in_use(project), "2.5"), (shf_in_use(project), "2.4"), (_uncertainty_configured(project), "2.3"),
               (rock, "2.2"))
     return max((v for on, v in ladder if on), key=version_tuple, default="2.1")
 
@@ -650,7 +656,7 @@ class SessionService(QObject):
     error = pyqtSignal(str)
     
     # Session file version for compatibility
-    SESSION_VERSION = "2.9"
+    SESSION_VERSION = "2.11"
     SESSION_FIELDS = tuple(_SESSION_DEFAULTS)
     
     def __init__(self, parent=None):
@@ -789,6 +795,8 @@ class SessionService(QObject):
                     model.project.uncertainty_result = None
                     model.project.shf = merge_shf(session_data.get("shf"))
                     model.project.lrlc = merge_lrlc(session_data.get("lrlc"))
+                    model.project.ml = merge_ml(session_data.get("ml"))
+                    model.project.ml_models = {}
                 return True
 
             self._upgrade_legacy(session_data)
@@ -1150,6 +1158,7 @@ class SessionService(QObject):
         ds.shf_contacts = _clean_contacts(entry.get("shf_contacts"))
         ds.lrlc = clean_well_lrlc(entry.get("lrlc"))
         ds.lrlc_curves = clean_curves(entry.get("lrlc_curves"))
+        ds.ml_inputs = merge_ml_inputs(entry.get("ml_inputs"))
 
         if entry.get("tops_path"):
             path = entry["tops_path"]
@@ -1261,6 +1270,8 @@ class SessionService(QObject):
                 **({"lrlc": copy.deepcopy(ds.lrlc)} if getattr(ds, "lrlc", None) else {}),
                 **({"lrlc_curves": dict(ds.lrlc_curves)}
                    if getattr(ds, "lrlc_curves", None) else {}),
+                **({"ml_inputs": copy.deepcopy(ds.ml_inputs)}
+                   if getattr(ds, "ml_inputs", None) else {}),
                 **({"pc_path": ds.pc_path, "pc_import": getattr(ds, "pc_import", None)}
                    if getattr(ds, "pc_path", None) else {}),
                 **hashes,
@@ -1289,4 +1300,9 @@ class SessionService(QObject):
                 data["shf"].pop("fluids_confirmed", None)
         if project is not None and lrlc_in_use(project):
             data["lrlc"] = copy.deepcopy(project.lrlc)
+        if project is not None and ml_in_use(project):
+            # Specs only, never weights, outputs or apply records (those are rebuilt).
+            ml = copy.deepcopy(project.ml)
+            data["ml"] = {"specs": [ml["specs"][k] for k in sorted(ml.get("specs") or {})],
+                          "settings": ml.get("settings", {})}
         return _json_safe(data)

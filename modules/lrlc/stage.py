@@ -130,6 +130,14 @@ def _array(value, n) -> np.ndarray:
     return arr.reshape(-1)
 
 
+def _imputed(data, p):
+    """Samples with a modelled input (an ML fill in use), or None for a run without one."""
+    if not p.get("ml"):
+        return None
+    from modules.ml.inputs import imputed_mask
+    return imputed_mask(data, p)
+
+
 def apply_lrlc_stage(calc, data, p, run: LrlcRun, *, rt_curve, zone_keys, sw_inputs, sw_model,
                      dz, warnings, bulk=None) -> None:
     """Write BVW, WATER_FREE_FLAG, LRLC_SCORE, LRLC_FLAG and RT_CUT on ``calc.results``.
@@ -153,8 +161,16 @@ def apply_lrlc_stage(calc, data, p, run: LrlcRun, *, rt_curve, zone_keys, sw_inp
     # ---- screening ----------------------------------------------------------
     scr = lrlc.get("screening") or {}
     gas = res["GAS_FLAG"].to_numpy(dtype=float) if "GAS_FLAG" in res.columns else None
+    # Criteria that read porosity are not evaluated where an input of the run is modelled.
+    imputed = _imputed(data, p)
+    phie_scr, sw_scr = phie, sw
+    if imputed is not None:
+        phie_scr, sw_scr = np.where(imputed, np.nan, phie), np.where(imputed, np.nan, sw)
+        store = p.get("_ml_masked")
+        if store is not None and imputed.any():
+            store.setdefault("screening", set()).update(np.asarray(index)[imputed].tolist())
     result = screen(
-        rt, run.aux_array("RS", index), gas, phie, vsh, _array(sw_inputs.rsh_eff, n), sw,
+        rt, run.aux_array("RS", index), gas, phie_scr, vsh, _array(sw_inputs.rsh_eff, n), sw_scr,
         screen_rt_max=_per_sample(lrlc, zone_keys, "screen_rt_max"),
         screen_contrast_max=_per_sample(lrlc, zone_keys, "screen_contrast_max"),
         screen_min_score=_per_sample(lrlc, zone_keys, "screen_min_score"),

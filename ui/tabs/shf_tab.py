@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 MODEL_LABELS = {"power": "Power law", "brooks_corey": "Brooks-Corey"}
 WEIGHT_LABELS = (("sample", "Each sample equally"), ("point", "Each point equally"))
 PERM_SOURCES = (("auto", "Auto"), ("PERM_RT", "PERM_RT"), ("PERM_WR", "PERM_WR"),
-                ("PERM_TIMUR", "PERM_TIMUR"))
+                ("PERM_TIMUR", "PERM_TIMUR"), ("PERM_ML", "PERM_ML"))
 PHIE_SOURCES = (("PHIE", "PHIE"), ("PHIT", "PHIT"))
 ROCK_TYPE_LABELS = (("auto", "Auto"), ("file", "Pc file column"),
                     ("definitions", "Rock type definitions"), ("all", "All (one type)"))

@@ -18,5 +18,8 @@ matplotlib>=3.7.0
 pyqtgraph>=0.13.0   # Interactive log display engine
 PyOpenGL>=3.1.0     # GPU-accelerated rendering for pyqtgraph
 
+# Machine learning (the app starts without it; the release build always contains it)
+scikit-learn>=1.5,<2.0
+
 # Excel Export
 openpyxl>=3.1.0

@@ -989,7 +989,7 @@ class ResistivityParamsGroup(QWidget):
 class PermParamsGroup(QWidget):
     """Permeability coefficient parameters widget."""
 
-    PRIMARY_CHOICES = ("Timur", "Wyllie-Rose", "Rock type")
+    PRIMARY_CHOICES = ("Timur", "Wyllie-Rose", "Rock type", "ML")
     RT_LOG_CHOICES = ("Timur", "Wyllie-Rose")
 
     params_changed = pyqtSignal()
@@ -1041,7 +1041,8 @@ class PermParamsGroup(QWidget):
             self.primary_combo.addItem(name, name)
         self.primary_combo.setToolTip(
             "The permeability the summaries, pay flags and exports treat as primary. "
-            "Rock type uses the permeability of each sample's rock type."
+            "Rock type uses the permeability of each sample's rock type. "
+            "ML uses the permeability a trained model predicted for this well (PERM_ML)."
         )
         self.rt_log_combo = QComboBox()
         for name in self.RT_LOG_CHOICES:
@@ -1053,6 +1054,7 @@ class PermParamsGroup(QWidget):
         rt_form.addRow("Log permeability for rock types:", self.rt_log_combo)
         layout.addLayout(rt_form)
         self.set_rock_typing_available(False)
+        self.set_ml_perm_available(False)
 
         # Info label
         info = QLabel("Timur defaults: C=8581, P=4.4, Q=2.0")
@@ -1101,6 +1103,16 @@ class PermParamsGroup(QWidget):
         item.setEnabled(bool(available))
         item.setToolTip("" if available else
                         "Turn on rock typing in the Rock Typing tab to use this.")
+
+    def set_ml_perm_available(self, available: bool):
+        """Enable the "ML" choice only while the well holds a current model permeability."""
+        item = self.primary_combo.model().item(self.primary_combo.findData("ML"))
+        if item is None:
+            return
+        item.setEnabled(bool(available))
+        item.setToolTip("" if available else
+                        "Train a permeability model in the Machine Learning tab and apply it "
+                        "to this well to use this.")
 
     def set_perm_choices(self, primary: str, rt_log: str):
         """Show the primary and rock-type log permeability (no signals)."""

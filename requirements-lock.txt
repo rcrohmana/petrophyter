@@ -9,6 +9,8 @@
 #               the build gate uses. requirements.txt stays the range file for development.
 # Install with: pip install -r requirements-lock.txt
 #               (CI also installs pytest-xdist; see requirements-dev.txt)
+# ML pins     : scikit-learn, joblib and threadpoolctl were added 2026-12-18 (the date above is
+#               the environment's and was not changed).
 # Note        : in mldl numpy and scipy are Conda builds linked to Intel MKL; the PyPI wheels pinned
 #               here use OpenBLAS. Results can differ in the last digits. The release build uses mldl.
 
@@ -38,6 +40,11 @@ pillow==12.3.0
 pyparsing==3.3.2
 pyqtgraph==0.13.7
 PyOpenGL==3.1.10
+
+# Machine learning
+scikit-learn==1.9.0
+joblib==1.5.3
+threadpoolctl==3.6.0
 
 # Excel export
 openpyxl==3.1.5

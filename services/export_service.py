@@ -16,6 +16,9 @@ import pandas as pd
 
 from modules.las_handler import export_merged_las
 from modules.lrlc.provenance import lrlc_curve_descriptions
+from modules.ml.provenance import (
+    ML_SHEET, consumed_model_ids, ml_curve_descriptions, ml_models_frame, ml_provenance,
+    with_ml_columns)
 from modules.lrlc.report import refs_frame, steps_frame, wells_with_lrlc
 from modules.lrlc.report import zones_frame as lrlc_zones_frame
 from services.issues import collect_issues, issue_counts
@@ -425,6 +428,7 @@ def provenance_block(ds, depth_range=None) -> dict:
         inv_text = invasion_tool_text(summary["lrlc"])
         if inv_text:
             block["Invasion tool"] = inv_text
+    block.update(ml_provenance(summary))
     return block
 
 
@@ -456,6 +460,9 @@ def _las_other_lines(block: dict) -> list:
         lines.append(f"Variable m/n {block['Variable m/n']}")
     if "Invasion tool" in block:
         lines.append(f"Invasion tool {block['Invasion tool']}")
+    for key in ("ML inputs", "ML rock types", "ML permeability", "scikit-learn"):
+        if key in block:
+            lines.append(f"{key} {block[key]}")
     return lines
 
 
@@ -883,14 +890,22 @@ def write_rock_type_definitions_csv(defs, file_path) -> int:
     return len(frame)
 
 
-def combined_results(wells, depth_range=None) -> pd.DataFrame:
+def results_frame(ds, ml_stale=None) -> pd.DataFrame:
+    """A well's results; with ``ml_stale`` (``{well key: stale prefixes}``) also the model
+    columns no run consumed, the stale ones left out. None adds nothing."""
+    if ml_stale is None:
+        return ds.results
+    return with_ml_columns(ds, ds.results, ml_stale.get(ds.key, ()))
+
+
+def combined_results(wells, depth_range=None, ml_stale=None) -> pd.DataFrame:
     """All wells' results stacked, with the well's display name as first column ``WELL``.
 
     ``depth_range`` keeps only rows inside the interval (U9).
     """
     frames = []
     for ds in wells_with_results(wells):
-        frame = apply_depth_range(ds.results, depth_range).copy()
+        frame = apply_depth_range(results_frame(ds, ml_stale), depth_range).copy()
         frame.insert(0, "WELL", well_label(ds))
         frames.append(frame)
     if not frames:
@@ -898,13 +913,14 @@ def combined_results(wells, depth_range=None) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
-def las_frame(ds) -> pd.DataFrame:
+def las_frame(ds, ml_stale=None) -> pd.DataFrame:
     """Curves for a well's LAS export: its results when analysed, else its log data.
 
     Only numeric curves are written; text columns such as ``ZONE`` or
     ``FLOW_UNIT`` may contain spaces, which would break the ~A section.
     """
-    frame = ds.results if (ds.results is not None and ds.calculated) else ds.las_data
+    frame = (results_frame(ds, ml_stale) if (ds.results is not None and ds.calculated)
+             else ds.las_data)
     numeric = [c for c in frame.columns
                if c == "DEPTH" or pd.api.types.is_numeric_dtype(frame[c])]
     return frame[numeric]
@@ -946,7 +962,8 @@ def uncertainty_header_frame(result, stale: bool) -> pd.DataFrame:
         ("Sampling", str(result.sampling)),
         ("Convention", P90_CONVENTION),
         ("Not varied", not_varied_text(bool(getattr(result, "shf_pay", False)),
-                                       tuple(getattr(result, "lrlc_items", ()) or ()))),
+                                       tuple(getattr(result, "lrlc_items", ()) or ()),
+                                       tuple(getattr(result, "ml_items", ()) or ()))),
     ]
     if getattr(result, "lrlc_laminated", False):
         rows.append(("Rsh", RSH_LAMINATED_NOTE))
@@ -1010,7 +1027,21 @@ def _write_uncertainty_sheets(writer, uncertainty) -> None:
     _write_excel_sheet(writer, tornado_frame(result), TORNADO_SHEET)
 
 
-def _export_wells_excel(wells, file_path, depth_range=None, uncertainty=None):
+def _ml_frame(wells, ml_specs) -> pd.DataFrame:
+    """The model table of the exported wells (empty when none of them holds a model output)."""
+    return ml_models_frame(ml_specs, consumed_model_ids(wells))
+
+
+def _write_ml_sidecar(file_path: str, frame: pd.DataFrame) -> None:
+    """``<name>.ml_models.csv`` next to a CSV."""
+    target = os.path.splitext(os.fspath(file_path))[0] + ".ml_models.csv"
+    with _atomic_target(target, ".csv") as temporary_path:
+        spreadsheet_safe(frame, csv=True).to_csv(
+            temporary_path, index=False, encoding="utf-8", lineterminator="\n")
+
+
+def _export_wells_excel(wells, file_path, depth_range=None, uncertainty=None, ml_specs=None,
+                        ml_stale=None):
     """``uncertainty`` is ``{"result": MCResult, "stale": bool}``; None writes no MC sheets."""
     ready = wells_with_results(wells)
     if not ready:
@@ -1018,7 +1049,7 @@ def _export_wells_excel(wells, file_path, depth_range=None, uncertainty=None):
     names = unique_names([well_label(ds) for ds in ready], 31,
                          reserved=(SUMMARY_SHEET, ZONES_SHEET, PROVENANCE_SHEET,
                                    ROCKTYPES_SHEET, UNCERTAINTY_SHEET, TORNADO_SHEET,
-                                   SHF_SHEET, LRLC_SHEET))
+                                   SHF_SHEET, LRLC_SHEET, ML_SHEET))
     zones = zones_frame(ready)
     rock_types = rock_types_frame(ready)
     shf = shf_frame(ready)
@@ -1038,9 +1069,13 @@ def _export_wells_excel(wells, file_path, depth_range=None, uncertainty=None):
                 _write_lrlc_sheet(writer, lrlc)
             if uncertainty is not None and uncertainty.get("result") is not None:
                 _write_uncertainty_sheets(writer, uncertainty)
+            ml_models = _ml_frame(ready, ml_specs)
+            if len(ml_models):
+                _write_excel_sheet(writer, ml_models, ML_SHEET)
             _write_excel_sheet(writer, provenance, PROVENANCE_SHEET)
             for ds, sheet in zip(ready, names):
-                _write_excel_sheet(writer, apply_depth_range(ds.results, depth_range), sheet)
+                _write_excel_sheet(
+                    writer, apply_depth_range(results_frame(ds, ml_stale), depth_range), sheet)
 
 
 class ExportService(QObject):
@@ -1053,7 +1088,13 @@ class ExportService(QObject):
     
     def __init__(self, parent=None):
         super().__init__(parent)
-    
+        # The project's model specs ({model_id: spec}); the window keeps it current. Exports
+        # read it for the "ML Models" table and the LAS descriptions of model columns.
+        self.ml_specs = {}
+        # ``{well key: stale output prefixes}`` to add the model columns no run consumed to the
+        # multi-well exports (stale ones left out); None adds none.
+        self.ml_stale = None
+
     def export_csv(self, results: pd.DataFrame, file_path: str, provenance: dict = None,
                    summary: dict = None) -> bool:
         """Export results to CSV file without corrupting an existing target.
@@ -1153,7 +1194,7 @@ class ExportService(QObject):
     def export_csv_wells(self, wells, file_path: str, depth_range=None) -> bool:
         """One CSV with every well's results stacked and a ``WELL`` column first."""
         try:
-            frame = combined_results(wells, depth_range)
+            frame = combined_results(wells, depth_range, self.ml_stale)
             with _atomic_target(file_path) as temporary_path:
                 spreadsheet_safe(frame, csv=True).to_csv(temporary_path, index=False)
             _write_sidecar(file_path, [provenance_block(ds, depth_range)
@@ -1161,6 +1202,9 @@ class ExportService(QObject):
             lrlc = lrlc_report_frames(_lrlc_triples(wells, depth_range))
             if lrlc:
                 _write_lrlc_sidecars(file_path, lrlc)
+            ml_models = _ml_frame(wells_with_results(wells), self.ml_specs)
+            if len(ml_models):
+                _write_ml_sidecar(file_path, ml_models)
             self.export_complete.emit(f"Exported to {file_path}")
             return True
         except PermissionError:
@@ -1179,7 +1223,8 @@ class ExportService(QObject):
         ``uncertainty`` ({"result": MCResult, "stale": bool}) adds Uncertainty and Tornado sheets.
         """
         try:
-            _export_wells_excel(wells, file_path, depth_range, uncertainty)
+            _export_wells_excel(wells, file_path, depth_range, uncertainty, self.ml_specs,
+                                self.ml_stale)
             self.export_complete.emit(f"Exported to {file_path}")
             return True
         except PermissionError:
@@ -1205,9 +1250,11 @@ class ExportService(QObject):
             names = unique_names([well_label(ds) for ds in ready])
             for ds, name in zip(ready, names):
                 las_content = _las_with_provenance(
-                    export_merged_las(apply_depth_range(las_frame(ds), depth_range),
+                    export_merged_las(apply_depth_range(las_frame(ds, self.ml_stale), depth_range),
                                       ds.well_info,
-                                      curve_descriptions=lrlc_curve_descriptions(ds) or None),
+                                      curve_descriptions={
+                                          **lrlc_curve_descriptions(ds),
+                                          **ml_curve_descriptions(ds, self.ml_specs)} or None),
                     provenance_block(ds, depth_range))
                 with _atomic_target(os.path.join(directory, f"{name}.las")) as tmp:
                     with open(tmp, "w", encoding="utf-8") as handle:

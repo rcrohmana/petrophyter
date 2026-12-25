@@ -100,12 +100,16 @@ def pay_refused_for(shf: dict, all_only: bool) -> bool:
     return any(f.basis == BASIS_LOG for f in fits_in_use(shf, all_only).values())
 
 
-def perm_from_resistivity(perm_column, results) -> Optional[Tuple[int, int]]:
+def perm_from_resistivity(perm_column, results, ml=None) -> Optional[Tuple[int, int]]:
     """``(samples, modelled)`` that depend on the resistivity Sw through the permeability, or None.
 
     PERM_WR and PERM_TIMUR are calculated from the resistivity Sw (through Swirr), so every
     modelled sample counts. PERM_RT follows the rock type: only the samples whose rock type
     comes from the logs count (core-labelled samples do not). None when nothing depends on it.
+
+    ``ml`` is the run's ``ml`` block (None without ML). PERM_ML counts every modelled sample when
+    its model uses the resistivity curve and none otherwise; for PERM_RT a sample whose rock
+    type comes from the classifier counts only when the classifier uses the resistivity curve.
     """
     if perm_column is None or "SW_SHF" not in results.columns:
         return None
@@ -115,8 +119,13 @@ def perm_from_resistivity(perm_column, results) -> Optional[Tuple[int, int]]:
         return (n, n) if n else None
     if perm_column == "PERM_RT" and "ROCK_TYPE_SOURCE" in results.columns:
         source = np.asarray(results["ROCK_TYPE_SOURCE"], dtype=object)
-        from_logs = int((modelled & (source == "log")).sum())
+        dependent = source == "log"
+        if ((ml or {}).get("rock_type") or {}).get("uses_rt"):
+            dependent = dependent | (source == "ml")
+        from_logs = int((modelled & dependent).sum())
         return (from_logs, n) if from_logs else None
+    if perm_column == "PERM_ML" and ((ml or {}).get("perm") or {}).get("uses_rt"):
+        return (n, n) if n else None
     return None
 
 
@@ -127,6 +136,11 @@ def perm_from_resistivity_text(perm_column, counts) -> str:
         lead = (f"with permeability PERM_RT; {samples} of {modelled} samples take their rock "
                 "type from the logs, which is calculated from the resistivity Sw (through "
                 "Swirr)")
+    elif perm_column == "PERM_ML":
+        return ("Saturation-height Sw is used for pay with permeability PERM_ML, whose model "
+                "uses the resistivity curve, so the pay Sw is not independent of resistivity. "
+                "Check the pay against the resistivity Sw, or train the permeability model "
+                "without resistivity.")
     else:
         lead = (f"with permeability {perm_column}, which is calculated from the resistivity Sw "
                 "(through Swirr)")

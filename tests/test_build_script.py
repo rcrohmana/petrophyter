@@ -36,9 +36,11 @@ def test_spec_bundles_the_mkl_runtime_libraries():
 
 def test_mkl_runtime_hook_selects_the_sequential_layer(monkeypatch):
     monkeypatch.delenv("MKL_THREADING_LAYER", raising=False)
+    monkeypatch.delenv("LOKY_MAX_CPU_COUNT", raising=False)
     hook = ROOT / "installer" / "rth_mkl_sequential.py"
     exec(compile(hook.read_text(encoding="utf-8"), str(hook), "exec"), {})
     assert os.environ["MKL_THREADING_LAYER"] == "SEQUENTIAL"
+    assert os.environ["LOKY_MAX_CPU_COUNT"] == str(os.cpu_count() or 1)
 
 
 def test_installer_registry_follows_selected_install_mode():
@@ -61,3 +63,22 @@ def test_spec_bundles_scipy_qmc_for_uncertainty():
     source = (ROOT / "petrophyter_pyqt_2.spec").read_text(encoding="utf-8")
 
     assert "'scipy.stats.qmc'," in source
+
+
+def test_spec_collects_scikit_learn_without_a_fallback():
+    # A build without scikit-learn must fail instead of shipping an app with the ML tab disabled.
+    source = (ROOT / "petrophyter_pyqt_2.spec").read_text(encoding="utf-8").replace("\r\n", "\n")
+
+    assert "collect_all('sklearn')" in source
+    assert "try:\n    sk_datas" not in source
+    assert "+ sk_binaries" in source and "+ mkl_binaries" in source
+    assert "+ sk_datas" in source and "+ sk_hiddenimports" in source
+    assert "'sklearn.tests'," in source and "'sklearn.datasets'," in source
+    assert "sklearn/datasets/data" in source
+
+
+def test_requirements_carry_scikit_learn():
+    assert "scikit-learn>=1.5,<2.0" in (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    lock = (ROOT / "requirements-lock.txt").read_text(encoding="utf-8")
+    for pin in ("scikit-learn==", "joblib==", "threadpoolctl=="):
+        assert pin in lock, pin

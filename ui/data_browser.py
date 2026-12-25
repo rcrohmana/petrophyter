@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+import modules.ml as ml_pkg
 from modules.param_scopes import normalize_zone
 from services.issues import collect_issues
 from themes.colors import get_color
@@ -394,6 +395,11 @@ class DataBrowserPanel(QWidget):
             remove = QAction(get_icon("x"), "Remove Well", menu)
             remove.triggered.connect(lambda _=False, k=key: self._request_remove(k))
             menu.addAction(remove)
+            train = QAction(get_icon("sigma"), "Train ML model from this well...", menu)
+            train.setEnabled(bool(ml_pkg.HAS_SKLEARN))
+            train.triggered.connect(
+                lambda _=False, k=key: self.action_requested.emit(f"ml_well:{k}"))
+            menu.addAction(train)
             menu.addSeparator()
         for action_key in _CONTEXT_ACTIONS.get(kind, ()):
             action = self._actions.get(action_key)

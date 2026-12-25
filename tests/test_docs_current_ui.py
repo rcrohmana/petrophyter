@@ -42,3 +42,12 @@ def test_every_documented_shortcut_exists_in_main_window():
     source = _read(MAIN_WINDOW)
     missing = [s for s in _guide_shortcuts() if f'"{s}"' not in source]
     assert not missing, f"shortcuts documented but not defined in ui/main_window.py: {missing}"
+
+
+def test_guide_documents_the_machine_learning_tab():
+    text = _read(GUIDE)
+    assert "### Machine Learning" in text
+    assert "Needs retraining" in text
+    assert "Specialized → Machine Learning…" in text
+    assert "Machine Learning\u2026" in _read(MAIN_WINDOW) or "Machine Learning…" in _read(MAIN_WINDOW)
+

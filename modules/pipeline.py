@@ -21,7 +21,7 @@ import pandas as pd
 from modules.issue_codes import ISSUE_CODES, IssueLog  # noqa: F401  (re-exported)
 from modules.las_utils import mask_nonpositive
 from modules.lrlc import l2
-from modules.lrlc.chain import DERIVES, apply_rt_chain, chain_active_anywhere
+from modules.lrlc.chain import DERIVES, MEASUREMENT_ONLY, apply_rt_chain, chain_active_anywhere
 from modules.lrlc.config import LRLC_DEFAULTS, WELL_ONLY_KEYS
 from modules.lrlc.decon_step import decon_needed
 from modules.lrlc.elastic import elastic_screen
@@ -30,6 +30,9 @@ from modules.lrlc.rt_cutoff import SwInputs
 from modules.lrlc.stage import (
     LrlcRun, apply_lrlc_stage, build_aux, lrlc_summary, resolved_for, zone_keys_for)
 from modules.lrlc.variable_mn import build_mn_curves, curve_percentiles, mn_issues
+from modules.ml import RUN_INPUT_TYPES
+from modules.ml.inputs import imputed_mask, input_flag as ml_input_flag
+from modules.ml.run_report import ml_run_summary
 from modules.param_scopes import (
     GR_MANUAL, OPTIONAL_SOURCE_PARAMS, PROJECT, PROJECT_ZONE, SPECS, UNZONED,
     ZONE_AUTO_MIN_FT, ZONE_AUTO_MIN_SAMPLES, arps_factor, flat_value, formation_temperature,
@@ -45,6 +48,7 @@ from modules.shf_stage import (
     shf_count_issues, shf_summary, zone_series)
 from modules.shale_estimation import SHALE_PARAMS, estimate_shale_point, is_estimate
 from modules.statistics_utils import (
+    gr_baseline_from_series,
     MIN_GR_SEPARATION, StatisticsUtils, get_default_matrix_parameters,
 )
 
@@ -222,6 +226,8 @@ def _compute_vsh(calc, stats_util, data, curve_mapping, p, warnings):
     has_gr = _has(gr_curve, data)
     if p["vsh_baseline_method"] == "Custom (Manual)":
         gr_min, gr_max = p["gr_min_manual"], p["gr_max_manual"]
+    elif has_gr and p.get("ml") and imputed_mask(data, p, ("GR",)) is not None:
+        gr_min, gr_max = gr_baseline_from_series(_measured_gr(data, gr_curve, p))
     elif has_gr:
         gr_min, gr_max = stats_util.estimate_gr_baseline(gr_curve)
     else:
@@ -241,6 +247,62 @@ def _compute_vsh(calc, stats_util, data, curve_mapping, p, warnings):
         warnings.add("VSH_DEFAULTED", "VSH defaulted to 0.3 because no GR curve was available.")
     return vsh, gr_min, gr_max
 
+# ---------------------------------------------------------------------------
+# Samples with a modelled input (ML fills): what may read them
+# ---------------------------------------------------------------------------
+
+_SHALE_CURVE = {"rho_shale": "RHOB", "nphi_shale": "NPHI", "dt_shale": "DT"}
+
+
+def _ml_note(p, name, mask, index) -> None:
+    """Record the samples a consumer left out because an input there is modelled."""
+    store = p.get("_ml_masked")
+    if store is None or mask is None:
+        return
+    mask = np.asarray(mask, dtype=bool)
+    if mask.any():
+        store.setdefault(name, set()).update(np.asarray(index)[mask].tolist())
+
+
+def _ml_calc(calc, data, p):
+    """Tell ``calc`` which samples have a modelled input. No-op for a run without a fill."""
+    if p.get("ml"):
+        calc.detect_exclude = imputed_mask(data, p, ("NPHI", "RHOB"))
+        calc.estimate_exclude = imputed_mask(data, p)
+    return calc
+
+
+def _measured_frame(data, curve_mapping, p, names, consumer="shale_point"):
+    """``data`` as a well-level estimator reads it: filled curves blanked where they are modelled.
+
+    ``names`` are the shale-point parameters being estimated; the count recorded is of the
+    samples where one of their curves is modelled. Returns ``data`` itself without a fill.
+    """
+    if not p.get("ml"):
+        return data
+    any_mask = imputed_mask(data, p)
+    if any_mask is None:
+        return data
+    frame = data.copy()
+    for ctype in RUN_INPUT_TYPES:              # a modelled GR does not pick the shale samples
+        mask = imputed_mask(data, p, (ctype,))
+        column = curve_mapping.get(ctype)
+        if mask is not None and column in frame.columns:
+            frame.loc[mask, column] = np.nan
+    wanted = [_SHALE_CURVE[n] for n in names if n in _SHALE_CURVE]
+    _ml_note(p, consumer, imputed_mask(data, p, wanted + ["GR"]), data.index)
+    return frame
+
+
+def _measured_gr(data, gr_curve, p) -> pd.Series:
+    """The GR a baseline is estimated from: NaN where GR is modelled (recorded as left out)."""
+    gr = data[gr_curve]
+    mask = imputed_mask(data, p, ("GR",)) if p.get("ml") else None
+    if mask is None:
+        return gr
+    _ml_note(p, "gr_baseline", mask, data.index)
+    return gr.mask(mask)
+
 
 def _shale_auto_names(p):
     """Shale-point parameters in AUTO mode for the scope resolved into ``p``."""
@@ -258,7 +320,8 @@ def _resolve_shale_auto(data, curve_mapping, p, gr_min, gr_max, warnings):
     names = _shale_auto_names(p)
     if not names:
         return []
-    estimate = estimate_shale_point(data, curve_mapping, p, gr_min, gr_max)
+    estimate = estimate_shale_point(_measured_frame(data, curve_mapping, p, names),
+                                    curve_mapping, p, gr_min, gr_max)
     if not is_estimate(estimate):
         warnings.add(
             "SHALE_POINT_UNAVAILABLE",
@@ -300,6 +363,7 @@ def _compute_porosity(calc, vsh, data, curve_mapping, p, warnings):
     gas_flag = None
     if p["gas_correction_enabled"] and has_density and has_neutron:
         gas_flag = calc.calculate_gas_flag(vsh, p["gas_crossover_min"], p["gas_vsh_max"])
+        _ml_note(p, "gas_flag", calc.detect_exclude, data.index)
     if has_density or has_neutron or has_sonic:
         calc.calculate_phit_neutron_density(
             dn_combination=p["dn_combination"], gas_flag=gas_flag
@@ -415,6 +479,10 @@ def _auto_rw(stats_util, calc, vsh, rt_curve, p, temp_factor=None, info=None):
         phi = calc.results.get("PHIT")
     if phi is None:
         return None
+    if calc.estimate_exclude is not None:
+        # A porosity that rests on a modelled curve does not calibrate Rw.
+        phi = phi.mask(np.asarray(calc.estimate_exclude, dtype=bool))
+        _ml_note(p, "auto_rw", calc.estimate_exclude, phi.index)
     if temp_factor is not None:
         frame = stats_util.data.copy()
         frame[rt_curve] = frame[rt_curve] / temp_factor.loc[frame.index]
@@ -432,13 +500,16 @@ def _auto_rw(stats_util, calc, vsh, rt_curve, p, temp_factor=None, info=None):
     return rw or None
 
 
-def _auto_rsh(stats_util, vsh, rt_curve, temp_factor=None, info=None):
+def _auto_rsh(stats_util, vsh, rt_curve, temp_factor=None, info=None, calc=None, p=None):
     """Median RT of the shale zone (VSH > 0.8), or None when there is none.
 
     With temperature correction each sample's RT is first brought to the Rw
     reference temperature (``RT / factor``), so the median is Rsh at that
-    temperature (as for :func:`_auto_rw`).
+    temperature (as for :func:`_auto_rw`). Samples with a modelled input are left out.
     """
+    if calc is not None and calc.estimate_exclude is not None:
+        vsh = vsh.mask(np.asarray(calc.estimate_exclude, dtype=bool))
+        _ml_note(p or {}, "auto_rsh", calc.estimate_exclude, vsh.index)
     if temp_factor is not None:
         frame = stats_util.data.copy()
         frame[rt_curve] = frame[rt_curve] / temp_factor.loc[frame.index]
@@ -524,7 +595,7 @@ def _resolve_rw_rsh(stats_util, calc, vsh, rt_curve, p, warnings, tctx=None, inf
             warnings.add("RW_AUTO_UNAVAILABLE", _unavailable_warning("Rw", rw))
     if p["rsh_mode"] == "auto":
         rsh_info = {}
-        estimate = _auto_rsh(stats_util, vsh, rt_curve, temp_factor, rsh_info)
+        estimate = _auto_rsh(stats_util, vsh, rt_curve, temp_factor, rsh_info, calc, p)
         _add_estimator_warnings(warnings, "RSH", rsh_info.get("warnings", []))
         if info is not None and rsh_info:
             info.update(rsh_shale_samples=rsh_info.get("n_shale", 0))
@@ -562,6 +633,9 @@ def estimate_rw_rsh(
     if data is None:
         return None
     p = {**PARAM_DEFAULTS, **params, "rw_mode": "auto", "rsh_mode": "auto"}
+    ml_masked: Dict[str, set] = {}
+    if p.get("ml"):
+        p["_ml_masked"] = ml_masked
     data = _filter_formations(data.copy(), p, formation_tops)
     if zone and formation_tops is not None:
         labels, _ = assign_zones(data["DEPTH"], formation_tops)
@@ -571,7 +645,7 @@ def estimate_rw_rsh(
         return None
 
     warnings = IssueLog()
-    calc = PetrophysicsCalculator(data)
+    calc = _ml_calc(PetrophysicsCalculator(data), data, p)
     stats_util = StatisticsUtils(data)
     vsh, gr_min, gr_max = _compute_vsh(calc, stats_util, data, curve_mapping, p, warnings)
     _resolve_shale_auto(data, curve_mapping, p, gr_min, gr_max, warnings)
@@ -584,6 +658,10 @@ def estimate_rw_rsh(
     rw, rsh, rw_source, rsh_source = _resolve_rw_rsh(
         stats_util, calc, vsh, rt_curve, p, warnings, tctx, estimator_info
     )
+    if ml_masked.get("auto_rw"):
+        warnings.add("ML_ESTIMATOR_MASKED",
+                     f"{len(ml_masked['auto_rw'])} samples with an imputed input were left out "
+                     "of the Rw estimate.", severity="warning")
     return {
         "rw": rw,
         "rsh": rsh,
@@ -915,7 +993,7 @@ def _capture_basis(capture, zone, positions, sp, rw, rsh, rsh_auto, tctx, rw_qua
 
 
 def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=None,
-                 capture=None, positions=None, tvd=None, lrlc_run=None):
+                 capture=None, positions=None, tvd=None, lrlc_run=None, ml=None):
     """Compute one planned zone segment; returns ``(calc, pay, sources_table)``.
 
     ``well`` holds the well-level resolved numbers (GR baseline, Rw, Rsh) and
@@ -933,7 +1011,10 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
     gr_curve = curve_mapping.get("GR", "GR")
     rt_curve = curve_mapping.get("RT", "RT")
     if "gr_baseline" in zone_auto:
-        baseline = _zone_gr_baseline(seg, gr_curve, well["gr"])
+        gr_seg = seg
+        if p.get("ml") and gr_curve in seg.columns and imputed_mask(seg, p, ("GR",)) is not None:
+            gr_seg = seg.assign(**{gr_curve: _measured_gr(seg, gr_curve, p)})
+        baseline = _zone_gr_baseline(gr_seg, gr_curve, well["gr"])
         if baseline is None:
             baseline, sources["gr_baseline"] = _fallback_value("gr_baseline", plan_entry, well["gr"])
         elif len(baseline) == 3:
@@ -946,7 +1027,7 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
     sp["vsh_baseline_method"] = GR_MANUAL
     sp["gr_min_manual"], sp["gr_max_manual"] = float(baseline[0]), float(baseline[1])
 
-    calc = PetrophysicsCalculator(seg)
+    calc = _ml_calc(PetrophysicsCalculator(seg), seg, p)
     stats_util = StatisticsUtils(seg)
     vsh, _, _ = _compute_vsh(calc, stats_util, seg, curve_mapping, sp, warnings)
     shale_auto = [n for n in SHALE_PARAMS if n in zone_auto]
@@ -955,7 +1036,8 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
         estimate = None
         if _enough_data(seg, gr_curve):
             estimate = estimate_shale_point(
-                seg, curve_mapping, sp, sp["gr_min_manual"], sp["gr_max_manual"]
+                _measured_frame(seg, curve_mapping, sp, shale_auto), curve_mapping, sp,
+                sp["gr_min_manual"], sp["gr_max_manual"]
             )
         for name in shale_auto:
             if is_estimate(estimate):
@@ -971,7 +1053,7 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
         "rw": lambda: _auto_rw(stats_util, calc, vsh, rt_curve, sp, temp_factor,
                                estimator_info["rw"]),
         "rsh": lambda: _auto_rsh(stats_util, vsh, rt_curve, temp_factor,
-                                 estimator_info["rsh"]),
+                                 estimator_info["rsh"], calc, sp),
     }
     rsh_auto = well.get("rsh_auto", False)     # is the Rsh used an estimate at T_ref?
     rw_quality = None
@@ -997,7 +1079,7 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
     sp["rw"], sp["rsh"] = values["rw"], values["rsh"]
     sp["rw_mode"] = sp["rsh_mode"] = "manual"
     pay = _saturation_to_pay(calc, seg, curve_mapping, sp, vsh, values["rw"], values["rsh"],
-                             tctx, warnings, rsh_auto, zone, tvd, lrlc_run=lrlc_run)
+                             tctx, warnings, rsh_auto, zone, tvd, lrlc_run=lrlc_run, ml=ml)
     if capture is not None:
         _capture_basis(capture, zone, positions, sp, values["rw"], values["rsh"],
                        rsh_auto, tctx, rw_quality, pay, pay.get("sw_hold"))
@@ -1040,7 +1122,7 @@ def _well_sources(p, rw_source, rsh_source, shale_failed=()):
 # ---------------------------------------------------------------------------
 # Saturation, Swirr, permeability, pay flags
 # ---------------------------------------------------------------------------
-def _primary_perm(p):
+def _primary_perm(p, results=None):
     """``(column, reason)``: the permeability that feeds FLOW_UNIT and the quality flags.
 
     ``reason`` is why "Rock type" fell back to Timur, else None.
@@ -1051,6 +1133,15 @@ def _primary_perm(p):
     if choice == "Rock type":
         reason = rock_typing_unavailable(p)
         return ("PERM_RT", None) if reason is None else ("PERM_TIMUR", reason)
+    if choice == "ML":
+        # PERM_ML is handed over by the ML tools; ``results`` is None only for readers that
+        # run after the column was written (the summary), where the block says what was used.
+        if results is not None:
+            ok = "PERM_ML" in results.columns and results["PERM_ML"].notna().any()
+        else:
+            ok = bool(((p.get("ml") or {}).get("perm") or {}).get("available"))
+        return ("PERM_ML", None) if ok else (
+            "PERM_TIMUR", "no current ML permeability for this well; apply the model again")
     return "PERM_TIMUR", None
 
 
@@ -1201,12 +1292,28 @@ def _lrlc_setup(p, labels, data, curve_mapping, has_rt, warnings):
                             for name, values in derived.items()}
         _issues_to_log(found, warnings)
     if decon_needed(lrlc, keys.to_numpy(dtype=object)) and "decon_well" in DERIVES:
-        _decon_well(run, data, curve_mapping, keys.to_numpy(dtype=object), warnings)
+        _decon_well(run, data, curve_mapping, keys.to_numpy(dtype=object), warnings, p)
     run.plan = l2.make_plan(lrlc, keys.to_numpy(dtype=object), curve_mapping.get("RT", "RT"))
     return run
 
 
-def _decon_well(run, data, curve_mapping, keys, warnings):
+def _rt_measured(data, p, note=True):
+    """False per row where RT is modelled (an ML fill), or None when the run has no RT fill.
+
+    The deconvolution and the invasion fit model a tool response: they do not run on a sample
+    that is not a measurement, which keeps its input value through those steps.
+    """
+    if not (p or {}).get("ml"):
+        return None
+    modelled = imputed_mask(data, p, ("RT",))
+    if modelled is None:
+        return None
+    if note:
+        _ml_note(p, "rt_tool_steps", modelled, data.index)
+    return ~modelled
+
+
+def _decon_well(run, data, curve_mapping, keys, warnings, p=None):
     """Solve the Rt deconvolution once for the whole well and merge it into ``run.well_derived``.
 
     The reference curve is chosen from the HIRES and RXO roles and the mapped RHOB and GR (see
@@ -1227,7 +1334,8 @@ def _decon_well(run, data, curve_mapping, keys, warnings):
     out = DERIVES["decon_well"].fn(
         depth=data["DEPTH"].to_numpy(dtype=float),
         rt=pd.to_numeric(data[rt_curve], errors="coerce").to_numpy(dtype=float),
-        candidates=candidates, zone_keys=keys, lrlc=run.lrlc, issues=found, info=info)
+        candidates=candidates, zone_keys=keys, lrlc=run.lrlc, issues=found, info=info,
+        data_mask=_rt_measured(data, p))
     run.well_derived = {
         **run.well_derived,
         **{name: pd.Series(np.asarray(values, dtype=float), index=data.index)
@@ -1236,7 +1344,7 @@ def _decon_well(run, data, curve_mapping, keys, warnings):
     _issues_to_log(found, warnings)
 
 
-def _lrlc_elastic_pass(run, calc, data, curve_mapping, pay, warnings):
+def _lrlc_elastic_pass(run, calc, data, curve_mapping, pay, warnings, p=None):
     """The well-level elastic-attribute screening on the merged results (None when it did not run).
 
     Runs only when the project switch ``elastic.enabled`` is on. Writes ``AI``, ``VPVS`` and
@@ -1260,6 +1368,11 @@ def _lrlc_elastic_pass(run, calc, data, curve_mapping, pay, warnings):
             name = curve_mapping.get(kind, kind)
             arr = (pd.to_numeric(data[name], errors="coerce").to_numpy(dtype=float)
                    if _has(name, data) else None)
+            modelled = imputed_mask(data, p, (kind,)) if p and p.get("ml") else None
+            if arr is not None and modelled is not None:
+                # An acoustic attribute of a modelled curve is not a tool response.
+                arr = np.where(modelled, np.nan, arr)
+                _ml_note(p, "elastic", modelled, data.index)
         if arr is not None:
             curves[kind] = arr
             curves[f"{kind}_NAME"] = name
@@ -1386,14 +1499,21 @@ def _lrlc_env(calc, data, curve_mapping, p, vsh, zone, lrlc_run):
     rhob_curve = curve_mapping.get("RHOB", "RHOB")
     gr_curve = curve_mapping.get("GR", "GR")
     rt_curve = curve_mapping.get("RT", "RT")
+    rhob = (pd.to_numeric(data[rhob_curve], errors="coerce").to_numpy(dtype=float)
+            if _has(rhob_curve, data) else None)
+    modelled = imputed_mask(data, p, ("RHOB",)) if p.get("ml") else None
+    if rhob is not None and modelled is not None:
+        # The pyrite volume is not solved from a modelled density (its invalid path there).
+        rhob = np.where(modelled, np.nan, rhob)
+        if l2.block(lrlc_run.lrlc, "pyrite").get("enabled"):
+            _ml_note(p, "pyrite", modelled, index)
     return l2.SegEnv(
         lrlc=lrlc_run.lrlc, keys=zone_keys_for(index, zone), p=p, vsh=vsh_a, vsh_ts=vsh_ts,
         phit=column("PHIT"), phie=column("PHIE"),
         rt=pd.to_numeric(data[rt_curve], errors="coerce").to_numpy(dtype=float),
         dz=np.broadcast_to(np.asarray(_sample_dz(data), dtype=float), (n,)),
         has_gr=_has(gr_curve, data),
-        rhob=(pd.to_numeric(data[rhob_curve], errors="coerce").to_numpy(dtype=float)
-              if _has(rhob_curve, data) else None),
+        rhob=rhob,
         pef=lrlc_run.aux_array("PEF", index),
         gas=column("GAS_FLAG") if "GAS_FLAG" in res.columns else None,
         plan=lrlc_run.plan,
@@ -1439,11 +1559,16 @@ def _apply_rt_chain(calc, data, curve_mapping, p, vsh, eff, tctx, warnings, zone
                  if _has(rhob_curve, data) else None),
         "derived": derived,
     }
+    measured = _rt_measured(data, p, note=False)
+    if measured is not None:
+        ctx["data_mask"] = measured
     for role, key in (("PEF", "pef"), ("RM", "rm"), ("RS", "rs"), ("RXO", "rxo"),
                       ("HIRES", "hires")):
         ctx[key] = lrlc_run.aux_array(role, index)
     out = apply_rt_chain(rt, ctx, keys, lrlc_run.lrlc, lrlc_run.force_rt_sw, guard=guard,
                          segment=_lrlc_segment_name(zone, lrlc_run))
+    if measured is not None and any(r.get("step") in MEASUREMENT_ONLY for r in out.records):
+        _ml_note(p, "rt_tool_steps", ~measured, index)
     _issues_to_log(out.issues, warnings)
     _issues_to_log(l2.chain_count_issues(out.records), warnings)
     _issues_to_log(invasion_count_issues(out.records), warnings)
@@ -1481,7 +1606,7 @@ def _shf_all_only(p) -> bool:
 
 
 def _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warnings,
-                       rsh_auto=False, zone=None, tvd=None, lrlc_run=None):
+                       rsh_auto=False, zone=None, tvd=None, lrlc_run=None, ml=None):
     """Sw, Swirr, permeability and pay flags on ``calc``.
 
     ``rw`` is a number (at the reference temperature when the Arps correction is
@@ -1492,7 +1617,8 @@ def _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warning
     rock-type set; it is only read when rock typing is on. ``tvd`` (TVD per sample of the
     whole well, resolved once) is read only when saturation height is on. ``lrlc_run`` (None
     for every run without LRLC) switches on the Rt chain at the head and the LRLC stage at the
-    tail.
+    tail. ``ml`` (None for every run without an ML hand-over) is the well's frame of
+    ``PERM_ML*`` and ``ROCK_TYPE_ML*`` columns; this segment's rows are copied to the results.
     """
     rt_values, chain_out, eff = None, None, None
     qv_values, sand_basis, l2_env = None, None, None
@@ -1525,6 +1651,8 @@ def _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warning
     swirr_method = p["swirr_method"]
     k_buckles = p["k_buckles"]
     sw_for_swirr = calc.results.get("SW", pd.Series([0.5] * len(data), index=data.index))
+    if swirr_method != "Buckles Number":
+        _ml_note(p, "swirr", calc.estimate_exclude, data.index)
     if swirr_method == "Hierarchical (Recommended)":
         calc.calculate_swirr_hierarchical(phie=phie, sw=sw_for_swirr, vsh=vsh, k_buckles=k_buckles)
     else:
@@ -1541,11 +1669,19 @@ def _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warning
 
     perm_timur = calc.calculate_permeability_timur(phie, swirr)
     calc.calculate_permeability_wyllie_rose(phie, swirr, p["perm_C"], p["perm_P"], p["perm_Q"])
-    apply_rock_types(calc, data, p, vsh, zone, warnings)
-    perm_column, fallback = _primary_perm(p)
+    seg_ml = ml.reindex(data.index) if ml is not None else None
+    if seg_ml is not None and "PERM_ML" in seg_ml.columns:
+        for name in ("PERM_ML", "PERM_ML_FLAG"):
+            if name in seg_ml.columns:
+                calc.results[name] = seg_ml[name]
+    rt_ml = seg_ml if (seg_ml is not None and ((p.get("ml") or {}).get("rock_type") or {})
+                       .get("available")) else None
+    apply_rock_types(calc, data, p, vsh, zone, warnings, ml=rt_ml)
+    perm_column, fallback = _primary_perm(p, calc.results)
     if fallback is not None:
+        choice = p.get("perm_primary") or "Rock type"
         warnings.add("PERM_PRIMARY_FALLBACK",
-                     f"Primary permeability 'Rock type' not used ({fallback}); Timur is used.")
+                     f"Primary permeability '{choice}' not used ({fallback}); Timur is used.")
     perm_primary = perm_timur if perm_column == "PERM_TIMUR" else calc.results[perm_column]
     calc.classify_flow_units(perm_primary)
     calc.get_permeability_quality_flags(perm_primary, swirr, phie)
@@ -1612,7 +1748,7 @@ def _lrlc_baseline(calc, data, curve_mapping, p, vsh, phie, rw, rsh, tctx, rsh_a
         calc.results["SW_BASE"] = calc.results["SW"]
         calc.results["NET_PAY_BASE_FLAG"] = calc.results["NET_PAY_FLAG"]
         return sw_for_pay
-    base = PetrophysicsCalculator(data)
+    base = _ml_calc(PetrophysicsCalculator(data), data, p)
     base.results = calc.results.copy()
     sw_base = _primary_sw(base, data, curve_mapping, p, vsh, rw, rsh, tctx, IssueLog(), rsh_auto,
                           only_primary=True)[0]
@@ -1934,7 +2070,8 @@ def _shf_well_summary(p, curve_mapping, results, stages, tvd_source, warnings) -
     for code, text, severity in shf_count_issues(counts, requested, refused):
         warnings.add(code, text, severity=severity)
     if requested and not refused:
-        from_rt = perm_from_resistivity(first.perm_column if first else None, results)
+        from_rt = perm_from_resistivity(first.perm_column if first else None, results,
+                                        p.get("ml"))
         if from_rt is not None:
             warnings.add("SHF_PERM_FROM_RT", perm_from_resistivity_text(first.perm_column, from_rt))
     if fluids_at_defaults(shf, fluids):
@@ -1956,6 +2093,7 @@ def run_pipeline(
     progress: Optional[ProgressFn] = None,
     formation_tops=None,
     capture: Optional[list] = None,
+    ml: Optional[pd.DataFrame] = None,
 ) -> Tuple[pd.DataFrame, Dict]:
     """Run the full deterministic evaluation.
 
@@ -1987,6 +2125,11 @@ def run_pipeline(
     """
     emit = progress or (lambda message, percent: None)
     p = {**PARAM_DEFAULTS, **params}
+    # Counts per consumer of samples left out because an input there is modelled (ML fills).
+    ml_masked: Dict[str, set] = {}
+    if p.get("ml"):
+        p["curve_mapping"] = dict(curve_mapping)     # the mapping the run reads, fills included
+        p["_ml_masked"] = ml_masked
 
     emit("Preparing data...", 5)
     if data is None:
@@ -2031,7 +2174,7 @@ def run_pipeline(
         plan = {z: e for z, e in (p.get("zone_plan") or {}).items() if z in present}
 
     emit("Initializing calculator...", 10)
-    calc = PetrophysicsCalculator(data)
+    calc = _ml_calc(PetrophysicsCalculator(data), data, p)
     stats_util = StatisticsUtils(data)
     rt_curve = curve_mapping.get("RT", "RT")
     has_rt = _has(rt_curve, data)
@@ -2086,7 +2229,7 @@ def run_pipeline(
     if not plan:
         emit("Calculating Swirr...", 65)
         pay = _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warnings,
-                                 rsh_auto, labels, shf_tvd, lrlc_run=lrlc_run)
+                                 rsh_auto, labels, shf_tvd, lrlc_run=lrlc_run, ml=ml)
         shf_stages = [pay["shf"]]
         if capture is not None:
             _capture_basis(capture, None, np.arange(len(data)), dict(p), rw, rsh, rsh_auto, tctx,
@@ -2107,7 +2250,7 @@ def run_pipeline(
             emit(f"Calculating zone {zone}...", 55 + int(25 * i / len(zones)))
             seg_calc, seg_pay, table = _zone_curves(
                 data[labels == zone], curve_mapping, p, plan[zone], well, tctx, warnings, zone,
-                capture, np.flatnonzero((labels == zone).to_numpy()), shf_tvd, lrlc_run,
+                capture, np.flatnonzero((labels == zone).to_numpy()), shf_tvd, lrlc_run, ml,
             )
             parts.append(seg_calc.results)
             pays.append(seg_pay)
@@ -2117,7 +2260,7 @@ def run_pipeline(
         rest = ~labels.isin(zones)
         if rest.any():
             rest_data = data[rest]
-            rest_calc = PetrophysicsCalculator(rest_data)
+            rest_calc = _ml_calc(PetrophysicsCalculator(rest_data), rest_data, p)
             sp = {**p, "vsh_baseline_method": GR_MANUAL,
                   "gr_min_manual": gr_min, "gr_max_manual": gr_max}
             rest_vsh, _, _ = _compute_vsh(
@@ -2126,7 +2269,7 @@ def run_pipeline(
             _compute_porosity(rest_calc, rest_vsh, rest_data, curve_mapping, sp, warnings)
             rest_pay = _saturation_to_pay(rest_calc, rest_data, curve_mapping, sp, rest_vsh,
                                           rw, rsh, tctx, warnings, rsh_auto, labels[rest], shf_tvd,
-                                          lrlc_run=lrlc_run)
+                                          lrlc_run=lrlc_run, ml=ml)
             pays.append(rest_pay)
             if capture is not None:
                 _capture_basis(capture, None, np.flatnonzero(rest.to_numpy()), sp, rw, rsh,
@@ -2156,7 +2299,7 @@ def run_pipeline(
 
     base_dhcpv = None
     if "NET_PAY_BASE_FLAG" in calc.results.columns and pay.get("sw_base_pay") is not None:
-        fork = PetrophysicsCalculator(data)
+        fork = _ml_calc(PetrophysicsCalculator(data), data, p)
         fork.results = calc.results.copy()
         fork.calculate_hcpv(
             phie=pay["phie"], sw=pay["sw_base_pay"], depth=data["DEPTH"],
@@ -2168,7 +2311,11 @@ def run_pipeline(
     emit("Finalizing results...", 95)
     if labels is not None:
         calc.results["ZONE"] = labels
-    elastic_out = (_lrlc_elastic_pass(lrlc_run, calc, data, curve_mapping, pay, warnings)
+    if p.get("ml"):
+        ml_flag = ml_input_flag(data, p)
+        if ml_flag is not None:
+            calc.results["ML_INPUT_FLAG"] = pd.Series(ml_flag, index=data.index)
+    elastic_out = (_lrlc_elastic_pass(lrlc_run, calc, data, curve_mapping, pay, warnings, p)
                    if lrlc_run is not None else None)
     results = calc.export_results()
     renamed = getattr(calc, "renamed_inputs", [])
@@ -2234,7 +2381,8 @@ def run_pipeline(
             info = pd.concat(infos).reindex(data.index) if infos else None
             summary["rock_types"] = rock_type_rows(
                 calc.results, pay["vsh"], pay["phie"], pay["sw"], _sample_dz(data), labels,
-                p["rock_types"], info, _primary_perm(p)[0])
+                p["rock_types"], info, _primary_perm(p, calc.results)[0],
+                ml_mode=bool((p.get("ml") or {}).get("rock_type")))
     elif p["rock_typing_enabled"]:
         warnings.add("ROCK_TYPES_NO_DEFINITIONS",
                      "Rock typing is on but no definitions are applied; no rock types computed.")
@@ -2242,6 +2390,10 @@ def run_pipeline(
     if p.get("shf"):
         summary["shf"] = _shf_well_summary(
             p, curve_mapping, calc.results, shf_stages, shf_tvd_source, warnings)
+
+    if p.get("ml"):
+        summary["ml"] = ml_run_summary(
+            p, data, calc.results, {k: len(v) for k, v in ml_masked.items()}, warnings)
 
     if lrlc_run is not None:
         rt_measured = pd.to_numeric(data[rt_curve], errors="coerce").to_numpy(dtype=float)

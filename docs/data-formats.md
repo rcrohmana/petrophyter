@@ -181,6 +181,21 @@ Together with the parameter hash, this shows which files and settings produced t
 
 **Field total.** The Field total of the Wells table and the all-wells Excel adds up wells whose results are current or out of date. Wells whose latest run failed are left out: they keep their row with the error and blank numbers, because their earlier numbers stand for settings that no longer produce a result. The Field status reads, for example, `4 wells (1 out of date)`.
 
+## Machine-learning columns *(v2.0.0)*
+
+| Column | Meaning |
+|---|---|
+| `NPHI_ML`, `RHOB_ML`, `DT_ML`, `GR_ML`, `RT_ML` | Predicted curve in the working unit; empty where not predicted |
+| `<CURVE>_ML_FLAG` | 0 not predicted, 1 predicted, 2 outside the training range or a feature missing |
+| `<CURVE>_FILLED` | Measured value where there is one, else `<CURVE>_ML`; present when the analysis uses the fill |
+| `ML_INPUT_FLAG` | Highest flag among the filled curves the analysis used at the sample |
+| `PERM_ML`, `PERM_ML_FLAG` | Predicted permeability (mD) and its flag |
+| `ROCK_TYPE_ML`, `ROCK_TYPE_ML_P`, `ROCK_TYPE_ML_FLAG` | Predicted rock type (0 none), its score, and its flag |
+
+`ROCK_TYPE_SOURCE` can read `ml`. Columns a run used are part of the results. Columns no run used are exported with **Include ML columns**. A LAS curve already named like one of these columns stops a model from being applied to that well; rename the curve first.
+
+A CSV export with model outputs writes `<name>.ml_models.csv` beside the file: one row per model with its task, target, training wells, features, validation scores and the scikit-learn version.
+
 ## TVD curve in a LAS file
 
 Formation temperature can use a true vertical depth curve. In **Curve Mapping**, the **TVD** row lists the curves of the well. The mnemonics `TVD`, `TVDKB`, `TVDRKB`, `TVDRT`, and `TVDBRT` are mapped automatically; `TVDSS` is not, because it is measured from sea level. A TVD curve whose declared unit is meters is converted to feet when the LAS file is loaded, and a note says so. The curve is used only if it never decreases with measured depth and does not exceed it by more than 1 ft. See [Calculation Methods](calculation-methods.md#formation-temperature) for how it is used.

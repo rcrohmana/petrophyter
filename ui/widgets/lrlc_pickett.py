@@ -490,7 +490,9 @@ class PickettPanel(QWidget):
             return
 
         s = self._settings
-        phi = pd.to_numeric(df[phi_col], errors="coerce").to_numpy(dtype=float)
+        from modules.ml.inputs import measured_only
+        # Points whose porosity rests on an imputed curve are left out of the plot and the fit.
+        phi = measured_only(df, pd.to_numeric(df[phi_col], errors="coerce").to_numpy(dtype=float))
         rt = pd.to_numeric(df[rt_col], errors="coerce").to_numpy(dtype=float)
         vsh = (pd.to_numeric(df["VSH"], errors="coerce").to_numpy(dtype=float)
                if "VSH" in df.columns else np.full(len(df), np.nan))

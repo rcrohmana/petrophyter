@@ -4,3 +4,5 @@
 import os
 
 os.environ.setdefault("MKL_THREADING_LAYER", "SEQUENTIAL")
+# Silence joblib's physical-core warning and keep any accidental loky use bounded.
+os.environ.setdefault("LOKY_MAX_CPU_COUNT", str(os.cpu_count() or 1))

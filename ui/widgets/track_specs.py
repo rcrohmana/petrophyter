@@ -161,7 +161,7 @@ def curve_spec(track: str, name: str) -> Optional[CurveSpec]:
 # Residual track (Sw - Sw SHF): title and fixed x range
 SHF_RESID_TITLE = "Sw − Sw SHF"
 SHF_RESID_RANGE = (-0.5, 0.5)
-NON_METHOD_SW_COLUMNS = ("SW_SHF", "SW_SHF_RESID", "SW_PAY", "SW_BASE")
+NON_METHOD_SW_COLUMNS = ("SW_SHF", "SW_SHF_RESID", "SW_PAY", "SW_BASE", "SW_ML", "SW_ML_FLAG")
 # Curves that are read at the crosshair only (not drawn in the Classic view).
 READOUT_ONLY_COLUMNS = {"VPYR": "v/v", "QV_EST": "meq/cc", "M_VAR": "", "N_VAR": "",
                         "DI_INV": "in", "AI": "(g/cc)(m/s)", "VPVS": ""}
@@ -294,7 +294,8 @@ def rock_type_bands(depth, rock_type, margin=None, source=None, margin_min: floa
 
     Band edges sit halfway between samples; the first and last sample extend by half a
     step. ``rock_type`` 0 (or NaN) is unassigned. ``faded`` marks bands that are weak:
-    ``margin`` below ``margin_min``, or ``source`` "log" (assigned from the log, not core).
+    ``margin`` below ``margin_min``, or ``source`` "log" or "ml" (assigned from the log or by a
+    model, not from core).
     Runs break where the rock type or the faded flag changes.
     """
     depth = np.asarray(depth, dtype=float)
@@ -307,7 +308,7 @@ def rock_type_bands(depth, rock_type, margin=None, source=None, margin_min: floa
         m = np.asarray(margin, dtype=float)
         faded |= np.isfinite(m) & (m < margin_min)
     if source is not None:
-        faded |= np.asarray([str(v) == "log" for v in source])
+        faded |= np.asarray([str(v) in ("log", "ml") for v in source])
     faded &= rt > 0
     if n == 1:
         edges = np.array([depth[0], depth[0]])

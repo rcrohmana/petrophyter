@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QHeaderView,
     QComboBox,
+    QCheckBox,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 import pandas as pd
@@ -153,6 +154,20 @@ class ExportTab(QWidget):
 
         filter_layout.addStretch()
         preview_layout.addLayout(filter_layout)
+
+        # Model columns no run consumed (shown only while a well holds a model output)
+        self.ml_check = QCheckBox("Include ML columns")
+        self.ml_check.setChecked(True)
+        self.ml_check.setToolTip(
+            "Add the model columns that no run used (for example a display-only fill) to the "
+            "all-wells CSV, Excel and LAS exports. Columns a run used are always exported.")
+        self.ml_note = QLabel("")
+        self.ml_note.setObjectName("PlaceholderLabel")
+        self.ml_note.setWordWrap(True)
+        self.ml_check.setVisible(False)
+        self.ml_note.setVisible(False)
+        preview_layout.addWidget(self.ml_check)
+        preview_layout.addWidget(self.ml_note)
 
         self.preview_table = QTableView()
         self.preview_model = PandasTableModel()
@@ -330,6 +345,32 @@ class ExportTab(QWidget):
             self.run_wells_requested.emit([ds.key for ds in blockers["out_of_date"]])
         return answer == CONFIRM_EXPORT
 
+    def _ml_stale(self) -> dict:
+        """``{well key: {prefix: reason}}`` of the model outputs that are no longer current."""
+        from services.ml_service import stale_outputs
+        out = {}
+        for ds in self.model.project.wells:
+            if getattr(ds, "ml_outputs", None) is not None:
+                out[ds.key] = stale_outputs(self.model, ds)
+        return out
+
+    def _refresh_ml_option(self) -> None:
+        """Show the ML option while a well holds a model output; say what is left out."""
+        stale = self._ml_stale()
+        self.ml_check.setVisible(bool(stale))
+        left_out = [f"{self.model.project.get(key).display_name}: {', '.join(sorted(reasons))}"
+                    for key, reasons in stale.items() if reasons]
+        self.ml_note.setText("Out-of-date model outputs are left out (" + "; ".join(left_out)
+                             + "). Apply the model again to export them." if left_out else "")
+        self.ml_note.setVisible(bool(left_out))
+
+    def _prepare_ml(self) -> None:
+        """Hand the export service the model specs and the ML column choice."""
+        self._service.ml_specs = dict((self.model.project.ml or {}).get("specs") or {})
+        stale = self._ml_stale()
+        self._service.ml_stale = ({key: list(reasons) for key, reasons in stale.items()}
+                                  if stale and self.ml_check.isChecked() else None)
+
     def _stem(self, prefix: str = "petrophyter_results") -> str:
         project = self.model.project
         return default_file_stem(project.active, prefix) if self.export_scope() == "active" \
@@ -349,6 +390,7 @@ class ExportTab(QWidget):
             return
         depth_range = self.depth_range()
         if self.export_scope() == "all":
+            self._prepare_ml()
             self._service.export_csv_wells(self.model.project.wells, file_path, depth_range)
         elif self.model.calculated and self.model.results is not None:
             self._service.export_csv(
@@ -375,6 +417,7 @@ class ExportTab(QWidget):
             if result is not None:
                 uncertainty = {"result": result,
                                "stale": result_is_stale(self.model, result)}
+            self._prepare_ml()
             self._service.export_excel_wells(self.model.project.wells, file_path, depth_range,
                                              uncertainty)
         elif (self.model.calculated and self.model.results is not None
@@ -392,6 +435,7 @@ class ExportTab(QWidget):
         if self.export_scope() == "all":
             directory = QFileDialog.getExistingDirectory(self, "Choose Folder for LAS Files")
             if directory:
+                self._prepare_ml()
                 self._service.export_las_wells(project.wells, directory, depth_range)
             return
         ds = project.active
@@ -433,6 +477,7 @@ class ExportTab(QWidget):
         self.placeholder.setVisible(False)
         self.preview_table.setVisible(True)
         self._sync_buttons()
+        self._refresh_ml_option()
 
         # Init filter range if needed (only if 0)
         results = self.model.results

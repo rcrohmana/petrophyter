@@ -9,12 +9,6 @@ from modules.lrlc import chain
 from modules.lrlc.chain import StepResult, StepSpec
 
 
-# A solved Vpy this close to zero is rounding noise of the 3 x 3 solve: a sample with no pyrite
-# comes out near +/-1e-17, and the sign depends on the BLAS kernel the CPU selects. Such values
-# are zero, not negative volumes, so they are set to 0 without being counted.
-VPY_NOISE = 1e-12
-
-
 @dataclass
 class PyriteVolumes:
     vpyr: np.ndarray
@@ -32,6 +26,9 @@ def _endpoint_matrix(rho_f, u_fluid, rho_ma, pef_ma, rho_py, pef_py):
         [u_fluid, pef_ma * rho_ma, pef_py * rho_py],
     ], dtype=float)
 
+
+# Volume fraction below which a negative pyrite volume is rounding, not a result.
+ROUNDING_FLOOR = 1e-9
 
 def solve_volumes(rhob, pef, vsh, *, rho_f, u_fluid, rho_ma, pef_ma, rho_py, pef_py,
                   rho_sh, pef_sh, pef_max, neg_tol, vpyr_max, cond_max=1e4) -> PyriteVolumes:
@@ -65,12 +62,20 @@ def solve_volumes(rhob, pef, vsh, *, rho_f, u_fluid, rho_ma, pef_ma, rho_py, pef
     vma[~ok] = np.nan
     vpy[~ok] = np.nan
     with np.errstate(invalid="ignore"):
-        noise = ok & (np.abs(vpy) <= VPY_NOISE)
-        neg = ok & (vpy < -max(neg_tol, VPY_NOISE))
-        rz = ok & (vpy < -VPY_NOISE) & ~neg
+        # With a tolerance of zero the rounding of a zero-pyrite sample is still zero, not empty.
+        neg = ok & (vpy < -max(neg_tol, ROUNDING_FLOOR))
+        below = ok & (vpy < 0) & ~neg
+        # A volume below zero by less than ROUNDING_FLOOR is the arithmetic of a sample whose
+        # pyrite volume is zero, not a finding: it is set to zero and not counted, so the
+        # count does not depend on the last digit (which differs between processors).
+        rz = below & (vpy < -ROUNDING_FLOOR)
         imp = ok & (vpy > vpyr_max)
+        # The same holds above zero: a volume within ROUNDING_FLOOR of zero is zero. Without
+        # this, a zero-pyrite sample is "unchanged" on one processor and "corrected" by a
+        # vanishing amount on another, and the unchanged count moves.
+        tiny = ok & (vpy >= 0) & (vpy < ROUNDING_FLOOR)
     vpy[neg | imp] = np.nan
-    vpy[rz | noise] = 0.0
+    vpy[below | tiny] = 0.0
     counts["negative"] = int(neg.sum())
     counts["rounded_zero"] = int(rz.sum())
     counts["implausible"] = int(imp.sum())

@@ -234,6 +234,21 @@ _ENTRIES = [
        groups=(G_SHF,)),
     _r("tudge2010", "Tudge", 2010, None, "University of Leicester", kind="misc",
        groups=(G_LAM,)),
+    # Machine learning (P4). Entered without volume, pages or DOI: each is filled in only after
+    # it is confirmed against the record.
+    _r("breiman2001", "Breiman", 2001, "Random forests", "Machine Learning", groups=(G_ML,)),
+    _r("friedman2001", "Friedman", 2001,
+       "Greedy function approximation: a gradient boosting machine", "Annals of Statistics",
+       groups=(G_ML,)),
+    _r("hoerl1970", "Hoerl and Kennard", 1970, None, "Technometrics", groups=(G_ML,)),
+    _r("pedregosa2011", "Pedregosa et al.", 2011, "Scikit-learn: machine learning in Python",
+       "Journal of Machine Learning Research", groups=(G_ML,)),
+    _r("roberts2017", "Roberts et al.", 2017,
+       "Cross-validation strategies for data with temporal, spatial, hierarchical, or "
+       "phylogenetic structure", "Ecography", groups=(G_ML,)),
+    # Flow zone indicator, the target of the rock-type classifier (no rock-typing group exists).
+    _r("amaefule1993", "Amaefule et al.", 1993, None, "SPE paper on hydraulic flow units",
+       kind="inproceedings", groups=(G_ML,)),
 ]
 
 REFERENCES: Dict[str, Reference] = {e.key: e for e in _ENTRIES}

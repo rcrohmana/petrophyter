@@ -26,7 +26,8 @@ from modules.las_utils import mask_nonpositive
 from modules.lrlc.chain import rerun_chain
 from modules.petrophysics import PetrophysicsCalculator, depth_increments, pay_summary
 from modules.pipeline import (
-    PARAM_DEFAULTS, PipelineError, _filter_formations, _primary_sw, _sw_effective_inputs,
+    PARAM_DEFAULTS, PipelineError, _filter_formations, _ml_calc, _primary_sw,
+    _sw_effective_inputs,
     run_pipeline,
 )
 
@@ -94,15 +95,40 @@ LRLC_DECON = "deconvolved Rt (frozen)"
 CURVE_RELATIVE_ERROR = "m and n are curves in this well: use additive offsets"
 
 
-def not_varied_text(shf_pay: bool = False, lrlc: Tuple[str, ...] = ()) -> str:
+def not_varied_text(shf_pay: bool = False, lrlc: Tuple[str, ...] = (),
+                    ml: Tuple[str, ...] = ()) -> str:
     """The "not varied" list; ``shf_pay`` adds the SHF Sw held for pay, ``lrlc`` the laminated-sand
-    and mineral inputs that stay at their base values (see :func:`lrlc_not_varied`)."""
+    and mineral inputs that stay at their base values (see :func:`lrlc_not_varied`), ``ml`` the
+    modelled inputs whose model error is not varied (see :func:`ml_not_varied`)."""
     out = NOT_VARIED
     if shf_pay:
         out = f"{out}, {NOT_VARIED_SHF}"
     if lrlc:
         out = f"{out}, " + ", ".join(lrlc)
+    if ml:
+        out = f"{out}, " + ", ".join(ml)
     return out
+
+
+ML_ROCK_TYPES = "ML rock types"
+ML_PERM = "ML permeability"
+ML_SPREAD_NOTE = ("an imputed porosity input is held at the model's value, so the spread is "
+                  "understated more than for measured inputs")
+
+
+def ml_not_varied(frozen_wells) -> Tuple[str, ...]:
+    """The modelled inputs the wells consumed, e.g. ``imputed NPHI (model error)``."""
+    items: List[str] = []
+    for fw in frozen_wells:
+        ml = (fw.base_summary or {}).get("ml") or {}
+        for ctype, row in (ml.get("inputs") or {}).items():
+            if row.get("available") and row.get("n_imputed"):
+                items.append(f"imputed {ctype} (model error)")
+        if (ml.get("rock_type") or {}).get("n_ml"):
+            items.append(ML_ROCK_TYPES)
+        if (ml.get("perm") or {}).get("n_ml"):
+            items.append(ML_PERM)
+    return tuple(dict.fromkeys(items))
 
 
 def lrlc_not_varied(frozen_wells) -> Tuple[Tuple[str, ...], bool]:
@@ -602,7 +628,7 @@ def _primary_sw_values(seg: _Segment, frozen_mapping, sp, rw, rsh, warn,
     return np.asarray(sw, dtype=float)
 
 
-def freeze_well(key, name, data, curve_mapping, params, formation_tops=None) -> FrozenWell:
+def freeze_well(key, name, data, curve_mapping, params, formation_tops=None, ml=None) -> FrozenWell:
     """Run the pipeline once with capture and keep what any realisation needs.
 
     Raises UncertaintyExcluded when the well cannot be evaluated: no RT, no PHIE, or a
@@ -611,7 +637,7 @@ def freeze_well(key, name, data, curve_mapping, params, formation_tops=None) -> 
     capture: list = []
     try:
         results, summary = run_pipeline(data, curve_mapping, params, None, formation_tops,
-                                        capture=capture)
+                                        capture=capture, ml=ml)
     except PipelineError as exc:
         raise UncertaintyExcluded(f"analysis failed: {exc}") from exc
     if not capture or not any(b.has_rt for b in capture):
@@ -640,7 +666,7 @@ def freeze_well(key, name, data, curve_mapping, params, formation_tops=None) -> 
     segments: List[_Segment] = []
     for b in capture:
         seg_data = filt.iloc[b.positions]
-        calc = PetrophysicsCalculator(seg_data)
+        calc = _ml_calc(PetrophysicsCalculator(seg_data), seg_data, b.params)
         calc.results["PHIE"] = pd.Series(b.phie, index=seg_data.index)
         calc.results["PHIT"] = pd.Series(b.phit, index=seg_data.index)
         seg = _Segment(
@@ -825,6 +851,7 @@ class MCResult:
     config_hash: str = ""
     shf_pay: bool = False                 # SHF Sw held for pay in some segment
     lrlc_items: tuple = ()                # laminated-sand / mineral inputs held fixed
+    ml_items: tuple = ()                  # modelled inputs held at the model's value
     lrlc_laminated: bool = False          # a laminated step is active (Rsh moves its Rt)
 
 
@@ -948,7 +975,10 @@ def run_monte_carlo(frozen_wells, cfg: UncertaintyConfig, progress=None, cancel=
         warns.append(f"Well {e.get('name', e.get('key'))} excluded: {e.get('reason', '')}")
     shf_pay = any(seg.sw_hold is not None for fw in frozen_wells for seg in fw.segments)
     lrlc_items, lrlc_laminated = lrlc_not_varied(frozen_wells)
-    warns.append(f"Not varied: {not_varied_text(shf_pay, lrlc_items)}")
+    ml_items = ml_not_varied(frozen_wells)
+    warns.append(f"Not varied: {not_varied_text(shf_pay, lrlc_items, ml_items)}")
+    if any(item.startswith("imputed") for item in ml_items):
+        warns.append(ML_SPREAD_NOTE[0].upper() + ML_SPREAD_NOTE[1:] + ".")
     if lrlc_laminated and "rsh" in names:
         warns.append(RSH_LAMINATED_NOTE)
 
@@ -961,7 +991,8 @@ def run_monte_carlo(frozen_wells, cfg: UncertaintyConfig, progress=None, cancel=
         clipped=clipped, warnings=warns, elapsed_s=time.perf_counter() - t0,
         rw_quality={fw.key: sorted({sg.rw_quality for sg in fw.segments if sg.rw_quality})
                     for fw in frozen_wells},
-        shf_pay=shf_pay, lrlc_items=lrlc_items, lrlc_laminated=lrlc_laminated)
+        shf_pay=shf_pay, lrlc_items=lrlc_items, lrlc_laminated=lrlc_laminated,
+        ml_items=ml_items)
 
 
 RW_QUALITY_TEXT = {"water_leg": "from water leg", "uniform": "uniform estimate"}

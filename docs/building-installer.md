@@ -120,6 +120,10 @@ numpy and scipy in the Conda environment reach BLAS and LAPACK through `libblas.
 
 To check a build on a PC without Anaconda, run `dist\Petrophyter\Petrophyter.exe --self-test --self-test-log selftest.log` and then start the app, both from a shell whose `PATH` has no Anaconda folders.
 
+## scikit-learn *(v2.0.0)*
+
+The Machine Learning tab needs scikit-learn, with joblib and threadpoolctl. `petrophyter_pyqt_2.spec` collects the whole package (`collect_all('sklearn')`) and leaves out its tests and data sets; the build stops if scikit-learn is missing from the environment. The runtime hook also sets `LOKY_MAX_CPU_COUNT`, so joblib does not probe the processor with a subprocess. The self-test has an `ml` step that fits and predicts with a small model; run it on the built exe as above.
+
 ## Custom Inno Setup Path
 
 If Inno Setup is installed outside the default locations, set `ISCC_PATH`:

@@ -105,6 +105,44 @@ def build_sw_check_rows(solver_diagnostics, n_samples=None):
     return rows, warn
 
 
+MODELLED_PLUG_LABEL = "log input modelled (not in the statistics)"
+
+
+def modelled_plugs(core, log_depth, results, values, kind: str) -> pd.DataFrame:
+    """Core plugs whose log sample rests on a modelled input: core value and log value.
+
+    These plugs are left out of the core-vs-log statistics; the crossplots show them as
+    hollow markers so the reader sees what was left out. Empty without a fill.
+    ``kind`` is ``"phie"`` or ``"perm"``.
+    """
+    from modules.ml.inputs import measured_only, modelled_rows
+
+    core_col, log_col = (("CORE_POROSITY", "LOG_PHIE") if kind == "phie"
+                         else ("CORE_PERM", "LOG_PERM"))
+    empty = pd.DataFrame(columns=[core_col, log_col])
+    if modelled_rows(results) is None:
+        return empty
+    values = np.asarray(values, dtype=float)
+    key = "log_phie" if kind == "phie" else "log_perm"
+    full = core.get_matched_data(log_depth, **{key: values})
+    kept = core.get_matched_data(log_depth, **{key: measured_only(results, values)})
+    if core_col not in full.columns or log_col not in full.columns:
+        return empty
+    left_out = (full[log_col].notna() & full[core_col].notna()
+                & kept[log_col].isna()).to_numpy()
+    return full.loc[left_out, [core_col, log_col]].reset_index(drop=True)
+
+
+def draw_modelled_plugs(ax, x, y) -> None:
+    """Hollow markers and a legend entry for the plugs ``modelled_plugs`` returned."""
+    if len(x) == 0:
+        return
+    from themes.colors import get_plot_chrome
+    ax.scatter(x, y, s=36, facecolors="none", edgecolors=get_plot_chrome()["text"],
+               linewidths=1.0, label=MODELLED_PLUG_LABEL, zorder=3)
+    ax.legend(fontsize=8, loc="best")
+
+
 class SwChecksTableModel(PandasTableModel):
     """Sw checks table; cells above their threshold carry the warning state."""
 
@@ -832,7 +870,9 @@ class DiagnosticsTab(QWidget):
             # Validation
             if "DEPTH" in results.columns and "PHIE" in results.columns:
                 log_depth = results["DEPTH"].values
-                log_phie = results["PHIE"].values
+                # Core is compared with measured log samples only (an imputed input is left out).
+                from modules.ml.inputs import measured_only
+                log_phie = measured_only(results, results["PHIE"].values)
 
                 # Porosity validation
                 por_result = core.validate_porosity(
@@ -887,12 +927,15 @@ class DiagnosticsTab(QWidget):
                                     * 1.1,
                                 ]
                                 ax.plot(lims, lims, "k--", alpha=0.5, label="1:1")
+                                left = modelled_plugs(core, log_depth, results,
+                                                      results["PHIE"].values, "phie")
+                                draw_modelled_plugs(ax, left["CORE_POROSITY"], left["LOG_PHIE"])
                                 self.core_por_crossplot.refresh()
 
                 # Permeability validation
                 perm_result = None
                 if "PERM_TIMUR" in results.columns:
-                    log_perm = results["PERM_TIMUR"].values
+                    log_perm = measured_only(results, results["PERM_TIMUR"].values)
                     perm_result = core.validate_permeability(
                         log_depth,
                         log_perm,
@@ -953,6 +996,11 @@ class DiagnosticsTab(QWidget):
                                         max(core_log.max(), log_log.max()),
                                     ]
                                     ax.plot(lims, lims, "k--", alpha=0.5, label="1:1")
+                                    left = modelled_plugs(core, log_depth, results,
+                                                          results["PERM_TIMUR"].values, "perm")
+                                    draw_modelled_plugs(
+                                        ax, np.log10(left["CORE_PERM"].astype(float).clip(0.001)),
+                                        np.log10(left["LOG_PERM"].astype(float).clip(0.001)))
                                     self.core_perm_crossplot.refresh()
 
                 # ===============================================================

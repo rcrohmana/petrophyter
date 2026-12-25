@@ -700,6 +700,23 @@ class InteractiveLogPlot(QWidget):
             self._spec_curve("porosity", n) for n in ts.porosity_plot_curves(cols)
         ]
 
+        # A modelled NPHI / RHOB (ML fill) is drawn dashed and labelled, never as a measurement.
+        for ctype in ("NPHI", "RHOB"):
+            if f"{ctype}_ML" in cols:
+                _, color, log_scale, span, opts = self._spec_curve("porosity", ctype)
+                unit = opts["unit"]
+                config[1].append((f"{ctype}_ML", color, log_scale, span,
+                                  {**opts, "label": f"{ctype} (ML) ({unit})", "dashed": True}))
+
+        # An interpreted property predicted by a model: dashed beside the run's own curve.
+        for track_index, track, names in ((0, "gr_vsh", ("VSH",)), (1, "porosity", ("PHIT", "PHIE"))):
+            for ctype in names:
+                if f"{ctype}_ML" in cols:
+                    _, color, log_scale, span, opts = self._spec_curve(track, ctype)
+                    config[track_index].append(
+                        (f"{ctype}_ML", color, log_scale, span,
+                         {**opts, "label": f"{ctype} (ML) ({opts['unit']})", "dashed": True}))
+
         # Track 2: Sw. SW is the effective (primary) curve; other SW_* are dashed.
         track2 = []
         if "SW" in cols:
@@ -734,6 +751,9 @@ class InteractiveLogPlot(QWidget):
         if "SW_SHF" in cols:
             track2.append(("SW_SHF", _current_curve_color("SW_SHF"), False, (0.0, 1.0),
                            dict(shf_opts, label="Sw SHF")))
+        if "SW_ML" in cols:
+            track2.append(("SW_ML", _current_curve_color("SW"), False, (0.0, 1.0),
+                           dict(shf_opts, label="Sw (ML)")))
         if "SW_PAY" in cols:
             track2.append(("SW_PAY", _current_curve_color("SW_PAY"), False, (0.0, 1.0),
                            dict(shf_opts, label="Sw SHF (pay)", dotted=True)))

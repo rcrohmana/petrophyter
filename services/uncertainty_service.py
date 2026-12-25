@@ -75,9 +75,11 @@ class UncertaintyWorker(QRunnable):
                     self.signals.cancelled.emit()
                     return
                 try:
+                    # The model-output frame is handed over only for a well that uses one.
+                    extra = {} if getattr(snap, "ml", None) is None else {"ml": snap.ml}
                     frozen.append(unc.freeze_well(
                         snap.key, snap.display_name, snap.data, snap.curve_mapping,
-                        snap.params, snap.formation_tops))
+                        snap.params, snap.formation_tops, **extra))
                 except unc.UncertaintyExcluded as e:
                     excluded.append({"key": snap.key, "name": snap.display_name, "reason": str(e)})
                 except Exception as e:  # noqa: BLE001 - any failure on one well excludes it
