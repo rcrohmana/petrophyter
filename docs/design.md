@@ -352,7 +352,7 @@ user choice.
 ### 4.16 Menu bar and the LRLC Workbench
 
 - Menu bar order, left to right, follows the work: File, Parameters, Run, Interpretation,
-  View, Help (`test_menu_order`). One menu holds one kind of entry.
+  View, Window, Help (`test_menu_order`). One menu holds one kind of entry.
 - File: data, session (save, save as, load), Export and Save Merged LAS, Exit.
 - Parameters: Parameters Window (`Ctrl+P`), then every page of the window, separated by the
   page's group in `PAGES`.
@@ -368,7 +368,11 @@ user choice.
   Correction..., Radial Invasion Correction..., Rt Deconvolution... (v1.14.0, opens the
   Remediation page `decon`), a separator and the checkable Shoulder-bed Guard. Menus list only
   entries that exist; there are no disabled placeholders.
-- View: Data Browser, the checkable Classic Tabs (`layers`), Theme. Help holds Scientific
+- View: Data Browser, the checkable Classic Tabs (`layers`), Theme.
+- Window: Tabbed View (`panel-top`) and Sub-window View (`app-window`), exclusive; Tile
+  (`layout-grid`) and Cascade (`copy`), enabled in sub-window view; Close (`x`, `Ctrl+W`) and
+  Close All (`circle-x`); then the open tools, the open one ticked, filled when the menu opens.
+  With Classic Tabs on, every entry is disabled. Help holds Scientific
   References... (`book-open`), which opens a read-only dialog with Export BibTeX....
 - Every iconed menu action is in `_action_icons`, so icons follow the theme.
 - The LRLC Workbench tab (`ui/tabs/lrlc_tab.py`) follows the Saturation-Height tab: a stacked
@@ -453,6 +457,21 @@ user choice.
 - Choosing a tab does not move the keyboard focus into the tool.
 - **View > Classic Tabs** swaps the sub-windows for the former `QTabWidget` while the
   application runs; the tool widgets and their state move with it.
+- **Sub-window view.** The sub-windows have their frame and title bar, drawn flat by
+  `_FlatWindowStyle`: a 28 px `bg_sunken` bar with the tool icon and title at the left, plain
+  line glyphs for minimise, maximise and close (`bg_hover` under the pointer), a 1 px
+  `border_strong` outline round the whole window, title bar included, and the 2 px `accent`
+  line on the active window. No gradient, no
+  raised buttons. Each has the minimum
+  size of its tool from the registry (`min_size`, 560 x 400 to 760 x 520) and cannot be made
+  smaller. The tool sits in a frameless `QScrollArea`, so a tool that needs more room than its
+  window scrolls and no control is clipped; a tool must not rely on a fixed width.
+- **Tile** packs the open windows into rows by their minimum widths, about as many rows as
+  columns, and stretches each row to the workspace width. Rows that do not fit scroll down;
+  the workspace never scrolls sideways after a tile.
+- **Closing.** A closed tool has no tab and no window; its widget and state are kept, and
+  `workspace.open` brings it back in registry order. Closing the open tool opens the next one.
+- Several visible tools are redrawn one per turn of the event loop, the open tool first.
 
 ## 5. Notification policy
 

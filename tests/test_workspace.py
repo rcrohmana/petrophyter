@@ -2,7 +2,7 @@
 import pytest
 from PyQt6.QtWidgets import QWidget
 
-from ui.workspace import TOOL_BY_ID, TOOLS, Workspace
+from ui.workspace import TOOL_BY_ID, TOOLS, VIEW_TABBED, VIEW_WINDOWS, Workspace
 
 
 class _Tool(QWidget):
@@ -48,7 +48,6 @@ def test_open_shows_a_tool_and_reports_visibility(ws):
     assert events == [("qc", False), ("ml", True)]
     ws.open("ml")                                   # already open: no event
     assert len(events) == 2
-    assert ws.close_tool("ml") is False and ws.is_visible("ml")
 
 
 def test_a_dirty_tool_is_redrawn_once_when_it_becomes_visible(ws):
@@ -122,8 +121,6 @@ def test_the_tools_are_frameless_sub_windows_in_tabbed_view(qtbot):
     workspace.set_classic(False)
     assert [t for t in workspace.tool_ids() if not workspace.widget(t).isHidden()] == ["diag"]
     windows = area.subWindowList()
-    windows[3].close()                                                  # closing hides, keeps the tool
-    assert workspace.widget("diag") is not None and windows[3] in area.subWindowList()
 
 
 def test_registry_gives_every_tool_an_icon_a_shortcut_and_a_group():
@@ -217,3 +214,223 @@ def test_every_tab_carries_the_icon_of_its_tool_and_follows_the_theme(ws):
     finally:
         set_current_theme(start)
         ws.refresh_theme()
+
+
+# ---- closing, reopening and the sub-window view (W3) ---------------------------------------
+@pytest.fixture
+def mdi(qtbot):
+    workspace = Workspace()
+    qtbot.addWidget(workspace)
+    for tool in TOOLS:
+        workspace.add_tool(tool.id, _Tool())
+    workspace.resize(1300, 800)
+    workspace.show()
+    qtbot.waitExposed(workspace)
+    return workspace
+
+
+def _tab_titles(workspace):
+    from PyQt6.QtWidgets import QMdiArea, QTabBar
+
+    bar = workspace.findChild(QMdiArea).findChild(QTabBar)
+    return [bar.tabText(i) for i in range(bar.count())]
+
+
+def test_a_closed_tool_loses_its_tab_and_comes_back_in_place_with_its_state(mdi):
+    tool = mdi.widget("petro")
+    tool.note = "kept"
+    mdi.open("petro")
+    events = []
+    mdi.visibility_changed.connect(lambda tool_id, on: events.append((tool_id, on)))
+    assert mdi.close_tool("petro") is True
+    assert not mdi.is_open("petro") and not mdi.is_visible("petro")
+    assert "Petrophysics" not in _tab_titles(mdi) and len(_tab_titles(mdi)) == 10
+    assert mdi.current() == "log"                       # the next tool takes over
+    assert events == [("petro", False), ("log", True)]
+    assert mdi.close_tool("petro") is False             # already closed
+    mdi.mark_dirty("petro")
+    assert mdi.open("petro") is tool and tool.note == "kept"
+    assert _tab_titles(mdi)[:3] == ["Data QC", "Petrophysics", "Log Display"]
+    assert mdi.current() == "petro" and tool.draws == 1     # caught up when it came back
+
+
+def test_the_close_button_of_a_window_closes_the_tool_not_the_widget(mdi, qtbot):
+    mdi.set_view(VIEW_WINDOWS)
+    mdi._windows["diag"].close()
+    qtbot.waitUntil(lambda: not mdi.is_open("diag"), timeout=2000)
+    assert mdi.widget("diag") is not None and not mdi.widget("diag").isVisible()
+    mdi.open("diag")
+    assert mdi.is_visible("diag")
+
+
+def test_close_all_empties_the_workspace_and_a_jump_reopens(mdi):
+    assert mdi.close_all() == 11
+    assert mdi.open_ids() == [] and mdi.current() is None and _tab_titles(mdi) == []
+    assert mdi.close_all() == 0
+    mdi.open("summary")
+    assert mdi.open_ids() == ["summary"] and mdi.current() == "summary"
+
+
+def test_classic_tabs_show_every_tool_and_cannot_close(mdi):
+    mdi.close_tool("qc")
+    mdi.set_classic(True)
+    assert not mdi.can_close() and mdi.is_open("qc") and mdi.close_tool("log") is False
+    assert mdi.close_all() == 0
+    mdi.set_classic(False)
+    assert not mdi.is_open("qc") and len(mdi.open_ids()) == 10     # closed again on return
+
+
+def test_sub_window_view_shows_framed_windows_no_smaller_than_their_minimum(mdi):
+    from PyQt6.QtCore import Qt
+
+    mdi.open("log")
+    mdi.set_view(VIEW_WINDOWS)
+    assert mdi.view() == VIEW_WINDOWS and mdi.can_arrange() and mdi.current() == "log"
+    assert all(mdi.is_visible(t) for t in mdi.tool_ids())
+    assert all(mdi.widget(t).isVisible() for t in mdi.tool_ids())
+    for tool in TOOLS:
+        window = mdi._windows[tool.id]
+        assert not window.windowFlags() & Qt.WindowType.FramelessWindowHint
+        assert (window.minimumWidth(), window.minimumHeight()) == tool.min_size
+        window.resize(50, 50)
+        assert window.width() >= tool.min_size[0] and window.height() >= tool.min_size[1]
+    mdi._windows["shf"].showMinimized()
+    assert not mdi.is_visible("shf")
+    mdi.open("log")
+    mdi.set_view(VIEW_TABBED)                            # and back to tabs
+    assert not mdi.can_arrange() and mdi.current() == "log"
+    assert [t for t in mdi.tool_ids() if mdi.widget(t).isVisible()] == ["log"]
+    assert all(mdi._windows[t].windowFlags() & Qt.WindowType.FramelessWindowHint
+               for t in mdi.tool_ids())
+
+
+def test_tile_fills_the_workspace_without_overlap_or_undersized_windows(mdi):
+    mdi.set_view(VIEW_WINDOWS)
+    for count in (11, 4, 2, 1):
+        for tool_id in mdi.open_ids()[count:]:
+            mdi.close_tool(tool_id)
+        mdi.tile()
+        rects = [w.geometry() for w in mdi._windows.values()]
+        assert len(rects) == count
+        for tool_id, window in mdi._windows.items():
+            width, height = TOOL_BY_ID[tool_id].min_size
+            assert window.width() >= width and window.height() >= height
+        assert not any(a.intersects(b) for i, a in enumerate(rects) for b in rects[i + 1:])
+        area = mdi._mdi.viewport().width()
+        assert max(r.right() for r in rects) <= area + 1        # no sideways scrolling
+    assert rects[0].width() >= area - 2 and rects[0].height() >= mdi._mdi.viewport().height() - 2
+    mdi.cascade()                                        # runs; Qt places the windows
+
+
+def test_a_tool_that_needs_more_room_than_its_window_scrolls(mdi):
+    from PyQt6.QtWidgets import QScrollArea
+
+    mdi.widget("lrlc").setMinimumSize(1200, 900)         # as the Pickett panel does
+    mdi.set_view(VIEW_WINDOWS)
+    window = mdi._windows["lrlc"]
+    window.resize(*TOOL_BY_ID["lrlc"].min_size)
+    holder = window.widget()
+    assert isinstance(holder, QScrollArea) and holder.widget() is mdi.widget("lrlc")
+    assert window.width() == 760 and mdi.widget("lrlc").width() >= 1200     # scrolls, not clipped
+
+
+def test_visible_tools_are_redrawn_one_per_turn_the_open_one_first(mdi, qtbot):
+    mdi.open("diag")
+    mdi.set_view(VIEW_WINDOWS)
+    qtbot.wait(20)
+    for tool_id in mdi.tool_ids():
+        mdi.widget(tool_id).draws = 0
+    mdi.clear_dirty()
+    mdi._dirty.update(("qc", "log", "diag"))
+    mdi.refresh_visible()
+    assert [mdi.widget(t).draws for t in ("qc", "log", "diag")] == [0, 0, 1]
+    qtbot.waitUntil(lambda: not mdi.is_dirty("qc") and not mdi.is_dirty("log"), timeout=2000)
+    assert [mdi.widget(t).draws for t in ("qc", "log", "diag")] == [1, 1, 1]
+
+
+def test_window_menu_follows_the_workspace(qtbot, monkeypatch):
+    from ui.main_window import MainWindow
+
+    monkeypatch.setenv("PETROPHYTER_WORKSPACE", "windows")
+    window = MainWindow()
+    qtbot.addWidget(window)
+    a, ws = window.actions_, window.workspace
+    titles = [m.text().replace("&", "") for m in window.menuBar().actions()]
+    assert titles[-3:] == ["View", "Window", "Help"]
+    keys = ["window_tabbed", "window_subwindows", None, "window_tile", "window_cascade", None,
+            "window_close", "window_close_all"]
+    acts = window._menus["window"].actions()
+    for action, key in zip(acts, keys):
+        assert action.isSeparator() if key is None else action is a[key]
+    assert a["window_tabbed"].isChecked() and not a["window_tile"].isEnabled()
+    assert a["window_close"].shortcut().toString() == "Ctrl+W"
+
+    window._menus["window"].aboutToShow.emit()
+    listed = window._window_list_actions
+    assert [x.text() for x in listed] == ws.titles() and [x.text() for x in listed if x.isChecked()] == ["Data QC"]
+    assert all(not x.icon().isNull() for x in listed)
+
+    a["window_close"].trigger()                           # closes the open tool
+    assert not ws.is_open("qc") and ws.current() == "petro"
+    window._menus["window"].aboutToShow.emit()
+    assert "Data QC" not in [x.text() for x in window._window_list_actions]
+    window._window_list_actions[-1].trigger()             # the list opens a tool
+    assert ws.current() == "export"
+
+    a["window_subwindows"].trigger()
+    assert ws.view() == VIEW_WINDOWS and a["window_tile"].isEnabled() and a["window_cascade"].isEnabled()
+    a["window_tile"].trigger()
+    a["window_close_all"].trigger()
+    assert ws.open_ids() == [] and not a["window_close"].isEnabled()
+    assert not a["window_close_all"].isEnabled() and not a["window_tile"].isEnabled()
+    a["tool_log"].trigger()
+    assert ws.open_ids() == ["log"] and a["window_close"].isEnabled()
+
+    a["classic_tabs"].trigger()
+    for key in ("window_tabbed", "window_subwindows", "window_tile", "window_cascade",
+                "window_close", "window_close_all"):
+        assert not a[key].isEnabled(), key
+    a["classic_tabs"].trigger()
+    assert a["window_subwindows"].isChecked() and a["window_tile"].isEnabled()
+
+
+def test_lrlc_placeholder_column_is_flexible(qtbot):
+    from models.app_model import AppModel
+    from ui.tabs.lrlc_tab import LrlcTab
+
+    tab = LrlcTab(AppModel())
+    qtbot.addWidget(tab)
+    column = tab.enable_button.parentWidget()
+    assert column.maximumWidth() == 560 and column.minimumWidth() == 320
+    tab.resize(1400, 700)
+    tab.show()
+    qtbot.waitExposed(tab)
+    assert column.width() == 560                        # as wide as before where there is room
+
+
+def test_tool_windows_have_a_flat_title_bar_in_the_theme_colours(mdi):
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWidgets import QStyle
+    from themes.colors import get_color
+    from ui.workspace import _FlatWindowStyle
+
+    mdi.close_all()
+    mdi.open("petro")
+    mdi.set_view(VIEW_WINDOWS)
+    window = mdi._windows["petro"]
+    assert isinstance(window.style(), _FlatWindowStyle)
+    assert window.style().pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight) == 28
+    image = window.grab().toImage()
+    row = [image.pixelColor(x, 14) for x in range(60, image.width() - 120)]
+    surface = QColor(get_color("bg_sunken"))
+    # one colour across the title bar (the title text aside): no gradient
+    assert sum(c == surface for c in row) > 0.8 * len(row)
+    frame = QColor(get_color("border_strong"))
+    assert image.pixelColor(0, image.height() // 2) == frame          # a 1 px flat frame
+    assert image.pixelColor(image.width() // 2, 0) == frame           # the outline runs over the title
+    assert image.pixelColor(0, 14) == frame and image.pixelColor(image.width() - 1, 14) == frame
+    # square corners: the outline is not cut by a rounded window mask
+    last_x, last_y = image.width() - 1, image.height() - 1
+    for corner in ((0, 0), (last_x, 0), (0, last_y), (last_x, last_y)):
+        assert image.pixelColor(*corner) == frame, corner
+    assert window.mask().isEmpty() or window.mask().contains(window.rect().topLeft())

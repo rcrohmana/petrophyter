@@ -28,7 +28,7 @@ This guide walks through a complete Petrophyter session: loading data, setting p
 
 The main window has five areas:
 
-- **Menu bar.** From left to right, in the order of the work: **File** (open data, save and load a session, export), **Parameters** (the Parameters window and its pages), **Run** (run and stop the analysis and the Monte Carlo), **Interpretation** (the tools, see [The Interpretation menu](#the-interpretation-menu)), **View**, and **Help**. **Help → Scientific References…** lists the literature behind the methods.
+- **Menu bar.** From left to right, in the order of the work: **File** (open data, save and load a session, export), **Parameters** (the Parameters window and its pages), **Run** (run and stop the analysis and the Monte Carlo), **Interpretation** (the tools, see [The Interpretation menu](#the-interpretation-menu)), **View**, **Window** (how the tools are laid out, see [The Window menu](#the-window-menu)), and **Help**. **Help → Scientific References…** lists the literature behind the methods.
 - **Main toolbar.** Four controls on the left: **Open LAS File(s)…**, **Save Session…**, **Parameters Window**, and **Run Analysis**, plus **Run All Wells** once two or more wells are loaded. On the right, a well selector appears once two or more wells are loaded, next to a well indicator that shows a status dot and a summary of the active well such as `Well name · 12,345 rows · 18 curves`, or `No data loaded`.
 - **Data Browser.** A read-only tree on the left that summarizes the loaded well. See [What the Data Browser shows](#what-the-data-browser-shows).
 - **Workspace.** The central area shows the tools as eleven tabs: **Data QC**, **Petrophysics**, **Log Display**, **Diagnostics**, **Rock Typing**, **Saturation-Height**, **LRLC Workbench**, **Machine Learning**, **Summary**, **Uncertainty**, and **Export**. Click a tab, or open a tool from the **Interpretation** menu. A notification banner appears above the tabs when there is something to report.
@@ -58,7 +58,20 @@ Under **LRLC Workbench**, the submenu **LRLC Panels** opens the workbench on one
 
 The digits follow the order of the tabs. Choosing a tool shows it in the workspace; the tool keeps what it showed before.
 
-**View → Classic Tabs** shows the tools in the tab widget of earlier versions instead of the workspace. The two look the same; the setting is there in case the workspace misbehaves on your PC, and it is remembered.
+### The Window menu
+
+The workspace shows the tools in one of two views:
+
+- **Tabbed View** (the default): one tool at a time, chosen by its tab.
+- **Sub-window View**: every open tool is a window inside the workspace, with its own title bar. Several tools are visible at once, for example Petrophysics beside Log Display. Drag a window by its title bar and resize it by its edges; a window cannot be made smaller than the minimum size of its tool, and a tool that needs more room than its window scrolls.
+
+In Sub-window View, **Tile** lays the open windows out in rows that fill the workspace, and **Cascade** stacks them with their title bars showing. When the open windows do not fit at their minimum sizes, the tiled rows are taller than the workspace and the workspace scrolls; close the tools you do not need and tile again.
+
+**Close** (`Ctrl+W`) closes the open tool and **Close All** closes every tool. A closed tool keeps what it showed: open it again from the **Interpretation** menu (or **File → Export**), by its shortcut, or by any link that leads to it, and it returns to its place. The end of the menu lists the open tools; the ticked one is the open tool.
+
+One well is active for all tools, whichever view is used.
+
+**View → Classic Tabs** shows the tools in the tab widget of earlier versions instead of the workspace. The two look the same in Tabbed View; the setting is there in case the workspace misbehaves on your PC, and it is remembered. With Classic Tabs on, the **Window** menu is unavailable and every tool is shown.
 
 ### Typical workflow
 
@@ -668,6 +681,7 @@ Sessions store paths, not the data or the results. Restored wells need a run: pr
 | `Esc` | Stop the running analysis (only while a run is active) | **Run → Stop analysis** |
 | `Ctrl+P` | Open the Parameters window | **Parameters → Parameters Window** |
 | `Ctrl+B` | Show or hide the Data Browser | **View → Data Browser** |
+| `Ctrl+W` | Close the open tool | **Window → Close** |
 | `Ctrl+L` | Open the LRLC Workbench on its Screening panel | **Interpretation → LRLC Panels → LRLC Screening…** |
 
 Each tool also has a shortcut, `Ctrl+1` to `Ctrl+9`, `Ctrl+0` and `Ctrl+E`; see [The Interpretation menu](#the-interpretation-menu).

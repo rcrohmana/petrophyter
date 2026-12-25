@@ -149,7 +149,8 @@ class LrlcTab(QWidget):
         row = QHBoxLayout()
         row.addStretch(1)
         column = QWidget()
-        column.setFixedWidth(560)
+        column.setMinimumWidth(320)      # flexible, so the page fits a narrow tool window
+        column.setMaximumWidth(560)
         v = QVBoxLayout(column)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(12)
@@ -169,7 +170,7 @@ class LrlcTab(QWidget):
         self.enable_button.setProperty("variant", "primary")
         self.enable_button.clicked.connect(self._on_enable_clicked)
         v.addWidget(self.enable_button, 0, Qt.AlignmentFlag.AlignHCenter)
-        row.addWidget(column)
+        row.addWidget(column, 100)       # takes the width up to its maximum; the rest is margin
         row.addStretch(1)
         outer.addLayout(row)
         outer.addStretch(2)

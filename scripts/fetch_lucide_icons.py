@@ -15,6 +15,7 @@ ICONS = [
     "crosshair", "spline", "cylinder", "percent", "mountain", "scissors",  # F9 menu icons
     "hexagon", "droplets", "waves-horizontal", "flame", "log-out", "palette",
     "circle-stop",  # Stop analysis (v1.7.1)
+    "panel-top", "app-window", "layout-grid",  # Window menu (workspace)
 ]
 BASE = "https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/{}.svg"
 OUT = Path(__file__).resolve().parents[1] / "icons" / "lucide"

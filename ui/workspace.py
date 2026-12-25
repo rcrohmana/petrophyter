@@ -4,17 +4,24 @@ A *tool* is one of the application's working views (Data QC ... Export). The wor
 only object that knows how the tools are shown; the rest of the application opens a tool by its
 id and marks it dirty when its data changed.
 
-The tools are sub-windows of a ``QMdiArea`` in tabbed view, so they look like tabs. The former
-``QTabWidget`` is kept as the *classic* presentation (View > Classic tabs) and the two can be
-switched while the application runs; the tool widgets and their state move with the switch.
+The tools are sub-windows of a ``QMdiArea``. In *tabbed* view they look like tabs and one is
+shown at a time; in *sub-window* view several are on the screen, each in its own frame, and can
+be tiled or cascaded. A tool can be closed and opened again; its widget and state are kept.
+The former ``QTabWidget`` is kept as the *classic* presentation (View > Classic Tabs).
+
+Whenever the set of windows or their kind changes, the sub-windows are built again from the
+tool widgets (``_rebuild``): a ``QMdiArea`` keeps the tab of a hidden sub-window and cannot
+change a sub-window's frame in place.
 """
+import math
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor
+from PyQt6.QtCore import QRect, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QRegion
 from PyQt6.QtWidgets import (
-    QApplication, QMdiArea, QMdiSubWindow, QStackedLayout, QTabBar, QTabWidget, QWidget,
+    QApplication, QFrame, QMdiArea, QMdiSubWindow, QProxyStyle, QScrollArea, QStackedLayout,
+    QStyle, QStyleOptionTitleBar, QTabBar, QTabWidget, QWidget,
 )
 
 from themes.colors import get_color
@@ -31,18 +38,21 @@ class Tool:
     icon: str = ""
     shortcut: str = ""
     group: str = ""          # its group in the Interpretation menu; "file": the File menu
+    # The smallest its window gets in sub-window view (w, h). A tool that needs more room
+    # than its window scrolls, so the minimum only has to keep the tool usable.
+    min_size: Tuple[int, int] = (560, 400)
 
 
 # In the order they are shown.
 TOOLS: Tuple[Tool, ...] = (
     Tool("qc", "Data QC", True, "circle-check", "Ctrl+1", "data"),
     Tool("petro", "Petrophysics", True, "calculator", "Ctrl+2", "results"),
-    Tool("log", "Log Display", True, "spline", "Ctrl+3", "results"),
-    Tool("diag", "Diagnostics", True, "crosshair", "Ctrl+4", "results"),
-    Tool("rock", "Rock Typing", True, "mountain", "Ctrl+5", "specialized"),
-    Tool("shf", "Saturation-Height", True, "droplets", "Ctrl+6", "specialized"),
-    Tool("lrlc", "LRLC Workbench", True, "activity", "Ctrl+7", "specialized"),
-    Tool("ml", "Machine Learning", True, "sigma", "Ctrl+8", "specialized"),
+    Tool("log", "Log Display", True, "spline", "Ctrl+3", "results", (640, 480)),
+    Tool("diag", "Diagnostics", True, "crosshair", "Ctrl+4", "results", (600, 420)),
+    Tool("rock", "Rock Typing", True, "mountain", "Ctrl+5", "specialized", (700, 480)),
+    Tool("shf", "Saturation-Height", True, "droplets", "Ctrl+6", "specialized", (700, 480)),
+    Tool("lrlc", "LRLC Workbench", True, "activity", "Ctrl+7", "specialized", (760, 520)),
+    Tool("ml", "Machine Learning", True, "sigma", "Ctrl+8", "specialized", (760, 520)),
     Tool("summary", "Summary", False, "file-text", "Ctrl+9", "results"),
     Tool("uncertainty", "Uncertainty", False, "percent", "Ctrl+0", "specialized"),
     Tool("export", "Export", False, "download", "Ctrl+E", "file"),
@@ -51,26 +61,131 @@ TOOLS: Tuple[Tool, ...] = (
 TOOL_GROUPS: Tuple[str, ...] = ("data", "results", "specialized")
 TOOL_BY_ID: Dict[str, Tool] = {tool.id: tool for tool in TOOLS}
 
+VIEW_TABBED, VIEW_WINDOWS = "tabbed", "windows"
+
+
+class _FlatWindowStyle(QProxyStyle):
+    """Draws the frame and title bar of a tool window flat, in the colours of the theme.
+
+    The style of the application draws a sub-window with a gradient title bar and raised
+    buttons. Here the title bar is one tinted surface inside a 1 px outline, with the title at
+    the left; the open window is marked by the accent line that marks the selected tab, and
+    the buttons are plain glyphs.
+    """
+
+    TITLE_HEIGHT = 28
+    FRAME_WIDTH = 4            # the edge the window is resized by; 1 px of it is drawn
+    _BUTTONS = (QStyle.SubControl.SC_TitleBarMinButton, QStyle.SubControl.SC_TitleBarMaxButton,
+                QStyle.SubControl.SC_TitleBarNormalButton,
+                QStyle.SubControl.SC_TitleBarCloseButton)
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        if metric == QStyle.PixelMetric.PM_TitleBarHeight:
+            return self.TITLE_HEIGHT
+        if metric == QStyle.PixelMetric.PM_MdiSubWindowFrameWidth:
+            return self.FRAME_WIDTH
+        return super().pixelMetric(metric, option, widget)
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        # The application's style rounds the top corners of a window with a mask, which cuts
+        # the outline there. The window is a plain rectangle.
+        if hint == QStyle.StyleHint.SH_WindowFrame_Mask:
+            if returnData is not None and option is not None:
+                returnData.region = QRegion(option.rect)
+                return 1
+            return 0
+        return super().styleHint(hint, option, widget, returnData)
+
+    def drawPrimitive(self, element, option, painter, widget=None):
+        if element == QStyle.PrimitiveElement.PE_FrameWindow:
+            painter.save()
+            painter.fillRect(option.rect, QColor(get_color("bg_base")))
+            painter.setPen(QPen(QColor(get_color("border_strong")), 1))
+            painter.drawRect(option.rect.adjusted(0, 0, -1, -1))
+            painter.restore()
+            return
+        super().drawPrimitive(element, option, painter, widget)
+
+    def drawComplexControl(self, control, option, painter, widget=None):
+        if control != QStyle.ComplexControl.CC_TitleBar or not isinstance(
+                option, QStyleOptionTitleBar):
+            super().drawComplexControl(control, option, painter, widget)
+            return
+        active = bool(option.titleBarState & Qt.WindowState.WindowActive.value)
+        rect = option.rect
+        painter.save()
+        # A tinted bar inside the window's outline, so a window stands out from the workspace
+        # and from the tool under its title.
+        painter.fillRect(rect, QColor(get_color("bg_sunken")))
+        painter.setPen(QPen(QColor(get_color("border_strong")), 1))
+        painter.drawLine(rect.left(), rect.top(), rect.right(), rect.top())
+        painter.drawLine(rect.left(), rect.top(), rect.left(), rect.bottom())
+        painter.drawLine(rect.right(), rect.top(), rect.right(), rect.bottom())
+        painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
+        if active:
+            painter.fillRect(QRect(rect.left() + 1, rect.top() + 1, rect.width() - 2, 2),
+                             QColor(get_color("accent")))
+        x = rect.left() + 8
+        if not option.icon.isNull():
+            option.icon.paint(painter, QRect(x, rect.top() + (rect.height() - 16) // 2, 16, 16))
+            x += 22
+        right = rect.right()
+        for sub in self._BUTTONS:
+            if option.subControls & sub:
+                box = self.subControlRect(control, option, sub, widget)
+                if box.isValid():
+                    right = min(right, box.left())
+                    self._draw_button(painter, option, sub, box)
+        painter.setPen(QColor(get_color("text_primary" if active else "text_secondary")))
+        text = option.fontMetrics.elidedText(option.text, Qt.TextElideMode.ElideRight,
+                                             max(0, right - x - 8))
+        painter.drawText(QRect(x, rect.top(), max(0, right - x - 8), rect.height()),
+                         int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), text)
+        painter.restore()
+
+    def _draw_button(self, painter, option, sub, box):
+        hovered = bool(option.activeSubControls & sub) and bool(
+            option.state & QStyle.StateFlag.State_MouseOver)
+        if hovered:
+            painter.fillRect(box, QColor(get_color("bg_hover")))
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.setPen(QPen(QColor(get_color("text_primary" if hovered else "text_secondary")), 1))
+        c, r = box.center(), 4
+        if sub == QStyle.SubControl.SC_TitleBarMinButton:
+            painter.drawLine(c.x() - r, c.y() + r, c.x() + r, c.y() + r)
+        elif sub == QStyle.SubControl.SC_TitleBarMaxButton:
+            painter.drawRect(c.x() - r, c.y() - r, 2 * r, 2 * r)
+        elif sub == QStyle.SubControl.SC_TitleBarNormalButton:
+            painter.drawRect(c.x() - r, c.y() - r + 2, 2 * r - 2, 2 * r - 2)
+            painter.drawLine(c.x() - r + 2, c.y() - r, c.x() + r, c.y() - r)
+            painter.drawLine(c.x() + r, c.y() - r, c.x() + r, c.y() + r - 2)
+        else:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.drawLine(c.x() - r, c.y() - r, c.x() + r, c.y() + r)
+            painter.drawLine(c.x() - r, c.y() + r, c.x() + r, c.y() - r)
+
 
 class _ToolWindow(QMdiSubWindow):
-    """The sub-window of one tool. Closing it hides it; the tool and its state are kept."""
+    """The sub-window of one tool. Its close button closes the tool, not the widget."""
+
+    close_requested = pyqtSignal()
 
     def closeEvent(self, event):
         event.ignore()
-        self.hide()
+        self.close_requested.emit()
 
 
 class Workspace(QWidget):
     """Shows the tools and redraws a dirty one when it becomes visible."""
 
-    visibility_changed = pyqtSignal(str, bool)      # tool id, visible
+    visibility_changed = pyqtSignal(str, bool)      # tool id, is the open (focused) tool
+    layout_changed = pyqtSignal()                   # view, presentation or set of open tools
 
     def __init__(self, parent=None, classic: bool = False):
         super().__init__(parent)
         self._stack = QStackedLayout(self)
         self._stack.setContentsMargins(0, 0, 0, 0)
         self._mdi = QMdiArea()
-        self._mdi.setViewMode(QMdiArea.ViewMode.TabbedView)
         self._mdi.setDocumentMode(True)
         self._mdi.setTabsClosable(False)
         self._mdi.setTabsMovable(False)
@@ -80,19 +195,25 @@ class Workspace(QWidget):
         self._stack.addWidget(self._mdi)
         self._stack.addWidget(self._tabs)
         self._classic = bool(classic)
-        self._stack.setCurrentWidget(self._tabs if self._classic else self._mdi)
+        self._view = VIEW_TABBED
         self._widgets: Dict[str, QWidget] = {}
         self._windows: Dict[str, _ToolWindow] = {}
+        self._holders: Dict[str, QScrollArea] = {}
+        self._closed = set()
         self._dirty = set()
         self._current: Optional[str] = None
         self._moving = False
-        # Bursts of mark_dirty (core for N wells, several well changes) make one redraw.
+        # Bursts of mark_dirty (core for N wells, several well changes) make one redraw, and
+        # several visible tools are redrawn one per turn of the event loop.
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(0)
         self._timer.timeout.connect(self.refresh_visible)
         self._tabs.currentChanged.connect(self._on_tab_changed)
         self._mdi.subWindowActivated.connect(self._on_window_activated)
+        self._frame_style = _FlatWindowStyle()        # the application's style is its base
+        self._frame_style.setParent(self)
+        self._apply_view()
         self.refresh_theme()
 
     # ---- registry ----
@@ -136,59 +257,118 @@ class Workspace(QWidget):
         return self._classic
 
     def set_classic(self, classic: bool):
-        """Switch between the tool windows and the classic tab widget, keeping the open tool."""
+        """Switch between the tool windows and the classic tab widget, keeping the open tool.
+        The classic tab widget shows every tool; closed tools are closed again on return."""
         classic = bool(classic)
         if classic == self._classic:
             return
-        current = self._current
-        self._moving = True
-        try:
-            if classic:
-                for window in self._windows.values():
-                    window.setWidget(None)
-                    self._mdi.removeSubWindow(window)
-                    window.deleteLater()
-                self._windows = {}
-            else:
-                while self._tabs.count():
-                    self._tabs.removeTab(0)
-            self._classic = classic
-            for tool_id in self._widgets:
-                self._place(tool_id)
-            self._stack.setCurrentWidget(self._tabs if classic else self._mdi)
-            if current is not None:
-                self._show(current)
-            self._hide_covered_tools()
-        finally:
-            self._moving = False
+        self._classic = classic
+        if not classic and self._current in self._closed:
+            self._closed.discard(self._current)
+        self._rebuild()
+
+    def view(self) -> str:
+        return self._view
+
+    def set_view(self, view: str):
+        """``VIEW_TABBED``: one tool at a time, as tabs. ``VIEW_WINDOWS``: framed sub-windows."""
+        if view not in (VIEW_TABBED, VIEW_WINDOWS):
+            raise ValueError(view)
+        if view == self._view:
+            return
+        self._view = view
+        self._apply_view()
+        self._rebuild()
+        if view == VIEW_WINDOWS and not self._classic:
+            self.tile()
+
+    def _windowed(self) -> bool:
+        return not self._classic and self._view == VIEW_WINDOWS
+
+    def _apply_view(self):
+        tabbed = self._view == VIEW_TABBED
+        self._mdi.setViewMode(QMdiArea.ViewMode.TabbedView if tabbed
+                              else QMdiArea.ViewMode.SubWindowView)
+        policy = (Qt.ScrollBarPolicy.ScrollBarAlwaysOff if tabbed
+                  else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._mdi.setHorizontalScrollBarPolicy(policy)
+        self._mdi.setVerticalScrollBarPolicy(policy)
 
     def refresh_theme(self):
         self._mdi.setBackground(QBrush(QColor(get_color("bg_base"))))
         # Icons are coloured for the theme when they are made, so they are set again.
         for tool_id, window in self._windows.items():
             window.setWindowIcon(get_icon(TOOL_BY_ID[tool_id].icon))
+            window.update()                    # the flat frame reads the theme when it paints
         for index in range(self._tabs.count()):
             tool_id = self.id_of(self._tabs.widget(index))
             self._tabs.setTabIcon(index, get_icon(TOOL_BY_ID[tool_id].icon))
 
+    def _rebuild(self):
+        """Build the tabs or sub-windows again from the tool widgets, in registry order."""
+        self._moving = True
+        try:
+            for tool_id, widget in self._widgets.items():
+                holder = self._holders.pop(tool_id, None)
+                if holder is not None:
+                    holder.takeWidget()
+                window = self._windows.get(tool_id)
+                if window is not None:
+                    window.setWidget(None)
+                widget.setParent(self)
+                widget.hide()
+                if holder is not None:
+                    holder.deleteLater()
+            for window in self._windows.values():
+                self._mdi.removeSubWindow(window)
+                window.deleteLater()
+            self._windows = {}
+            while self._tabs.count():
+                self._tabs.removeTab(0)
+            for tool_id in self._widgets:
+                if self._classic or tool_id not in self._closed:
+                    self._place(tool_id)
+            self._stack.setCurrentWidget(self._tabs if self._classic else self._mdi)
+            if self._current is not None and self.is_open(self._current):
+                self._show(self._current)
+            self._hide_covered_tools()
+        finally:
+            self._moving = False
+        self.layout_changed.emit()
+        self._timer.start()
+
     def _place(self, tool_id: str):
         """Put a tool's widget into the present presentation."""
-        widget, title = self._widgets[tool_id], TOOL_BY_ID[tool_id].title
+        tool = TOOL_BY_ID[tool_id]
+        widget, title = self._widgets[tool_id], tool.title
         # Each tab carries the icon of its tool. Without one, a sub-window shows the
         # application icon, the same on every tab.
-        icon = get_icon(TOOL_BY_ID[tool_id].icon)
+        icon = get_icon(tool.icon)
         if self._classic:
             self._tabs.addTab(widget, icon, title)
             return
         window = _ToolWindow()
-        # In tabbed view the tab is the title; a frame would only draw a border round the tool.
-        window.setWindowFlags(Qt.WindowType.SubWindow | Qt.WindowType.FramelessWindowHint)
-        window.setWidget(widget)
+        if self._view == VIEW_TABBED:
+            # The tab is the title; a frame would only draw a border round the tool.
+            window.setWindowFlags(Qt.WindowType.SubWindow | Qt.WindowType.FramelessWindowHint)
+            window.setWidget(widget)
+        else:
+            # A tool whose content needs more room than its window scrolls; nothing is clipped.
+            holder = QScrollArea()
+            holder.setFrameShape(QFrame.Shape.NoFrame)
+            holder.setWidgetResizable(True)
+            holder.setWidget(widget)
+            self._holders[tool_id] = holder
+            window.setWidget(holder)
+            window.setStyle(self._frame_style)
+            window.setMinimumSize(*tool.min_size)
         window.setWindowTitle(title)
         window.setWindowIcon(icon)
+        window.close_requested.connect(lambda t=tool_id: QTimer.singleShot(
+            0, lambda: self.close_tool(t)))
         self._mdi.addSubWindow(window)
         self._windows[tool_id] = window
-        widget.setVisible(tool_id == self._current)
+        widget.setVisible(self._view == VIEW_WINDOWS or tool_id == self._current)
         window.show()
         bar = self._mdi.findChild(QTabBar)
         if bar is not None and bar.expanding():
@@ -200,32 +380,126 @@ class Workspace(QWidget):
             self._tabs.setCurrentWidget(self._widgets[tool_id])
         else:
             window = self._windows[tool_id]
-            if window.isHidden():
-                window.show()
+            if window.isMinimized():
+                window.showNormal()
             self._mdi.setActiveSubWindow(window)
 
-    # ---- showing ----
+    # ---- opening and closing ----
     def open(self, tool_id: str) -> QWidget:
-        """Show a tool and give it the focus of the workspace."""
+        """Show a tool, opening it again if it was closed, and make it the open tool."""
         widget = self._widgets[tool_id]
+        if not self._classic and tool_id in self._closed:
+            self._closed.discard(tool_id)
+            self._rebuild()
         self._show(tool_id)
         self._set_current(tool_id)
         return widget
 
-    def close_tool(self, tool_id: str) -> bool:
-        """Close a tool (not ``close``: that is the widget's own). Returns whether it closed;
-        every tool stays open in this stage."""
-        return False
+    def is_open(self, tool_id: str) -> bool:
+        """Whether the tool has a tab or a window. The classic tab widget shows every tool."""
+        return tool_id in self._widgets and (self._classic or tool_id not in self._closed)
 
+    def open_ids(self) -> List[str]:
+        return [t for t in self._widgets if self.is_open(t)]
+
+    def can_close(self) -> bool:
+        return not self._classic
+
+    def close_tool(self, tool_id: str) -> bool:
+        """Close a tool (not ``close``: that is the widget's own). The tool widget and what it
+        shows are kept, and ``open`` brings it back. Returns whether a tool was closed."""
+        if self._classic or not self.is_open(tool_id):
+            return False
+        self._closed.add(tool_id)
+        follower = None
+        if self._current == tool_id:
+            ids = list(self._widgets)
+            at = ids.index(tool_id)
+            follower = next((t for t in ids[at + 1:] + ids[:at][::-1] if self.is_open(t)), None)
+            self._current = None
+            self.visibility_changed.emit(tool_id, False)
+        self._rebuild()
+        if follower is not None:
+            self.open(follower)
+        return True
+
+    def close_all(self) -> int:
+        """Close every open tool; returns how many were closed."""
+        if self._classic:
+            return 0
+        closing = self.open_ids()
+        if not closing:
+            return 0
+        self._closed.update(closing)
+        if self._current is not None:
+            before, self._current = self._current, None
+            self.visibility_changed.emit(before, False)
+        self._rebuild()
+        return len(closing)
+
+    # ---- arranging (sub-window view) ----
+    def can_arrange(self) -> bool:
+        return self._windowed() and bool(self._windows)
+
+    def tile(self):
+        """Lay the open windows out in rows that fill the workspace. No window gets less than
+        its minimum size: when they do not all fit, the rows are taller than the workspace and
+        the workspace scrolls down."""
+        if not self.can_arrange():
+            return
+        windows = [w for w in self._windows.values() if not w.isMinimized()]
+        if not windows:
+            return
+        for window in windows:
+            if window.isMaximized():
+                window.showNormal()
+        viewport = self._mdi.viewport().size()
+        bar = self._mdi.verticalScrollBar()
+        width = viewport.width() + (bar.width() if bar.isVisible() else 0)
+        rows, heights = self._tile_rows(windows, width, viewport.height())
+        if sum(heights) > viewport.height():           # a scroll bar will take some width
+            width -= self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+            rows, heights = self._tile_rows(windows, width, viewport.height())
+        y = 0
+        for row, height in zip(rows, heights):
+            needed = sum(w.minimumWidth() for w in row)
+            spare, x = max(0, width - needed), 0
+            for index, window in enumerate(row):
+                share = (width - x if index == len(row) - 1 and spare
+                         else window.minimumWidth() + spare * window.minimumWidth() // needed)
+                window.setGeometry(QRect(x, y, share, height))
+                x += share
+            y += height
+
+    @staticmethod
+    def _tile_rows(windows, width: int, height: int):
+        """Windows packed into rows by their minimum widths, about as many rows as columns."""
+        per_row = math.ceil(math.sqrt(len(windows)))
+        rows, row, used = [], [], 0
+        for window in windows:
+            if row and (used + window.minimumWidth() > width or len(row) >= per_row):
+                rows.append(row)
+                row, used = [], 0
+            row.append(window)
+            used += window.minimumWidth()
+        rows.append(row)
+        share = height // len(rows)
+        return rows, [max(share, max(w.minimumHeight() for w in r)) for r in rows]
+
+    def cascade(self):
+        if self.can_arrange():
+            self._mdi.cascadeSubWindows()
+
+    # ---- what is on the screen ----
     def is_visible(self, tool_id: str) -> bool:
-        """Whether the tool is on the screen: its window is shown, not minimised, and, where
-        the tools are tabs, it is the open one."""
+        """Whether the tool is on the screen: it is open, its window is not minimised and,
+        where the tools are tabs, it is the open one."""
         if self._classic:
             return self._current == tool_id
         window = self._windows.get(tool_id)
         if window is None or window.isHidden() or window.isMinimized():
             return False
-        if self._mdi.viewMode() == QMdiArea.ViewMode.TabbedView:
+        if self._view == VIEW_TABBED:
             return self._current == tool_id
         return True
 
@@ -252,10 +526,16 @@ class Workspace(QWidget):
         self._dirty.clear()
 
     def refresh_visible(self):
-        """Redraw every visible tool whose data changed while it was hidden."""
-        for tool_id in [t for t in self._widgets if t in self._dirty and self.is_visible(t)]:
-            self._dirty.discard(tool_id)
-            self._widgets[tool_id].update_display()
+        """Redraw a visible tool whose data changed: the open tool now, any other visible one
+        in a later turn of the event loop, one at a time, so the window stays responsive."""
+        waiting = [t for t in self._widgets if t in self._dirty and self.is_visible(t)]
+        if not waiting:
+            return
+        tool_id = self._current if self._current in waiting else waiting[0]
+        self._dirty.discard(tool_id)
+        self._widgets[tool_id].update_display()
+        if len(waiting) > 1:
+            self._timer.start()
 
     # ---- the presentation reports which tool is open ----
     def _on_tab_changed(self, *_):
@@ -281,23 +561,26 @@ class Workspace(QWidget):
                 self.visibility_changed.emit(tool_id, True)
             self._hide_covered_tools()
             self._drop_activation_focus(tool_id)
+            self.layout_changed.emit()
         self.refresh_visible()
 
     def _hide_covered_tools(self):
         """In tabbed view every sub-window stays shown under the open one, and Qt repaints all
-        of them. Only the open tool's widget is kept visible, as in a tab widget."""
-        if self._classic or self._mdi.viewMode() != QMdiArea.ViewMode.TabbedView:
+        of them. Only the open tool's widget is kept visible, as in a tab widget. In sub-window
+        view every open tool is shown."""
+        if self._classic:
             return
+        tabbed = self._view == VIEW_TABBED
         for tool_id, widget in self._widgets.items():
             if tool_id in self._windows:
-                widget.setVisible(tool_id == self._current)
+                widget.setVisible(not tabbed or tool_id == self._current)
 
     def _drop_activation_focus(self, tool_id: Optional[str]):
         """A sub-window gives the keyboard focus to its first input when it is activated. With
         tabs the user only chose a tab, so the focus is taken back: typing must not edit a
         value by accident."""
         window = self._windows.get(tool_id)
-        if window is None or self._mdi.viewMode() != QMdiArea.ViewMode.TabbedView:
+        if window is None or self._classic or self._view != VIEW_TABBED:
             return
         focused = QApplication.focusWidget()
         if focused is not None and window.isAncestorOf(focused):

@@ -49,7 +49,7 @@ from services.restore_service import RestoreWorker
 from .widgets.about_dialog import AboutDialog
 from .widgets.notification_banner import NotificationBanner
 from .parameters_window import PAGES, ParametersWindow
-from .workspace import TOOL_GROUPS, TOOLS, Workspace
+from .workspace import TOOL_GROUPS, TOOLS, VIEW_TABBED, VIEW_WINDOWS, Workspace
 from .data_browser import DataBrowserPanel
 from themes.tokens import METRICS
 from .widgets.load_summary_dialog import LoadSummaryDialog
@@ -278,6 +278,8 @@ class MainWindow(QMainWindow):
             self.workspace.add_tool(tool.id, getattr(self, f"{tool.id}_tab"))
 
         content_layout.addWidget(self.workspace)
+        self.workspace.layout_changed.connect(self._refresh_window_actions)
+        self._refresh_window_actions()
 
         splitter.addWidget(content_widget)
 
@@ -568,6 +570,46 @@ class MainWindow(QMainWindow):
             self.params_window.open_page(page, show=False)
         self.workspace.open("qc")
 
+    def _close_current_tool(self):
+        current = self.workspace.current()
+        if current is not None:
+            self.workspace.close_tool(current)
+
+    def _refresh_window_actions(self):
+        """The Window menu follows the workspace: its view, and what can be done in it."""
+        ws = self.workspace
+        windows = not ws.is_classic()
+        self.actions_["window_tabbed"].setChecked(ws.view() == VIEW_TABBED)
+        self.actions_["window_subwindows"].setChecked(ws.view() == VIEW_WINDOWS)
+        for key in ("window_tabbed", "window_subwindows"):
+            self.actions_[key].setEnabled(windows)
+        for key in ("window_tile", "window_cascade"):
+            self.actions_[key].setEnabled(ws.can_arrange())
+        self.actions_["window_close"].setEnabled(windows and ws.current() is not None)
+        self.actions_["window_close_all"].setEnabled(windows and bool(ws.open_ids()))
+
+    def _fill_window_list(self):
+        """The open tools at the end of the Window menu; the open one is ticked."""
+        from PyQt6.QtGui import QAction
+        from themes.icon_loader import get_icon
+
+        menu = self._menus["window"]
+        for action in self._window_list_actions:
+            menu.removeAction(action)
+            action.deleteLater()
+        self._window_list_actions = []
+        ws = self.workspace
+        for tool in TOOLS:
+            if not ws.is_open(tool.id):
+                continue
+            action = QAction(get_icon(tool.icon), tool.title, menu)
+            action.setCheckable(True)
+            action.setChecked(ws.current() == tool.id)
+            action.triggered.connect(lambda _=False, t=tool.id: ws.open(t))
+            menu.addAction(action)
+            self._window_list_actions.append(action)
+        self._window_list_sep.setVisible(bool(self._window_list_actions))
+
     def _on_classic_tabs_toggled(self, checked: bool):
         """View > Classic Tabs: the former tab widget in place of the workspace windows."""
         self.workspace.set_classic(checked)
@@ -677,6 +719,20 @@ class MainWindow(QMainWindow):
         self.actions_["classic_tabs"].setChecked(classic_tabs_setting())
         self.actions_["classic_tabs"].setStatusTip(
             "Show the tools in the former tab widget instead of the workspace windows")
+        # Window menu: how the tools are laid out in the workspace
+        act("window_tabbed", "Tabbed View", "panel-top", None,
+            lambda: self.workspace.set_view(VIEW_TABBED), checkable=True)
+        act("window_subwindows", "Sub-window View", "app-window", None,
+            lambda: self.workspace.set_view(VIEW_WINDOWS), checkable=True)
+        view_group = QActionGroup(self)
+        view_group.setExclusive(True)
+        for key in ("window_tabbed", "window_subwindows"):
+            view_group.addAction(self.actions_[key])
+        act("window_tile", "Tile", "layout-grid", None, lambda: self.workspace.tile())
+        act("window_cascade", "Cascade", "copy", None, lambda: self.workspace.cascade())
+        act("window_close", "Close", "x", "Ctrl+W", self._close_current_tool)
+        act("window_close_all", "Close All", "circle-x", None,
+            lambda: self.workspace.close_all())
         for key, title, _menu, icon in PAGES:
             act(f"page_{key}", f"{title}…", icon, None,
                 lambda _=False, k=key: self.params_window.open_page(k))
@@ -749,6 +805,15 @@ class MainWindow(QMainWindow):
         view.addAction(self.actions_["classic_tabs"])
         self._menus["view"] = view
         self._menus["view_theme_sep"] = view.addSeparator()
+        window_menu = bar.addMenu("&Window")
+        self._menus["window"] = window_menu
+        for key in ("window_tabbed", "window_subwindows", None, "window_tile",
+                    "window_cascade", None, "window_close", "window_close_all"):
+            (window_menu.addSeparator() if key is None
+             else window_menu.addAction(self.actions_[key]))
+        self._window_list_sep = window_menu.addSeparator()
+        self._window_list_actions = []
+        window_menu.aboutToShow.connect(self._fill_window_list)
         theme_menu = view.addMenu("Theme")
         self._action_icons["theme_menu"] = "palette"
         self.actions_["theme_menu"] = theme_menu.menuAction()

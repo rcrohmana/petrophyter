@@ -310,7 +310,7 @@ def test_show_lrlc_forwards_panel_section_zone(window, qtbot):
 # ---- menus ---------------------------------------------------------------------------------
 def test_menu_bar_order_and_lrlc_entries(window):
     titles = [a.text().replace("&", "") for a in window.menuBar().actions()]
-    assert titles == ["File", "Parameters", "Run", "Interpretation", "View", "Help"]
+    assert titles == ["File", "Parameters", "Run", "Interpretation", "View", "Window", "Help"]
     panels = window._menus["lrlc_panels"].actions()
     assert panels[0] is window.actions_["lrlc_workbench"]
     assert panels[1] is window.actions_["rt_cutoff_overlay"]
