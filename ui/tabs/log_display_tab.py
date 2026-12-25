@@ -336,6 +336,7 @@ class LogDisplayTab(QWidget):
             self._updating_depth = False
         else:
             self._update_classic_log()
+            self._apply_zone_shading()      # the redraw cleared the bands
 
         self._sync_crossplot(top, bottom)
 
@@ -620,6 +621,11 @@ class LogDisplayTab(QWidget):
         counts = [int(s.get("n_rt", 0)) for s in (defs.get("sets") or {}).values()]
         return float(margin_min), (max(counts) if counts else None)
 
+    def _display_results(self):
+        """The results with the mapped GR, RT, NPHI and RHOB under their standard names."""
+        from ui.widgets.track_specs import with_standard_names
+        return with_standard_names(self.model.results, self.model.curve_mapping)
+
     def _update_interactive_log(self):
         """Update interactive pyqtgraph viewer."""
         if self.model.results is None:
@@ -630,7 +636,7 @@ class LogDisplayTab(QWidget):
 
         # The well's interpreted-property predictions are drawn beside the run's curves.
         from modules.ml.provenance import with_property_columns
-        frame = with_property_columns(self.model.active_well, self.model.results)
+        frame = with_property_columns(self.model.active_well, self._display_results())
 
         # Get custom curve config with HCPV mode
         columns = frame.columns.tolist()
@@ -674,11 +680,12 @@ class LogDisplayTab(QWidget):
 
         margin_min, rt_count = self._rock_type_options()
         rt_curve = (self.model.curve_mapping or {}).get("RT") or "RT"
+        results = self._display_results()
         self._classic_drawing = True
         try:
             if top < bottom:
                 self.classic_log.plot_petrophysics_summary(
-                    self.model.results,
+                    results,
                     depth_range=(top, bottom),
                     formation_tops=formation_tops,
                     hcpv_curves=hcpv_curves,
@@ -688,7 +695,7 @@ class LogDisplayTab(QWidget):
                 )
             else:
                 self.classic_log.plot_petrophysics_summary(
-                    self.model.results,
+                    results,
                     formation_tops=formation_tops,
                     hcpv_curves=hcpv_curves,
                     rt_margin_min=margin_min,

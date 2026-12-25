@@ -188,6 +188,18 @@ def test_zone_shading_toggle(qtbot, model):
     tab.show_zones_check.setChecked(False)
 
 
+def test_classic_zone_shading_survives_a_depth_edit(qtbot, model):
+    tab = LogDisplayTab(model)
+    qtbot.addWidget(tab)
+    tab.update_display()
+    tab.plot_stack.setCurrentIndex(1)
+    tab.show_zones_check.setChecked(True)
+    tab._update_plot()
+    assert any(ax.patches for ax in tab.classic_log.figure.axes)
+    tab.top_spin.setValue(tab.top_spin.value() + 20)      # redraws the Classic view
+    assert any(ax.patches for ax in tab.classic_log.figure.axes)
+
+
 def test_las_export_survives_input_curves_named_like_results(tmp_path):
     data = fixture_frame("sample_log_data")
     data["PHIE"] = 0.11
