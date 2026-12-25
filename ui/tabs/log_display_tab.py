@@ -622,9 +622,14 @@ class LogDisplayTab(QWidget):
         return float(margin_min), (max(counts) if counts else None)
 
     def _display_results(self):
-        """The results with the mapped GR, RT, NPHI and RHOB under their standard names."""
+        """The frame both views draw: the results with the mapped GR, RT, NPHI and RHOB under
+        their standard names, plus the well's interpreted-property predictions (drawn beside
+        the run's own curves, never written to the results)."""
+        from modules.ml.provenance import with_property_columns
         from ui.widgets.track_specs import with_standard_names
-        return with_standard_names(self.model.results, self.model.curve_mapping)
+        return with_property_columns(
+            self.model.active_well,
+            with_standard_names(self.model.results, self.model.curve_mapping))
 
     def _update_interactive_log(self):
         """Update interactive pyqtgraph viewer."""
@@ -634,9 +639,7 @@ class LogDisplayTab(QWidget):
         self.interactive_log.rt_margin_min, self.interactive_log.rt_count = (
             self._rock_type_options())
 
-        # The well's interpreted-property predictions are drawn beside the run's curves.
-        from modules.ml.provenance import with_property_columns
-        frame = with_property_columns(self.model.active_well, self._display_results())
+        frame = self._display_results()
 
         # Get custom curve config with HCPV mode
         columns = frame.columns.tolist()

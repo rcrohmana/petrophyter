@@ -51,20 +51,24 @@ def ml_segments(flag) -> list:
     return runs
 
 
-def _plot_ml_curve(ax, data, depth, ctype: str) -> bool:
+def _has_ml_curve(data, ctype: str) -> bool:
+    column = f"{ctype}_ML"
+    return column in data.columns and bool(
+        np.isfinite(pd.to_numeric(data[column], errors="coerce").to_numpy(dtype=float)).any())
+
+
+def _plot_ml_curve(ax, data, depth, ctype: str, label: Optional[str] = None) -> bool:
     """Draw ``<ctype>_ML`` dashed in the curve's colour, labelled (ML); hatch flag-2 intervals.
 
     A modelled curve must never look like a measurement. Returns whether anything was drawn.
     """
     column = f"{ctype}_ML"
-    if column not in data.columns:
+    if not _has_ml_curve(data, ctype):
         return False
     values = pd.to_numeric(data[column], errors="coerce").to_numpy(dtype=float)
-    if not np.isfinite(values).any():
-        return False
     depth = np.asarray(depth, dtype=float)
     ax.plot(values, depth, color=get_plot_color(ctype), linewidth=1.0, linestyle="--",
-            label=f"{ctype} (ML)")
+            label=label or f"{ctype} (ML)")
     flag_column = f"{column}_FLAG"
     if flag_column in data.columns:
         for first, last in ml_segments(data[flag_column].to_numpy()):
@@ -704,7 +708,8 @@ class CompositeLogPlot(PlotWidget):
         axes[0].set_xlabel(gr_spec.axis_label, fontsize=LABEL_SIZE)
         has_vsh = "VSH" in filtered.columns
         has_vlam = "VLAM" in filtered.columns
-        if has_vsh or has_vlam:
+        vsh_axis = has_vsh or has_vlam or _has_ml_curve(filtered, "VSH")
+        if vsh_axis:
             vsh_cs = ts.curve_spec("gr_vsh", "VSH")
             vsh_ax = axes[0].twiny()
             vsh_ax.patch.set_visible(False)
@@ -731,15 +736,17 @@ class CompositeLogPlot(PlotWidget):
             vsh_ax.fill_betweenx(
                 depth, 0, filtered["VSH"].values, color=get_plot_color("VSH"), alpha=0.3
             )
-        if has_vsh or has_vlam:
+        if vsh_axis:
+            # A Vsh predicted by a model: dashed beside the run's own curve.
+            _plot_ml_curve(vsh_ax, filtered, depth, "VSH", f"Vsh (ML) ({vsh_cs.unit})")
             vsh_ax.set_xlim(vsh_cs.lo, vsh_cs.hi)
             vsh_ax.set_xlabel(
                 ts.axis_label("Vsh", vsh_cs.unit), fontsize=LABEL_SIZE
             )
             vsh_ax.grid(False)
-        if "GR" in filtered.columns or has_vsh or has_vlam:
+        if "GR" in filtered.columns or vsh_axis:
             gr_lines, gr_labels = axes[0].get_legend_handles_labels()
-            if has_vsh or has_vlam:
+            if vsh_axis:
                 v_lines, v_labels = vsh_ax.get_legend_handles_labels()
                 gr_lines, gr_labels = gr_lines + v_lines, gr_labels + v_labels
             axes[0].legend(gr_lines, gr_labels, loc="upper right", fontsize=6)
@@ -756,10 +763,28 @@ class CompositeLogPlot(PlotWidget):
                 linewidth=0.8,
                 label=curve,
             )
+        # Modelled curves (an ML fill of NPHI / RHOB, a predicted PHIT / PHIE): dashed and
+        # labelled (ML), as in the Interactive view. RHOB keeps its own scale on a second axis.
+        for ctype in ("NPHI", "PHIT", "PHIE"):
+            _plot_ml_curve(axes[idx["phi"]], filtered, depth, ctype)
+        phi_lines, phi_labels = axes[idx["phi"]].get_legend_handles_labels()
+        if _has_ml_curve(filtered, "RHOB"):
+            rhob_cs = ts.curve_spec("porosity", "RHOB")
+            rhob_ax = axes[idx["phi"]].twiny()
+            self._style_axes(rhob_ax)
+            rhob_ax.patch.set_visible(False)
+            rhob_ax.tick_params(axis="both", labelsize=6)
+            _plot_ml_curve(rhob_ax, filtered, depth, "RHOB")
+            rhob_ax.set_xlim(rhob_cs.lo, rhob_cs.hi)
+            rhob_ax.set_xlabel(ts.axis_label("RHOB", rhob_cs.unit), fontsize=LABEL_SIZE)
+            rhob_ax.grid(False)
+            r_lines, r_labels = rhob_ax.get_legend_handles_labels()
+            phi_lines, phi_labels = phi_lines + r_lines, phi_labels + r_labels
         axes[idx["phi"]].set_xlim(por_spec.lo, por_spec.hi)
         axes[idx["phi"]].set_title(por_spec.title, fontsize=TITLE_SIZE)
         axes[idx["phi"]].set_xlabel(por_spec.axis_label, fontsize=LABEL_SIZE)
-        axes[idx["phi"]].legend(loc="upper right", fontsize=6)
+        if phi_lines:
+            axes[idx["phi"]].legend(phi_lines, phi_labels, loc="upper right", fontsize=6)
 
         # Track 3: Water Saturation. SW is the effective (primary) curve, drawn
         # solid; every other SW_* method present is dashed.
@@ -817,6 +842,7 @@ class CompositeLogPlot(PlotWidget):
                 linestyle="--",
                 label="Sw base",
             )
+        _plot_ml_curve(axes[idx["sw"]], filtered, depth, "SW", "Sw (ML)")
         axes[idx["sw"]].set_xlim(sw_spec.lo, sw_spec.hi)
         axes[idx["sw"]].set_title(sw_spec.title, fontsize=TITLE_SIZE)
         axes[idx["sw"]].set_xlabel(sw_spec.axis_label, fontsize=LABEL_SIZE)
