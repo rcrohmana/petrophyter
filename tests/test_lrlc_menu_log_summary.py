@@ -39,27 +39,29 @@ def window(qtbot):
 
 
 # ---- menu ---------------------------------------------------------------------------------
-def test_specialized_menu_has_rt_corrections_and_guard(window):
-    acts = window._menus["specialized"].actions()
-    assert acts[0] is window.actions_["lrlc_workbench"] and acts[1].isSeparator()
-    assert acts[2] is window.actions_["saturation_tools_menu"]
-    sub = window.actions_["rt_corrections_menu"]
-    assert acts[3] is sub and sub.text() == "Rt Corrections"
-    assert sub.menu().actions() == [window.actions_["rt_laminated"], window.actions_["rt_pyrite"],
-                                    window.actions_["rt_invasion"], window.actions_["rt_decon"]]
+def test_lrlc_panels_menu_holds_the_panels_the_corrections_and_the_guard(window):
+    menu = window._menus["lrlc_panels"]
+    assert menu.title() == "LRLC Panels"
+    acts = menu.actions()
+    keys = ["lrlc_workbench", "rt_cutoff_overlay", "variable_mn", None, "rt_laminated",
+            "rt_pyrite", "rt_invasion", "rt_decon", None, "lrlc_guard"]
+    assert len(acts) == len(keys)
+    for action, key in zip(acts, keys):
+        assert action.isSeparator() if key is None else action is window.actions_[key]
+    # the submenu sits right under the LRLC Workbench entry of Interpretation
+    top = window._menus["interpretation"].actions()
+    assert top[top.index(window.actions_["tool_lrlc"]) + 1] is window.actions_["lrlc_panels_menu"]
+    assert window.actions_["lrlc_workbench"].text() == "LRLC Screening…"
     assert window.actions_["rt_decon"].text() == "Rt Deconvolution\u2026"
-    tools = window.actions_["saturation_tools_menu"].menu().actions()
-    assert tools == [window.actions_["rt_cutoff_overlay"], window.actions_["variable_mn"]]
     assert window.actions_["variable_mn"].text() == "Variable m/n…"
     assert window.actions_["rt_invasion"].text() == "Radial Invasion Correction…"
     assert window.actions_["rt_laminated"].text() == "Laminated Sand Rt (Hagiwara)…"
     assert window.actions_["rt_pyrite"].text() == "Pyrite Correction…"
-    assert acts[4].isSeparator()
     guard = window.actions_["lrlc_guard"]
-    assert acts[5] is guard and guard.isCheckable() and guard.isChecked()
+    assert guard.isCheckable() and guard.isChecked()
     assert guard.text() == "Shoulder-bed Guard (laminated zones)"
     assert guard.icon().isNull() and "lrlc_guard" not in window._action_icons
-    expected = {"rt_corrections_menu": "waves-horizontal", "rt_laminated": "layers",
+    expected = {"lrlc_panels_menu": "activity", "rt_laminated": "layers",
                 "rt_pyrite": "hexagon", "variable_mn": "calculator", "rt_invasion": "move",
                 "rt_decon": "spline"}
     for key, icon in expected.items():

@@ -51,7 +51,7 @@ def test_window_title_updates(window):
 
 
 def test_menu_registry_keys(window):
-    for key in ("file", "analysis", "view", "view_theme_sep"):
+    for key in ("file", "parameters", "run", "interpretation", "view", "view_theme_sep"):
         assert key in window._menus, key
     assert window._menus["view_theme_sep"].isSeparator()
 
@@ -123,7 +123,7 @@ def test_parameter_menus_cover_pages(window):
 
 def test_menu_order(window):
     titles = [a.text().replace("&", "") for a in window.menuBar().actions()]
-    assert titles == ["File", "Session", "Analysis", "Tools", "Specialized", "Parameters", "Corrections", "View", "Help"]
+    assert titles == ["File", "Parameters", "Run", "Interpretation", "View", "Help"]
 
 
 def test_core_matching_needs_core(window):

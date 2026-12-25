@@ -4,9 +4,9 @@
 
 Session management was introduced in v1.1 for project continuity. Since format 2.0 a session stores the whole multi-well project; format 2.1 adds the record of how each well's tops and core data were imported, format 2.2 *(v1.8.0)* adds the rock typing definitions and settings, format 2.3 *(v1.9.0)* adds the Monte Carlo uncertainty setup, format 2.4 *(v1.10.0)* adds saturation-height data, format 2.5 *(v1.11.0)* adds the LRLC settings, format 2.6 adds the settings of the laminated-sand, pyrite, Qv, guard and diagnosis tools of the LRLC Workbench, format 2.7 *(v1.13.0)* adds variable m/n and the radial invasion step, format 2.8 *(v1.14.0)* adds the Rt deconvolution and the elastic flag, and format 2.9 *(v1.15.0)* adds the mark that the mapped RT is invasion corrected.
 
-- **Session → Save Session…** (`Ctrl+S`): write the project to the current session file (the one last saved or loaded); the first time, it asks for a file.
-- **Session → Save Session As…** (`Ctrl+Shift+S`): choose a new file, which becomes the current one *(v1.7.1)*.
-- **Session → Load Session…:** Re-open the saved wells and restore every parameter scope.
+- **File → Save Session…** (`Ctrl+S`): write the project to the current session file (the one last saved or loaded); the first time, it asks for a file.
+- **File → Save Session As…** (`Ctrl+Shift+S`): choose a new file, which becomes the current one *(v1.7.1)*.
+- **File → Load Session…:** Re-open the saved wells and restore every parameter scope.
 - **Version Compatibility:** Track the session format version.
 
 A format 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8 or 2.9 session stores:
@@ -33,7 +33,7 @@ Core labels used in the log are derived from the core each time, never saved. Re
 - `distributions`: for each of `a`, `m`, `n`, `rw`, `rsh`, `vsh_cutoff`, `phi_cutoff` and `sw_cutoff`, the fields `enabled`, `kind` (`triangular`, `normal` or `uniform`), `mode` (`relative` or `additive`), `low`, `mid`, `high` and `sd`. Relative offsets are stored as fractions (0.10 is +10 %);
 - `correlations`: a list of `[parameter, parameter, rho]` entries, for example `["m", "n", 0.5]`; empty when the m–n correlation is 0.
 
-The Monte Carlo **result is not saved**. The seed, N, sampling and ranges are saved, so loading the session and running **Analysis → Run Uncertainty…** gives the same numbers. A session from before 1.9.0 has no `uncertainty` key: it loads with the default setup (nothing enabled, N 300, seed 12345, Latin hypercube) and behaves as before. The distributions are not part of the well parameters, so changing them never marks a well out of date.
+The Monte Carlo **result is not saved**. The seed, N, sampling and ranges are saved, so loading the session and running **Run → Run Uncertainty…** gives the same numbers. A session from before 1.9.0 has no `uncertainty` key: it loads with the default setup (nothing enabled, N 300, seed 12345, Latin hypercube) and behaves as before. The distributions are not part of the well parameters, so changing them never marks a well out of date.
 
 **Opening a 2.3 session in an older version.** Version 1.8.0 and older read the file with the compatible fields: the `uncertainty` key is ignored without a message, and a session saved again from that version no longer contains it.
 
@@ -123,7 +123,7 @@ When you load a session, each file is compared with its stored hash before the w
 
 A session saved by v1.7.0 or v1.7.1 has no hashes: it loads as before, with no note and no prompt.
 
-**Import records.** When tops or core data were assigned to a well from a multi-well file, the well stores a `tops_import` or `core_import` record: the file well name and its spellings, the columns that were used, the delimiter, decimal mark and encoding that were detected, the sheet, the depth unit, the fill-down setting, the last-formation rule and, for core data, the porosity scale. Loading the session replays the record exactly, so a manual choice such as mapping the file well `BKS-1` to the loaded well `BKS-01`, a column picked by hand, or a depth unit chosen in the dialog survives. If the file no longer holds any of the stored spellings, or the replay fails, Petrophyter falls back to matching the file by well name and adds a note to the banner. A 2.0 session has no records and always matches by name. A well whose tops or core file was loaded without a well column has no record. Results are not stored, so restored wells need a run (**Analysis → Run All Wells**).
+**Import records.** When tops or core data were assigned to a well from a multi-well file, the well stores a `tops_import` or `core_import` record: the file well name and its spellings, the columns that were used, the delimiter, decimal mark and encoding that were detected, the sheet, the depth unit, the fill-down setting, the last-formation rule and, for core data, the porosity scale. Loading the session replays the record exactly, so a manual choice such as mapping the file well `BKS-1` to the loaded well `BKS-01`, a column picked by hand, or a depth unit chosen in the dialog survives. If the file no longer holds any of the stored spellings, or the replay fails, Petrophyter falls back to matching the file by well name and adds a note to the banner. A 2.0 session has no records and always matches by name. A well whose tops or core file was loaded without a well column has no record. Results are not stored, so restored wells need a run (**Run → Run All Wells**).
 
 Project parameters include:
 
@@ -146,9 +146,9 @@ A session never restores results. After loading a 1.x session, wells whose effec
 
 ## Workflow
 
-1. Configure all parameters as needed in the Parameters window (**View → Parameters Window**).
-2. Choose **Session → Save Session…** (`Ctrl+S`) to export them to JSON.
-3. Choose **Session → Load Session…** (`Ctrl+Shift+O`) later to re-open the project, then **Analysis → Run All Wells** (`Ctrl+Shift+R`).
+1. Configure all parameters as needed in the Parameters window (**Parameters → Parameters Window**).
+2. Choose **File → Save Session…** (`Ctrl+S`) to export them to JSON.
+3. Choose **File → Load Session…** (`Ctrl+Shift+O`) later to re-open the project, then **Run → Run All Wells** (`Ctrl+Shift+R`).
 
 See the [User Guide](user-guide.md#sessions) for how sessions fit into the overall workflow.
 

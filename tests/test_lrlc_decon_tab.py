@@ -125,8 +125,8 @@ def test_show_panel_the_menu_and_the_issue_jump_open_the_page(page):
         assert form.current_section() == "decon"
     action = window.actions_["rt_decon"]
     assert action.text() == "Rt Deconvolution…"
-    sub = window.actions_["rt_corrections_menu"].menu().actions()
-    assert sub[-1] is action and sub[-2] is window.actions_["rt_invasion"]
+    sub = window._menus["lrlc_panels"].actions()
+    assert sub[sub.index(action) - 1] is window.actions_["rt_invasion"]
     assert window._action_icons["rt_decon"] == "spline" and not action.icon().isNull()
 
 

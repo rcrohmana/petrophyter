@@ -351,20 +351,24 @@ user choice.
 
 ### 4.16 Menu bar and the LRLC Workbench
 
-- Menu bar order, left to right: File, Session, Analysis, Tools, Specialized, Parameters,
-  Corrections, View, Help (`test_menu_order`). Tools lists the eleven tools of the registry
-  (`ui/workspace.py`) in four groups split by separators (Data, Results, Specialized, Output),
-  each with the icon and shortcut of the registry (`Ctrl+1` to `Ctrl+9`, `Ctrl+0`, `Ctrl+E`). An
-  entry that only opens a tool belongs in Tools, not in Specialized. View holds the checkable
-  Classic Tabs (`layers`). Specialized is created as `Speciali&zed`
-  because `P` belongs to Parameters.
-- Specialized holds LRLC Workbench... (`activity`, `Ctrl+L`), a separator, the Saturation
-  Tools submenu (`droplets`, built like the Theme submenu) with Rt Cutoff Overlay...
-  (`scissors`) and Variable m/n...,
-  the Rt Corrections submenu with Laminated Sand Rt (Hagiwara)..., Pyrite Correction...,
-  Radial Invasion Correction... and Rt Deconvolution... (v1.14.0, opens the Remediation page
-  `decon`), a separator and the checkable Shoulder-bed Guard. It lists only entries that
-  exist; there are no disabled placeholders. Help gains Scientific
+- Menu bar order, left to right, follows the work: File, Parameters, Run, Interpretation,
+  View, Help (`test_menu_order`). One menu holds one kind of entry.
+- File: data, session (save, save as, load), Export and Save Merged LAS, Exit.
+- Parameters: Parameters Window (`Ctrl+P`), then every page of the window, separated by the
+  page's group in `PAGES`.
+- Run: Run Analysis, Run All Wells, Stop analysis, a separator, Run Uncertainty, Stop Monte
+  Carlo. Commands only.
+- Interpretation: the tools of the registry (`ui/workspace.py`) in three groups split by
+  separators (Data, Results, Specialized), each with the icon and shortcut of the registry
+  (`Ctrl+1` to `Ctrl+9`, `Ctrl+0`). Export (`Ctrl+E`) is a tool of the registry but sits in
+  File. An entry that opens a tool belongs here and appears once.
+- LRLC Panels (`activity`), a submenu right under LRLC Workbench, holds what opens the
+  workbench on a panel or section: LRLC Screening... (`Ctrl+L`), Rt Cutoff Overlay...
+  (`scissors`), Variable m/n..., a separator, Laminated Sand Rt (Hagiwara)..., Pyrite
+  Correction..., Radial Invasion Correction..., Rt Deconvolution... (v1.14.0, opens the
+  Remediation page `decon`), a separator and the checkable Shoulder-bed Guard. Menus list only
+  entries that exist; there are no disabled placeholders.
+- View: Data Browser, the checkable Classic Tabs (`layers`), Theme. Help holds Scientific
   References... (`book-open`), which opens a read-only dialog with Export BibTeX....
 - Every iconed menu action is in `_action_icons`, so icons follow the theme.
 - The LRLC Workbench tab (`ui/tabs/lrlc_tab.py`) follows the Saturation-Height tab: a stacked
@@ -425,7 +429,7 @@ user choice.
 
 ### 4.17 Machine Learning tab (`ui/tabs/ml_tab.py`)
 
-- Sits between **LRLC Workbench** and **Summary**; also **Tools → Machine Learning**. Without scikit-learn the tab shows one placeholder line.
+- Sits between **LRLC Workbench** and **Summary**; also **Interpretation → Machine Learning**. Without scikit-learn the tab shows one placeholder line.
 - Left: task, target, training wells, features, model family, the gate text, **Train** and **Cancel**. Right: the model list with a status (Trained, Not registered, Needs retraining, Stale, Display only) and the model card.
 - A disabled **Train** always says why, in the label and the tooltip. Failures and cancels are inline messages; only **Discard** asks for confirmation and lists the settings it resets.
 - Nothing is kept or written implicitly: **Register model** keeps a trained model, **Apply to wells…** writes a prediction, and the choice to use an output in the analysis is a separate control.
@@ -442,7 +446,7 @@ user choice.
 - The tools are sub-windows of a `QMdiArea` in tabbed view, frameless, so the workspace looks
   like the tab widget: tabs keep their own width, the selected tab has the 2 px `accent`
   underline, and a 1 px `border` line runs under the tab bar (`QMdiArea QTabBar`).
-- Each tab carries the icon of its tool from the registry, the same icon as its Tools menu
+- Each tab carries the icon of its tool from the registry, the same icon as its menu
   entry, in both presentations; `Workspace.refresh_theme` sets them again on a theme change.
 - A lazy tool is redrawn when it is dirty and visible. Visible means: its sub-window is shown,
   not minimised and, in tabbed view, it is the open tool.
@@ -483,11 +487,11 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `layers` | Formation tops |
 | `database` | Core data |
 | `file-text` | LAS file nodes |
-| `activity` | Curve nodes; Specialized > LRLC Workbench; Data Browser "Analyze as LRLC candidate" |
-| `scissors` | Specialized > Saturation Tools > Rt Cutoff Overlay |
-| `droplets` | Specialized > Saturation Tools (submenu); Tools > Saturation-Height |
-| `sigma` | Results node, computed curves; Tools > Machine Learning |
-| `circle-check`, `calculator`, `spline`, `crosshair`, `mountain`, `file-text`, `percent`, `download` | Tools > Data QC, Petrophysics, Log Display, Diagnostics, Rock Typing, Summary, Uncertainty, Export |
+| `activity` | Curve nodes; Interpretation > LRLC Workbench, LRLC Panels and LRLC Screening; Data Browser "Analyze as LRLC candidate" |
+| `scissors` | Interpretation > LRLC Panels > Rt Cutoff Overlay |
+| `droplets` | Interpretation > Saturation-Height |
+| `sigma` | Results node, computed curves; Interpretation > Machine Learning |
+| `circle-check`, `calculator`, `spline`, `crosshair`, `mountain`, `file-text`, `percent`, `download` | Interpretation > Data QC, Petrophysics, Log Display, Diagnostics, Rock Typing, Summary, Uncertainty; File > Export |
 | `sun`, `moon` | Theme menu items |
 | `panel-left` | View > Data Browser |
 | `sliders-horizontal` | Parameters toolbar button; matplotlib "tune" |

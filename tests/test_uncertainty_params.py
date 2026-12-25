@@ -213,6 +213,7 @@ def test_menu_gating_and_tooltips(window, page, monkeypatch):
 
 
 def test_menu_order_after_run_all(window):
-    texts = [a.text() for a in window._menus["analysis"].actions()]
-    assert texts.index("Run Uncertainty…") == texts.index("Run All Wells") + 1
+    texts = [a.text() for a in window._menus["run"].actions()]
+    assert texts.index("Run Uncertainty…") > texts.index("Run All Wells")
+    assert texts.index("Stop Monte Carlo") == texts.index("Run Uncertainty…") + 1
     assert "Stop Monte Carlo" in texts

@@ -129,27 +129,36 @@ def test_the_tools_are_frameless_sub_windows_in_tabbed_view(qtbot):
 def test_registry_gives_every_tool_an_icon_a_shortcut_and_a_group():
     from ui.workspace import TOOL_GROUPS
 
-    assert all(t.icon and t.shortcut and t.group in TOOL_GROUPS for t in TOOLS)
+    assert all(t.icon and t.shortcut and t.group in TOOL_GROUPS + ("file",) for t in TOOLS)
+    assert [t.id for t in TOOLS if t.group == "file"] == ["export"]
     assert len({t.shortcut for t in TOOLS}) == len(TOOLS)
 
 
-def test_tools_menu_lists_every_tool_by_group_with_its_shortcut(qtbot):
+def test_interpretation_menu_lists_the_tools_by_group_and_file_holds_export(qtbot):
     from ui.main_window import MainWindow
     from ui.workspace import TOOL_GROUPS
 
     window = MainWindow()
     qtbot.addWidget(window)
     entries, groups = [], [[]]
-    for action in window._menus["tools"].actions():
+    for action in window._menus["interpretation"].actions():
         if action.isSeparator():
             groups.append([])
-        else:
+        elif action.menu() is None:                   # the LRLC Panels submenu is not a tool
             groups[-1].append(action.text())
             entries.append(action)
     assert groups == [[t.title for t in TOOLS if t.group == g] for g in TOOL_GROUPS]
+    file_keys = window._menus["file"].actions()
+    assert window.actions_["tool_export"] in file_keys
+    for key in ("save_session", "save_session_as", "load_session"):     # Session is part of File
+        assert window.actions_[key] in file_keys
+    params = window._menus["parameters"].actions()
+    assert params[0] is window.actions_["params_window"]
+    assert all(window.actions_[k] in params for k in window.actions_ if k.startswith("page_"))
     for tool in TOOLS:
         action = window.actions_[f"tool_{tool.id}"]
-        assert action in entries and action.shortcut().toString() == tool.shortcut
+        assert action in entries + window._menus["file"].actions()
+        assert action.shortcut().toString() == tool.shortcut
         assert not action.icon().isNull()
         window.workspace.open("qc" if tool.id != "qc" else "export")
         action.trigger()

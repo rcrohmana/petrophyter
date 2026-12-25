@@ -87,8 +87,7 @@ def test_tab_sits_between_lrlc_and_summary(window):
 
 def test_tools_menu_entry_selects_the_tab(window):
     action = window.actions_["tool_ml"]
-    assert action in window._menus["tools"].actions()
-    assert action not in window._menus["specialized"].actions()
+    assert action in window._menus["interpretation"].actions()
     assert action.text() == "Machine Learning" and action.isEnabled()
     assert action.shortcut().toString() == "Ctrl+8"
     assert "tool_ml" in window._action_icons and not action.icon().isNull()

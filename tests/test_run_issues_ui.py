@@ -337,7 +337,7 @@ def test_stop_is_disabled_when_idle_and_bound_to_esc(window, qtbot):
     stop = window.actions_["stop_analysis"]
     assert stop.text() == "Stop analysis" and stop.shortcut().toString() == "Esc"
     assert not stop.isEnabled()
-    assert stop in window._menus["analysis"].actions()
+    assert stop in window._menus["run"].actions()
     assert window.stop_button.defaultAction() is stop
     _add_wells(window, ["WELL:A"])
     assert not stop.isEnabled()

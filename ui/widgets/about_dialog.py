@@ -144,7 +144,7 @@ class AboutDialog(QDialog):
             "</ul>"
             "<p style='margin: 0 0 8px 0;'><b>v1.11.0 (Build 20261105)</b></p>"
             "<ul style='margin: 0 0 10px 20px; padding: 0;'>"
-            "<li>LRLC Workbench (Specialized menu, Ctrl+L): screening score and flag for "
+            "<li>LRLC Workbench (Interpretation menu, Ctrl+7): screening score and flag for "
             "low-resistivity low-contrast pay, Rt cutoff from the Sw model, bulk volume water "
             "with a water-free flag and Buckles plot</li>"
             "<li>Pickett plot with a wet-point fit that can be applied to m and Rw; Help &gt; "

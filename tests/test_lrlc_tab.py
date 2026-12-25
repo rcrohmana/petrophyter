@@ -308,22 +308,15 @@ def test_show_lrlc_forwards_panel_section_zone(window, qtbot):
 
 
 # ---- menus ---------------------------------------------------------------------------------
-def test_specialized_menu_entries_and_order(window):
+def test_menu_bar_order_and_lrlc_entries(window):
     titles = [a.text().replace("&", "") for a in window.menuBar().actions()]
-    assert titles == ["File", "Session", "Analysis", "Tools", "Specialized", "Parameters",
-                      "Corrections", "View", "Help"]
-    menu = window._menus["specialized"]
-    assert menu.title() == "Speciali&zed"
-    acts = menu.actions()
-    assert acts[0] is window.actions_["lrlc_workbench"]
-    assert acts[1].isSeparator()
-    sub = window.actions_["saturation_tools_menu"]
-    assert acts[2] is sub and sub.text() == "Saturation Tools"
-    assert sub.menu().actions() == [window.actions_["rt_cutoff_overlay"],
-                                    window.actions_["variable_mn"]]
+    assert titles == ["File", "Parameters", "Run", "Interpretation", "View", "Help"]
+    panels = window._menus["lrlc_panels"].actions()
+    assert panels[0] is window.actions_["lrlc_workbench"]
+    assert panels[1] is window.actions_["rt_cutoff_overlay"]
     help_actions = [a for a in window.menuBar().actions() if a.text() == "&Help"][0].menu().actions()
     assert window.actions_["references"] in help_actions
-    for key in ("lrlc_workbench", "rt_cutoff_overlay", "tool_shf", "saturation_tools_menu",
+    for key in ("lrlc_workbench", "rt_cutoff_overlay", "tool_shf", "lrlc_panels_menu",
                 "references"):
         assert key in window._action_icons and not window.actions_[key].icon().isNull()
 

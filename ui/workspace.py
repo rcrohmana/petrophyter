@@ -30,7 +30,7 @@ class Tool:
     lazy: bool = True
     icon: str = ""
     shortcut: str = ""
-    group: str = ""          # the group of the Tools menu
+    group: str = ""          # its group in the Interpretation menu; "file": the File menu
 
 
 # In the order they are shown.
@@ -45,10 +45,10 @@ TOOLS: Tuple[Tool, ...] = (
     Tool("ml", "Machine Learning", True, "sigma", "Ctrl+8", "specialized"),
     Tool("summary", "Summary", False, "file-text", "Ctrl+9", "results"),
     Tool("uncertainty", "Uncertainty", False, "percent", "Ctrl+0", "specialized"),
-    Tool("export", "Export", False, "download", "Ctrl+E", "output"),
+    Tool("export", "Export", False, "download", "Ctrl+E", "file"),
 )
-# The Tools menu lists the tools by group, in this order.
-TOOL_GROUPS: Tuple[str, ...] = ("data", "results", "specialized", "output")
+# The Interpretation menu lists the tools by group, in this order. Export is in File.
+TOOL_GROUPS: Tuple[str, ...] = ("data", "results", "specialized")
 TOOL_BY_ID: Dict[str, Tool] = {tool.id: tool for tool in TOOLS}
 
 

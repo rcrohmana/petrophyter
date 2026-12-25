@@ -651,7 +651,7 @@ class MainWindow(QMainWindow):
         act("user_guide", "User Guide", "book-open", None, self._open_user_guide)
         act("about", "About Petrophyter", "info", None, self._on_about_triggered)
         act("references", "Scientific References…", "book-open", None, self._on_references)
-        act("lrlc_workbench", "LRLC Workbench…", "activity", "Ctrl+L",
+        act("lrlc_workbench", "LRLC Screening…", "activity", "Ctrl+L",
             lambda: self.show_lrlc("screening"))
         act("rt_cutoff_overlay", "Rt Cutoff Overlay…", "scissors", None,
             lambda: self.show_lrlc("screening", "rt_cutoff"))
@@ -668,7 +668,7 @@ class MainWindow(QMainWindow):
         act("lrlc_guard", "Shoulder-bed Guard (laminated zones)", None, None,
             self._on_lrlc_guard_toggled, checkable=True)
         self.actions_["lrlc_guard"].setChecked(True)
-        # One entry per tool (Tools menu), from the registry
+        # One entry per tool (Interpretation menu; Export in File), from the registry
         for tool in TOOLS:
             act(f"tool_{tool.id}", tool.title, tool.icon, tool.shortcut,
                 lambda _=False, t=tool.id: self.workspace.open(t))
@@ -704,67 +704,51 @@ class MainWindow(QMainWindow):
 
         bar = self.menuBar()
         self._menus = {}
+        # Left to right in the order of the work: load, set up, run, interpret.
         file_menu = bar.addMenu("&File")
         self._menus["file"] = file_menu
         for key in ("new_project", None, "open_las", "open_tops", "open_core", "open_pc",
                     "open_tops_multi", "open_core_multi", "open_pc_multi", None,
-                    "save_merged", None, "exit"):
+                    "save_session", "save_session_as", "load_session", None,
+                    "tool_export", "save_merged", None, "exit"):
             file_menu.addSeparator() if key is None else file_menu.addAction(self.actions_[key])
-        session = bar.addMenu("&Session")
-        session.addAction(self.actions_["save_session"])
-        session.addAction(self.actions_["save_session_as"])
-        session.addAction(self.actions_["load_session"])
-        analysis = bar.addMenu("&Analysis")
-        analysis.addAction(self.actions_["run_analysis"])
-        analysis.addAction(self.actions_["run_all"])
-        analysis.addAction(self.actions_["run_uncertainty"])
-        analysis.addAction(self.actions_["stop_uncertainty"])
-        analysis.addAction(self.actions_["stop_analysis"])
-        self._menus["analysis"] = analysis
-        tools = bar.addMenu("&Tools")
-        self._menus["tools"] = tools
+
+        # Parameters: the Parameters window and each of its pages, by the page's group
+        parameters = bar.addMenu("&Parameters")
+        self._menus["parameters"] = parameters
+        parameters.addAction(self.actions_["params_window"])
+        group = None
+        for key, _title, page_group, _icon in PAGES:
+            if page_group != group or key == "rock":     # "rock": Basic | Advanced split
+                parameters.addSeparator()
+                group = page_group
+            parameters.addAction(self.actions_[f"page_{key}"])
+
+        run_menu = bar.addMenu("&Run")
+        self._menus["run"] = run_menu
+        for key in ("run_analysis", "run_all", "stop_analysis", None,
+                    "run_uncertainty", "stop_uncertainty"):
+            run_menu.addSeparator() if key is None else run_menu.addAction(self.actions_[key])
+
+        # Interpretation: the tools of the workspace, by group. Export is a tool too, but it
+        # is the last step of the work and sits in File.
+        interpretation = bar.addMenu("&Interpretation")
+        self._menus["interpretation"] = interpretation
         for index, group in enumerate(TOOL_GROUPS):
             if index:
-                tools.addSeparator()
+                interpretation.addSeparator()
             for tool in TOOLS:
-                if tool.group == group:
-                    tools.addAction(self.actions_[f"tool_{tool.id}"])
+                if tool.group != group:
+                    continue
+                interpretation.addAction(self.actions_[f"tool_{tool.id}"])
+                if tool.id == "lrlc":
+                    self._add_lrlc_panels_menu(interpretation)
+
         view = bar.addMenu("&View")
         view.addAction(self.actions_["toggle_browser"])
         view.addAction(self.actions_["classic_tabs"])
         self._menus["view"] = view
         self._menus["view_theme_sep"] = view.addSeparator()
-        analysis.addSeparator()
-        menus = {"Analysis": analysis}
-        for name in ("Parameters", "Corrections"):
-            menus[name] = QMenu(f"&{name}", self)
-            bar.insertMenu(view.menuAction(), menus[name])
-        specialized = QMenu("Speciali&zed", self)
-        bar.insertMenu(menus["Parameters"].menuAction(), specialized)
-        self._menus["specialized"] = specialized
-        specialized.addAction(self.actions_["lrlc_workbench"])
-        specialized.addSeparator()
-        saturation_tools = specialized.addMenu("Saturation Tools")
-        self._action_icons["saturation_tools_menu"] = "droplets"
-        self.actions_["saturation_tools_menu"] = saturation_tools.menuAction()
-        saturation_tools.menuAction().setIcon(get_icon("droplets"))
-        saturation_tools.addAction(self.actions_["rt_cutoff_overlay"])
-        saturation_tools.addAction(self.actions_["variable_mn"])
-        rt_corrections = specialized.addMenu("Rt Corrections")
-        self._action_icons["rt_corrections_menu"] = "waves-horizontal"
-        self.actions_["rt_corrections_menu"] = rt_corrections.menuAction()
-        rt_corrections.menuAction().setIcon(get_icon("waves-horizontal"))
-        rt_corrections.addAction(self.actions_["rt_laminated"])
-        rt_corrections.addAction(self.actions_["rt_pyrite"])
-        rt_corrections.addAction(self.actions_["rt_invasion"])
-        rt_corrections.addAction(self.actions_["rt_decon"])
-        specialized.addSeparator()
-        specialized.addAction(self.actions_["lrlc_guard"])
-        for key, _title, menu, _icon in PAGES:
-            if key == "rock":
-                menus[menu].addSeparator()  # Basic | Advanced split (spec §2.2)
-            menus[menu].addAction(self.actions_[f"page_{key}"])
-        view.insertAction(self._menus["view_theme_sep"], self.actions_["params_window"])
         theme_menu = view.addMenu("Theme")
         self._action_icons["theme_menu"] = "palette"
         self.actions_["theme_menu"] = theme_menu.menuAction()
@@ -775,6 +759,19 @@ class MainWindow(QMainWindow):
         help_menu.addAction(self.actions_["user_guide"])
         help_menu.addAction(self.actions_["references"])
         help_menu.addAction(self.actions_["about"])
+
+    def _add_lrlc_panels_menu(self, menu):
+        """The panels and sections of the LRLC Workbench, right under its entry."""
+        from themes.icon_loader import get_icon
+
+        panels = menu.addMenu("LRLC Panels")
+        self._menus["lrlc_panels"] = panels
+        self._action_icons["lrlc_panels_menu"] = "activity"
+        self.actions_["lrlc_panels_menu"] = panels.menuAction()
+        panels.menuAction().setIcon(get_icon("activity"))
+        for key in ("lrlc_workbench", "rt_cutoff_overlay", "variable_mn", None, "rt_laminated",
+                    "rt_pyrite", "rt_invasion", "rt_decon", None, "lrlc_guard"):
+            panels.addSeparator() if key is None else panels.addAction(self.actions_[key])
 
     def _build_toolbar(self):
         from PyQt6.QtCore import QSize
