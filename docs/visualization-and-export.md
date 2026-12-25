@@ -158,6 +158,6 @@ Added only when the LRLC analysis is on and has run; without it, the files are a
 A predicted curve is drawn so that it cannot be taken for a measurement.
 
 - **Interactive view**: `NPHI_ML` and `RHOB_ML` are dashed in the porosity track and labelled *(ML)*.
-- **Classic view**: the same, and intervals with flag 2 (outside the training range) are hatched.
+- **Classic view**: modelled curves are not drawn; switch to the Interactive view to see them.
 - **Rock Type track**: bands assigned by a classifier are faded, like bands assigned from the log; the crosshair reads `source: ml`.
 - **Export**: LAS descriptions of model columns start with `SYNTHETIC`; the provenance block names the models; the workbook has an **ML Models** sheet. **Include ML columns** adds the model columns no run used; out-of-date outputs are left out and listed under the option.
