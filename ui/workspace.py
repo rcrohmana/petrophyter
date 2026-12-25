@@ -7,7 +7,10 @@ id and marks it dirty when its data changed.
 The tools are sub-windows of a ``QMdiArea``. In *tabbed* view they look like tabs and one is
 shown at a time; in *sub-window* view several are on the screen, each in its own frame, and can
 be tiled or cascaded. A tool can be closed and opened again; its widget and state are kept.
-The former ``QTabWidget`` is kept as the *classic* presentation (View > Classic Tabs).
+The layout (view, open tools, window geometry) can be read and applied as a plain dict, for
+the settings and the session file. With no well loaded a *start page* covers the tools.
+The former ``QTabWidget`` is kept as the *classic* presentation, for support and the tests
+(environment variable PETROPHYTER_WORKSPACE=tabs); it has no menu entry.
 
 Whenever the set of windows or their kind changes, the sub-windows are built again from the
 tool widgets (``_rebuild``): a ``QMdiArea`` keeps the tab of a hidden sub-window and cannot
@@ -165,6 +168,24 @@ class _FlatWindowStyle(QProxyStyle):
             painter.drawLine(c.x() - r, c.y() + r, c.x() + r, c.y() - r)
 
 
+_FLAT_STYLE = None
+
+
+def _flat_window_style() -> "_FlatWindowStyle":
+    """The one flat window style, owned by the application.
+
+    It must outlive every tool window. A window taken out of the workspace is deleted later,
+    by the event loop; a style owned by the workspace could be destroyed before such a window,
+    which then reads a dead style while it is deleted (an access violation, seen in the test
+    suite about once in five runs).
+    """
+    global _FLAT_STYLE
+    if _FLAT_STYLE is None:
+        _FLAT_STYLE = _FlatWindowStyle("Fusion")       # the application's style, as its base
+        _FLAT_STYLE.setParent(QApplication.instance())
+    return _FLAT_STYLE
+
+
 class _ToolWindow(QMdiSubWindow):
     """The sub-window of one tool. Its close button closes the tool, not the widget."""
 
@@ -200,6 +221,11 @@ class Workspace(QWidget):
         self._windows: Dict[str, _ToolWindow] = {}
         self._holders: Dict[str, QScrollArea] = {}
         self._closed = set()
+        self._geometry: Dict[str, QRect] = {}      # of each tool's window in sub-window view
+        self._maximized: Optional[str] = None
+        self._start: Optional[QWidget] = None      # the start page, and whether it is shown
+        self._covered = False
+        self._restoring = False
         self._dirty = set()
         self._current: Optional[str] = None
         self._moving = False
@@ -211,8 +237,7 @@ class Workspace(QWidget):
         self._timer.timeout.connect(self.refresh_visible)
         self._tabs.currentChanged.connect(self._on_tab_changed)
         self._mdi.subWindowActivated.connect(self._on_window_activated)
-        self._frame_style = _FlatWindowStyle()        # the application's style is its base
-        self._frame_style.setParent(self)
+        self._frame_style = _flat_window_style()
         self._apply_view()
         self.refresh_theme()
 
@@ -276,10 +301,17 @@ class Workspace(QWidget):
             raise ValueError(view)
         if view == self._view:
             return
+        self._remember_geometry()
         self._view = view
-        self._apply_view()
-        self._rebuild()
-        if view == VIEW_WINDOWS and not self._classic:
+        # Changing the view mode maximises the framed windows; that is not where they were.
+        self._restoring = True
+        try:
+            self._apply_view()
+            self._rebuild()
+        finally:
+            self._restoring = False
+        # Windows go back where they were; the first time, they are tiled.
+        if self._windowed() and not any(t in self._geometry for t in self._windows):
             self.tile()
 
     def _windowed(self) -> bool:
@@ -306,6 +338,7 @@ class Workspace(QWidget):
 
     def _rebuild(self):
         """Build the tabs or sub-windows again from the tool widgets, in registry order."""
+        self._remember_geometry()
         self._moving = True
         try:
             for tool_id, widget in self._widgets.items():
@@ -328,7 +361,13 @@ class Workspace(QWidget):
             for tool_id in self._widgets:
                 if self._classic or tool_id not in self._closed:
                     self._place(tool_id)
-            self._stack.setCurrentWidget(self._tabs if self._classic else self._mdi)
+            self._show_stack_page()
+            if self._windowed():
+                for tool_id, window in self._windows.items():
+                    if tool_id in self._geometry:
+                        window.setGeometry(self._geometry[tool_id])
+                if self._maximized in self._windows:
+                    self._windows[self._maximized].showMaximized()
             if self._current is not None and self.is_open(self._current):
                 self._show(self._current)
             self._hide_covered_tools()
@@ -336,6 +375,112 @@ class Workspace(QWidget):
             self._moving = False
         self.layout_changed.emit()
         self._timer.start()
+
+    def _remember_geometry(self):
+        """Note where the framed windows are, so that a rebuild puts them back."""
+        if self._restoring:
+            return
+        maximized = None
+        for tool_id, window in self._windows.items():
+            if tool_id not in self._holders:
+                return                          # tabbed view: the windows have no place
+            if window.isMaximized():
+                maximized = tool_id
+            elif not window.isMinimized():
+                self._geometry[tool_id] = QRect(window.geometry())
+        if self._windows:
+            self._maximized = maximized
+
+    def _show_stack_page(self):
+        if self._covered and self._start is not None:
+            self._stack.setCurrentWidget(self._start)
+        else:
+            self._stack.setCurrentWidget(self._tabs if self._classic else self._mdi)
+
+    # ---- the start page ----
+    def set_start_page(self, widget: QWidget):
+        """The page shown in place of the tools while there is nothing to show in them."""
+        self._start = widget
+        self._stack.addWidget(widget)
+
+    def show_start_page(self, shown: bool):
+        shown = bool(shown) and self._start is not None
+        if shown == self._covered:
+            return
+        self._covered = shown
+        self._show_stack_page()
+        self.layout_changed.emit()
+        if not shown:
+            self._timer.start()                 # tools that changed while covered catch up
+
+    def start_page_shown(self) -> bool:
+        return self._covered
+
+    # ---- the layout as data ----
+    def layout_state(self) -> dict:
+        """The view, the open tools, the open one and the window geometry, as plain data."""
+        self._remember_geometry()
+        return {
+            "view": self._view,
+            "open": [t for t in self._widgets if t not in self._closed],
+            "current": self._current,
+            "maximized": self._maximized,
+            "geometry": {t: [r.x(), r.y(), r.width(), r.height()]
+                         for t, r in self._geometry.items() if t in self._widgets},
+        }
+
+    def apply_layout(self, state) -> bool:
+        """Restore a ``layout_state``. Anything it does not understand is left as it is, so a
+        damaged or foreign block never stops the application. Returns whether it was applied."""
+        if not isinstance(state, dict):
+            return False
+        view = state.get("view")
+        if view not in (VIEW_TABBED, VIEW_WINDOWS):
+            return False
+        opened = state.get("open")
+        if isinstance(opened, list):
+            self._closed = {t for t in self._widgets if t not in opened}
+        geometry = state.get("geometry")
+        if isinstance(geometry, dict):
+            for tool_id, box in geometry.items():
+                rect = self._valid_rect(tool_id, box)
+                if rect is not None:
+                    self._geometry[tool_id] = rect
+        maximized = state.get("maximized")
+        self._maximized = maximized if maximized in self._widgets else None
+        self._view = view
+        self._apply_view()
+        current = state.get("current")
+        if not (isinstance(current, str) and self.is_open(current)):
+            current = next(iter(self.open_ids()), None)
+        covered = self._covered
+        self._restoring = True      # the windows on the screen must not overwrite what was read
+        try:
+            self._rebuild()
+        finally:
+            self._restoring = False
+        if current is not None:
+            self.open(current)
+        elif self._current is not None:
+            before, self._current = self._current, None
+            self.visibility_changed.emit(before, False)
+            self.layout_changed.emit()
+        if self._windowed() and not any(t in self._geometry for t in self._windows):
+            self.tile()
+        self.show_start_page(covered)
+        return True
+
+    def _valid_rect(self, tool_id, box) -> Optional[QRect]:
+        if tool_id not in TOOL_BY_ID or not isinstance(box, (list, tuple)) or len(box) != 4:
+            return None
+        if not all(isinstance(v, int) and not isinstance(v, bool) for v in box):
+            return None
+        x, y, width, height = box
+        min_w, min_h = TOOL_BY_ID[tool_id].min_size
+        limit = 20000
+        if not (0 <= x <= limit and 0 <= y <= limit and width <= limit and height <= limit):
+            return None
+        return QRect(x, y, max(width, min_w), max(height, min_h))
 
     def _place(self, tool_id: str):
         """Put a tool's widget into the present presentation."""
@@ -391,6 +536,7 @@ class Workspace(QWidget):
         if not self._classic and tool_id in self._closed:
             self._closed.discard(tool_id)
             self._rebuild()
+        self.show_start_page(False)              # a tool that is asked for is shown
         self._show(tool_id)
         self._set_current(tool_id)
         return widget
@@ -403,7 +549,7 @@ class Workspace(QWidget):
         return [t for t in self._widgets if self.is_open(t)]
 
     def can_close(self) -> bool:
-        return not self._classic
+        return not self._classic and not self._covered
 
     def close_tool(self, tool_id: str) -> bool:
         """Close a tool (not ``close``: that is the widget's own). The tool widget and what it
@@ -439,7 +585,7 @@ class Workspace(QWidget):
 
     # ---- arranging (sub-window view) ----
     def can_arrange(self) -> bool:
-        return self._windowed() and bool(self._windows)
+        return self._windowed() and bool(self._windows) and not self._covered
 
     def tile(self):
         """Lay the open windows out in rows that fill the workspace. No window gets less than
@@ -493,7 +639,9 @@ class Workspace(QWidget):
     # ---- what is on the screen ----
     def is_visible(self, tool_id: str) -> bool:
         """Whether the tool is on the screen: it is open, its window is not minimised and,
-        where the tools are tabs, it is the open one."""
+        where the tools are tabs, it is the open one. The start page covers every tool."""
+        if self._covered:
+            return False
         if self._classic:
             return self._current == tool_id
         window = self._windows.get(tool_id)

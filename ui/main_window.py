@@ -24,6 +24,7 @@ import functools
 import logging
 
 import sys
+import json
 import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -50,6 +51,8 @@ from .widgets.about_dialog import AboutDialog
 from .widgets.notification_banner import NotificationBanner
 from .parameters_window import PAGES, ParametersWindow
 from .workspace import TOOL_GROUPS, TOOLS, VIEW_TABBED, VIEW_WINDOWS, Workspace
+from .start_page import StartPage
+from .recent_files import add_recent, clear_recent, remove_recent
 from .data_browser import DataBrowserPanel
 from themes.tokens import METRICS
 from .widgets.load_summary_dialog import LoadSummaryDialog
@@ -130,17 +133,12 @@ class _WellIndicator(QWidget):
 
 
 def classic_tabs_setting() -> bool:
-    """Whether the tools start in the classic tab widget (View > Classic Tabs).
+    """Whether the tools are shown in the former tab widget instead of the workspace windows.
 
-    The environment variable PETROPHYTER_WORKSPACE (``tabs`` or ``windows``) overrules the saved
-    choice; the test suite uses it to run with either presentation.
+    Only the environment variable PETROPHYTER_WORKSPACE=tabs asks for it: a support fallback,
+    and the way the test suite runs with either presentation. There is no menu entry.
     """
-    forced = os.environ.get("PETROPHYTER_WORKSPACE", "").strip().lower()
-    if forced in ("tabs", "windows"):
-        return forced == "tabs"
-    settings = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
-                         "Petrophyter")
-    return settings.value("ui/classicTabs", False, type=bool)
+    return os.environ.get("PETROPHYTER_WORKSPACE", "").strip().lower() == "tabs"
 
 
 # How long closing the window waits for the wells that are being analysed (ms).
@@ -278,6 +276,12 @@ class MainWindow(QMainWindow):
             self.workspace.add_tool(tool.id, getattr(self, f"{tool.id}_tab"))
 
         content_layout.addWidget(self.workspace)
+        self.start_page = StartPage()
+        self.workspace.set_start_page(self.start_page)
+        self.start_page.open_las_requested.connect(self._open_las_dialog)
+        self.start_page.load_session_requested.connect(self._on_load_session)
+        self.start_page.recent_requested.connect(self._open_recent)
+        self.start_page.clear_recent_requested.connect(self._clear_recent)
         self.workspace.layout_changed.connect(self._refresh_window_actions)
         self._refresh_window_actions()
 
@@ -540,7 +544,8 @@ class MainWindow(QMainWindow):
         settings.setValue(
             "ui/dataBrowserVisible", self.actions_["toggle_browser"].isChecked()
         )
-        settings.remove("ui/activeTab")  # the app always opens on Data QC
+        settings.remove("ui/activeTab")  # an index saved by v2.0.0 and older
+        settings.setValue("ui/workspaceLayout", json.dumps(self.workspace.layout_state()))
         settings.setValue("ui/paramsWindowGeometry", self.params_window.saveGeometry())
         settings.setValue("ui/paramsWindowPage", self.params_window.current_page())
         self.params_window.close()
@@ -568,7 +573,44 @@ class MainWindow(QMainWindow):
         page = settings.value("ui/paramsWindowPage", "scope", type=str)
         if page in {key for key, _title, _menu, _icon in PAGES}:
             self.params_window.open_page(page, show=False)
-        self.workspace.open("qc")
+        # The windows come back as they were left; the first time, Data QC is the open tool.
+        try:
+            layout = json.loads(settings.value("ui/workspaceLayout", "", type=str) or "null")
+        except ValueError:
+            layout = None
+        if not self.workspace.apply_layout(layout):
+            self.workspace.open("qc")
+        self._refresh_start_page()
+
+    def _refresh_start_page(self):
+        """The start page is the empty state: shown while no well is loaded. The first well
+        opens Data QC."""
+        empty = len(self.model.project) == 0
+        was_shown = self.workspace.start_page_shown()
+        if empty:
+            self.start_page.refresh()
+            self.workspace.show_start_page(True)
+        elif was_shown:
+            self.workspace.open("qc")
+
+    def _open_recent(self, path: str, kind: str):
+        if not os.path.isfile(path):
+            remove_recent(path)
+            self.start_page.refresh()
+            self.show_banner("warning", f"File not found: {path}")
+            return
+        if kind == "session":
+            self._load_session_file(path)
+        else:
+            self._on_las_files_selected([path])
+
+    def _clear_recent(self):
+        clear_recent()
+        self.start_page.refresh()
+
+    def _note_recent(self, path: str, kind: str):
+        add_recent(path, kind)
+        self.start_page.refresh()
 
     def _close_current_tool(self):
         current = self.workspace.current()
@@ -578,7 +620,7 @@ class MainWindow(QMainWindow):
     def _refresh_window_actions(self):
         """The Window menu follows the workspace: its view, and what can be done in it."""
         ws = self.workspace
-        windows = not ws.is_classic()
+        windows = not ws.is_classic() and not ws.start_page_shown()
         self.actions_["window_tabbed"].setChecked(ws.view() == VIEW_TABBED)
         self.actions_["window_subwindows"].setChecked(ws.view() == VIEW_WINDOWS)
         for key in ("window_tabbed", "window_subwindows"):
@@ -609,12 +651,6 @@ class MainWindow(QMainWindow):
             menu.addAction(action)
             self._window_list_actions.append(action)
         self._window_list_sep.setVisible(bool(self._window_list_actions))
-
-    def _on_classic_tabs_toggled(self, checked: bool):
-        """View > Classic Tabs: the former tab widget in place of the workspace windows."""
-        self.workspace.set_classic(checked)
-        QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
-                  "Petrophyter").setValue("ui/classicTabs", bool(checked))
 
     def _toggle_browser(self, checked: bool):
         """Show or hide the left panel (retargeted to the Data Browser in Task 12C)."""
@@ -714,11 +750,6 @@ class MainWindow(QMainWindow):
         for tool in TOOLS:
             act(f"tool_{tool.id}", tool.title, tool.icon, tool.shortcut,
                 lambda _=False, t=tool.id: self.workspace.open(t))
-        act("classic_tabs", "Classic Tabs", "layers", None, self._on_classic_tabs_toggled,
-            checkable=True)
-        self.actions_["classic_tabs"].setChecked(classic_tabs_setting())
-        self.actions_["classic_tabs"].setStatusTip(
-            "Show the tools in the former tab widget instead of the workspace windows")
         # Window menu: how the tools are laid out in the workspace
         act("window_tabbed", "Tabbed View", "panel-top", None,
             lambda: self.workspace.set_view(VIEW_TABBED), checkable=True)
@@ -802,7 +833,6 @@ class MainWindow(QMainWindow):
 
         view = bar.addMenu("&View")
         view.addAction(self.actions_["toggle_browser"])
-        view.addAction(self.actions_["classic_tabs"])
         self._menus["view"] = view
         self._menus["view_theme_sep"] = view.addSeparator()
         window_menu = bar.addMenu("&Window")
@@ -1155,6 +1185,7 @@ class MainWindow(QMainWindow):
         """Refresh widgets when theme changes."""
         self._refresh_action_icons()
         self.workspace.refresh_theme()
+        self.start_page.refresh_theme()
         self.data_browser.refresh_theme()
         self.params_window.refresh_theme()
         self.banner.refresh_theme()
@@ -1186,6 +1217,7 @@ class MainWindow(QMainWindow):
         if self._bulk_loading:
             self.statusBar.showMessage("Another load is still running")
             return
+        self._las_asked = {os.path.normcase(os.path.abspath(p)) for p in paths}
         if len(paths) == 1:
             self._load_single_las(paths[0])
         else:
@@ -1416,12 +1448,28 @@ class MainWindow(QMainWindow):
         self._refresh_window_title()
         self._refresh_import_actions()
         self._refresh_run_action()
+        self._note_loaded_las()
+        if hasattr(self, "start_page"):
+            self._refresh_start_page()
         run_all = getattr(self, "_run_all_action", None)
         if run_all is not None:
             run_all.setVisible(len(self.model.project) > 1)
         action = getattr(self, "_well_selector_action", None)
         if action is not None:
             action.setVisible(len(self.model.project) > 1)
+
+    def _note_loaded_las(self):
+        """A LAS file the user asked for and that became a well goes to the recent files."""
+        asked = getattr(self, "_las_asked", None)
+        if not asked:
+            return
+        for ds in self.model.project:
+            for source in ds.sources:
+                path = source.get("path")
+                key = os.path.normcase(os.path.abspath(path)) if path else None
+                if key in asked:
+                    asked.discard(key)
+                    self._note_recent(path, "las")
 
     def _on_well_selected(self, key: str):
         if key and key in self.model.project:
@@ -2612,9 +2660,11 @@ class MainWindow(QMainWindow):
             )
         if not file_path:
             return False
-        if not self.session_service.save_session(self.model, file_path):
+        if not self.session_service.save_session(
+                self.model, file_path, workspace_layout=self.workspace.layout_state()):
             QMessageBox.critical(self, "Error", "Failed to save session")
             return False
+        self._note_recent(file_path, "session")
         self.model.session_path = file_path
         self.model.mark_clean()
         self._refresh_window_title()
@@ -2666,8 +2716,10 @@ class MainWindow(QMainWindow):
             self, "Load Session", "", "Session Files (*.json);;All Files (*)"
         )
 
-        if not file_path:
-            return
+        if file_path:
+            self._load_session_file(file_path)
+
+    def _load_session_file(self, file_path: str):
         session_data = self.session_service.load_session(file_path)
         if not session_data:
             QMessageBox.critical(self, "Error",
@@ -2807,6 +2859,10 @@ class MainWindow(QMainWindow):
         finally:
             self._session_swap = False
         self._mark_session_loaded(self._restore_path)
+        self._note_recent(self._restore_path, "session")
+        # A project reopens with its windows (a session of v2.0.0 has none: nothing changes).
+        self.workspace.apply_layout(session_data.get("workspace_layout"))
+        self._refresh_start_page()
         # Restored wells have no results and need a run.
         self._recompute_stale()
         self.ml_tab.reset_ui()

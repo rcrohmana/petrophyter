@@ -368,11 +368,11 @@ user choice.
   Correction..., Radial Invasion Correction..., Rt Deconvolution... (v1.14.0, opens the
   Remediation page `decon`), a separator and the checkable Shoulder-bed Guard. Menus list only
   entries that exist; there are no disabled placeholders.
-- View: Data Browser, the checkable Classic Tabs (`layers`), Theme.
+- View: Data Browser, Theme.
 - Window: Tabbed View (`panel-top`) and Sub-window View (`app-window`), exclusive; Tile
   (`layout-grid`) and Cascade (`copy`), enabled in sub-window view; Close (`x`, `Ctrl+W`) and
   Close All (`circle-x`); then the open tools, the open one ticked, filled when the menu opens.
-  With Classic Tabs on, every entry is disabled. Help holds Scientific
+  While the start page is shown, every entry is disabled. Help holds Scientific
   References... (`book-open`), which opens a read-only dialog with Export BibTeX....
 - Every iconed menu action is in `_action_icons`, so icons follow the theme.
 - The LRLC Workbench tab (`ui/tabs/lrlc_tab.py`) follows the Saturation-Height tab: a stacked
@@ -455,8 +455,22 @@ user choice.
 - A lazy tool is redrawn when it is dirty and visible. Visible means: its sub-window is shown,
   not minimised and, in tabbed view, it is the open tool.
 - Choosing a tab does not move the keyboard focus into the tool.
-- **View > Classic Tabs** swaps the sub-windows for the former `QTabWidget` while the
-  application runs; the tool widgets and their state move with it.
+- The former `QTabWidget` presentation has no menu entry. The environment variable
+  `PETROPHYTER_WORKSPACE=tabs` still selects it, as a support fallback and for the tests.
+- **Layout as data.** `layout_state()` gives the view, the open tools, the open tool, the
+  maximised tool and each window's geometry; `apply_layout()` reads it back and refuses or
+  skips what it does not understand (unknown tools, geometry that is not four sane integers,
+  sizes under the tool's minimum are raised to it). It is stored in the settings
+  (`ui/workspaceLayout`) on exit and in the session file under `workspace_layout`. The key
+  does not raise the session version.
+- **Windows keep their place** when a tool is closed or reopened and when the view changes;
+  they are tiled only the first time the sub-window view is used.
+- **Start page** (`ui/start_page.py`): shown in place of the tools while the project has no
+  well. A centred column, 320 to 560 px: heading, one muted sentence, the default buttons
+  Open LAS File(s)... (`folder-open`) and Load Session... (`folder-input`), the recent files
+  as ghost buttons (file name, folder; path in the tooltip; missing files disabled), a
+  `link` button to clear them, and the next steps as muted text. No primary button: that
+  stays Run Analysis. Tools under the start page are not redrawn.
 - **Sub-window view.** The sub-windows have their frame and title bar, drawn flat by
   `_FlatWindowStyle`: a 28 px `bg_sunken` bar with the tool icon and title at the left, plain
   line glyphs for minimise, maximise and close (`bg_hover` under the pointer), a 1 px

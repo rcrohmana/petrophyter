@@ -162,24 +162,20 @@ def test_interpretation_menu_lists_the_tools_by_group_and_file_holds_export(qtbo
         assert window.workspace.current() == tool.id
 
 
-def test_classic_tabs_setting_switches_and_is_remembered(qtbot, monkeypatch):
+def test_classic_tabs_have_no_menu_entry_and_come_from_the_environment_only(qtbot, monkeypatch):
+    from PyQt6.QtCore import QSettings
     from ui.main_window import MainWindow, classic_tabs_setting
 
     monkeypatch.delenv("PETROPHYTER_WORKSPACE", raising=False)
+    QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
+              "Petrophyter").setValue("ui/classicTabs", True)      # left by an earlier build
     assert classic_tabs_setting() is False
     window = MainWindow()
     qtbot.addWidget(window)
-    action = window.actions_["classic_tabs"]
-    assert action in window._menus["view"].actions() and not action.isChecked()
-    window.workspace.open("summary")
-    action.trigger()
-    assert window.workspace.is_classic() and window.workspace.current() == "summary"
+    assert "classic_tabs" not in window.actions_ and not window.workspace.is_classic()
+    assert [x.text() for x in window._menus["view"].actions() if x.text()] == ["Data Browser", "Theme"]
+    monkeypatch.setenv("PETROPHYTER_WORKSPACE", "tabs")
     assert classic_tabs_setting() is True
-    again = MainWindow()
-    qtbot.addWidget(again)
-    assert again.workspace.is_classic() and again.actions_["classic_tabs"].isChecked()
-    monkeypatch.setenv("PETROPHYTER_WORKSPACE", "windows")     # the variable overrules the choice
-    assert classic_tabs_setting() is False
 
 
 def test_the_main_window_keeps_no_tab_widget(qtbot):
@@ -357,6 +353,9 @@ def test_window_menu_follows_the_workspace(qtbot, monkeypatch):
     a, ws = window.actions_, window.workspace
     titles = [m.text().replace("&", "") for m in window.menuBar().actions()]
     assert titles[-3:] == ["View", "Window", "Help"]
+    assert ws.start_page_shown() and not a["window_close"].isEnabled()    # nothing to arrange yet
+    assert not a["window_subwindows"].isEnabled()
+    ws.open("qc")
     keys = ["window_tabbed", "window_subwindows", None, "window_tile", "window_cascade", None,
             "window_close", "window_close_all"]
     acts = window._menus["window"].actions()
@@ -386,11 +385,11 @@ def test_window_menu_follows_the_workspace(qtbot, monkeypatch):
     a["tool_log"].trigger()
     assert ws.open_ids() == ["log"] and a["window_close"].isEnabled()
 
-    a["classic_tabs"].trigger()
+    ws.set_classic(True)                                  # the support fallback
     for key in ("window_tabbed", "window_subwindows", "window_tile", "window_cascade",
                 "window_close", "window_close_all"):
         assert not a[key].isEnabled(), key
-    a["classic_tabs"].trigger()
+    ws.set_classic(False)
     assert a["window_subwindows"].isChecked() and a["window_tile"].isEnabled()
 
 
@@ -412,14 +411,13 @@ def test_tool_windows_have_a_flat_title_bar_in_the_theme_colours(mdi):
     from PyQt6.QtGui import QColor
     from PyQt6.QtWidgets import QStyle
     from themes.colors import get_color
-    from ui.workspace import _FlatWindowStyle
 
     mdi.close_all()
     mdi.open("petro")
     mdi.set_view(VIEW_WINDOWS)
     window = mdi._windows["petro"]
-    assert isinstance(window.style(), _FlatWindowStyle)
-    assert window.style().pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight) == 28
+    # With an application stylesheet Qt wraps the style, so the look is judged by the pixels.
+    assert window.style().pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight, None, window) == 28
     image = window.grab().toImage()
     row = [image.pixelColor(x, 14) for x in range(60, image.width() - 120)]
     surface = QColor(get_color("bg_sunken"))
@@ -434,3 +432,253 @@ def test_tool_windows_have_a_flat_title_bar_in_the_theme_colours(mdi):
     for corner in ((0, 0), (last_x, 0), (0, last_y), (last_x, last_y)):
         assert image.pixelColor(*corner) == frame, corner
     assert window.mask().isEmpty() or window.mask().contains(window.rect().topLeft())
+
+
+# ---- saved layout and the start page (W4) --------------------------------------------------
+def test_layout_state_round_trips_view_open_tools_current_and_geometry(mdi, qtbot):
+    from PyQt6.QtCore import QRect
+
+    for tool_id in ("rock", "shf", "lrlc", "ml", "uncertainty"):
+        mdi.close_tool(tool_id)
+    mdi.set_view(VIEW_WINDOWS)
+    mdi._windows["log"].setGeometry(QRect(40, 60, 800, 500))
+    mdi._windows["petro"].setGeometry(QRect(300, 20, 600, 450))
+    mdi.open("log")
+    state = mdi.layout_state()
+    import json
+    state = json.loads(json.dumps(state))                 # it is plain data
+    assert state["view"] == VIEW_WINDOWS and state["current"] == "log"
+    assert state["open"] == ["qc", "petro", "log", "diag", "summary", "export"]
+    assert state["geometry"]["log"] == [40, 60, 800, 500]
+
+    other = Workspace()
+    qtbot.addWidget(other)
+    for tool in TOOLS:
+        other.add_tool(tool.id, _Tool())
+    other.resize(1300, 800)
+    other.show()
+    assert other.apply_layout(state) is True
+    assert other.view() == VIEW_WINDOWS and other.open_ids() == state["open"]
+    assert other.current() == "log"
+    assert other._windows["log"].geometry() == QRect(40, 60, 800, 500)
+    assert other._windows["petro"].geometry() == QRect(300, 20, 600, 450)
+    assert other.layout_state() == state
+
+
+def test_windows_keep_their_place_when_a_tool_is_closed_or_the_view_changes(mdi):
+    from PyQt6.QtCore import QRect
+
+    mdi.set_view(VIEW_WINDOWS)
+    mdi._windows["diag"].setGeometry(QRect(10, 20, 700, 500))
+    mdi.close_tool("qc")                                  # the windows are built again
+    assert mdi._windows["diag"].geometry() == QRect(10, 20, 700, 500)
+    mdi.set_view(VIEW_TABBED)
+    mdi.set_view(VIEW_WINDOWS)                            # back: not tiled again
+    assert mdi._windows["diag"].geometry() == QRect(10, 20, 700, 500)
+    mdi.close_tool("diag")
+    mdi.open("diag")                                      # a reopened tool returns to its place
+    assert mdi._windows["diag"].geometry() == QRect(10, 20, 700, 500)
+
+
+@pytest.mark.parametrize("bad", [None, "x", 3, [], {}, {"view": "floating"},
+                                 {"view": "windows", "open": "all", "geometry": [1, 2]}])
+def test_a_damaged_layout_is_refused_or_read_as_far_as_it_makes_sense(mdi, bad):
+    before = mdi.open_ids()
+    applied = mdi.apply_layout(bad)
+    assert applied is (isinstance(bad, dict) and bad.get("view") == "windows")
+    assert mdi.open_ids() == before and mdi.current() == "qc"
+
+
+def test_layout_ignores_unknown_tools_and_bad_geometry(mdi):
+    from PyQt6.QtCore import QRect
+
+    assert mdi.apply_layout({
+        "view": "windows", "open": ["petro", "nope", "log"], "current": "gone",
+        "maximized": "nope",
+        "geometry": {"petro": [5, 5, 10, 10], "log": [1, 2, "wide", 4], "nope": [0, 0, 900, 900],
+                     "diag": [-5, 0, 800, 600], "qc": [0, 0, 99999, 500]}})
+    assert mdi.open_ids() == ["petro", "log"] and mdi.current() == "petro"
+    assert mdi._windows["petro"].geometry() == QRect(5, 5, *TOOL_BY_ID["petro"].min_size)
+    assert "log" not in mdi._geometry
+    assert "nope" not in mdi.layout_state()["geometry"] and "diag" not in mdi._geometry
+    assert "qc" not in mdi._geometry
+
+
+def test_start_page_covers_the_tools_until_one_is_opened(mdi, qtbot):
+    from PyQt6.QtWidgets import QLabel
+
+    page = QLabel("start")
+    mdi.set_start_page(page)
+    changes = []
+    mdi.layout_changed.connect(lambda: changes.append(1))
+    mdi.show_start_page(True)
+    assert mdi.start_page_shown() and page.isVisible() and changes
+    assert not mdi.is_visible("qc") and not mdi.can_close() and not mdi.can_arrange()
+    mdi.widget("qc").draws = 0
+    mdi.mark_dirty("qc")
+    qtbot.wait(20)
+    assert mdi.widget("qc").draws == 0                    # nothing is drawn under the page
+    mdi.open("qc")
+    assert not mdi.start_page_shown() and mdi.is_visible("qc") and mdi.widget("qc").draws == 1
+
+
+def _window(qtbot, monkeypatch):
+    from ui.main_window import MainWindow
+
+    monkeypatch.setenv("PETROPHYTER_WORKSPACE", "windows")
+    monkeypatch.setattr(MainWindow, "_confirm_discard", lambda self, action: True)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    return window
+
+
+def _add_well(window, key="W:A"):
+    from models.project import WellDataset
+    from tests.golden.cases import FULL_MAPPING, fixture_frame
+
+    dataset = WellDataset(key, key[-1])
+    dataset.las_data = fixture_frame("sample_log_data")
+    dataset.curve_mapping = dict(FULL_MAPPING)
+    window.model.project.add_well(dataset)
+
+
+def test_start_page_is_the_empty_state_and_the_first_well_opens_data_qc(qtbot, monkeypatch):
+    window = _window(qtbot, monkeypatch)
+    ws = window.workspace
+    assert ws.start_page_shown() and not ws.is_visible("qc")
+    ws.open("summary")                                    # the user looks at a tool anyway
+    assert not ws.start_page_shown()
+    window._on_new_project()
+    assert ws.start_page_shown()
+    _add_well(window)
+    assert not ws.start_page_shown() and ws.current() == "qc"
+    _add_well(window, "W:B")
+    ws.open("log")
+    assert ws.current() == "log"                          # only the first well jumps to Data QC
+    window.model.reset()
+    assert ws.start_page_shown()
+
+
+def test_the_window_layout_is_restored_on_the_next_start(qtbot, monkeypatch):
+    from PyQt6.QtCore import QRect
+
+    first = _window(qtbot, monkeypatch)
+    ws = first.workspace
+    ws.open("petro")
+    for tool_id in ("rock", "shf", "ml"):
+        ws.close_tool(tool_id)
+    ws.set_view(VIEW_WINDOWS)
+    ws._windows["petro"].setGeometry(QRect(30, 40, 700, 500))
+    ws.open("diag")
+    first.close()
+    second = _window(qtbot, monkeypatch)
+    ws = second.workspace
+    assert ws.view() == VIEW_WINDOWS and ws.current() == "diag"
+    assert not ws.is_open("rock") and not ws.is_open("ml") and len(ws.open_ids()) == 8
+    assert ws.start_page_shown()                          # still no well
+    assert second.actions_["window_subwindows"].isChecked()
+    ws.open("petro")
+    assert ws._windows["petro"].geometry() == QRect(30, 40, 700, 500)
+
+
+def test_damaged_layout_setting_starts_on_data_qc(qtbot, monkeypatch):
+    from PyQt6.QtCore import QSettings
+
+    QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
+              "Petrophyter").setValue("ui/workspaceLayout", "{not json")
+    window = _window(qtbot, monkeypatch)
+    assert window.workspace.current() == "qc" and window.workspace.view() == VIEW_TABBED
+    assert len(window.workspace.open_ids()) == 11
+
+
+def test_session_carries_the_layout_and_stays_readable_by_the_previous_release(tmp_path, qtbot,
+                                                                              monkeypatch):
+    import json
+
+    from services.session_service import SessionService, validate_session
+
+    window = _window(qtbot, monkeypatch)
+    _add_well(window)
+    ws = window.workspace
+    ws.close_tool("uncertainty")
+    ws.set_view(VIEW_WINDOWS)
+    ws.open("log")
+    path = tmp_path / "s.json"
+    without = tmp_path / "plain.json"
+    service = SessionService()
+    assert service.save_session(window.model, str(path), workspace_layout=ws.layout_state())
+    assert service.save_session(window.model, str(without))
+    saved, plain = (json.loads(p.read_text(encoding="utf-8")) for p in (path, without))
+    assert saved["workspace_layout"]["view"] == VIEW_WINDOWS
+    assert saved["workspace_layout"]["current"] == "log"
+    # only the added key differs: same version, so v2.0.0 opens it without a notice
+    assert "workspace_layout" not in plain
+    assert {k: v for k, v in saved.items() if k != "workspace_layout"} == plain
+    assert validate_session(saved) == []
+    assert service.load_session(str(path)) is not None and service.last_notice == ""
+
+
+def test_recent_files_newest_first_without_duplicates_and_limited(tmp_path):
+    from ui import recent_files as rf
+
+    paths = [str(tmp_path / f"w{i}.las") for i in range(10)]
+    for path in paths:
+        rf.add_recent(path, "las")
+    rf.add_recent(str(tmp_path / "s.json"), "session")
+    rf.add_recent(paths[5], "las")                        # used again: moves to the head
+    rf.add_recent(paths[5], "bogus")
+    listed = rf.recent_files()
+    assert len(listed) == rf.LIMIT and listed[0] == {"path": paths[5], "kind": "las"}
+    assert listed[1]["kind"] == "session" and [e["path"] for e in listed].count(paths[5]) == 1
+    rf.remove_recent(paths[5])
+    assert rf.recent_files()[0]["kind"] == "session"
+    rf.clear_recent()
+    assert rf.recent_files() == []
+    rf._settings().setValue(rf.KEY, "{broken")
+    assert rf.recent_files() == []
+
+
+def test_start_page_lists_recent_files_and_opens_them(tmp_path, qtbot, monkeypatch):
+    from ui import recent_files as rf
+
+    las = tmp_path / "A.las"
+    las.write_text("x", encoding="utf-8")
+    rf.add_recent(str(tmp_path / "gone.las"), "las")
+    rf.add_recent(str(las), "las")
+    window = _window(qtbot, monkeypatch)
+    page = window.start_page
+    assert [b.isEnabled() for b in page.recent_buttons] == [True, False]
+    assert "A.las" in page.recent_buttons[0].text() and "not found" in page.recent_buttons[1].text()
+    assert page.recent_buttons[0].toolTip() == str(las)
+    opened, sessions = [], []
+    # _open_recent looks these up when it runs, so they can be replaced on the window
+    monkeypatch.setattr(window, "_on_las_files_selected", opened.append)
+    monkeypatch.setattr(window, "_load_session_file", sessions.append)
+    page.recent_buttons[0].click()
+    window._open_recent(str(tmp_path / "s.json"), "session")      # missing: dropped, not opened
+    assert opened == [[str(las)]] and sessions == []
+    from PyQt6.QtWidgets import QFileDialog
+
+    dialogs = []
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames",
+                        lambda *a, **k: (dialogs.append("las"), ([], ""))[1])
+    monkeypatch.setattr(QFileDialog, "getOpenFileName",
+                        lambda *a, **k: (dialogs.append("session"), ("", ""))[1])
+    page.open_button.click()
+    page.session_button.click()
+    assert dialogs == ["las", "session"]
+    page.clear_button.click()
+    assert rf.recent_files() == [] and page.recent_buttons == []
+    assert page.clear_button.isHidden() and page.recent_heading.isHidden()
+
+
+def test_the_flat_window_style_belongs_to_the_application(mdi, qtbot):
+    """A window taken out of the workspace is deleted later; the style must still be there."""
+    from PyQt6.QtWidgets import QApplication
+    from ui.workspace import _flat_window_style
+
+    style = _flat_window_style()
+    assert style is _flat_window_style() and style.parent() is QApplication.instance()
+    other = Workspace()
+    qtbot.addWidget(other)
+    assert other._frame_style is mdi._frame_style is style

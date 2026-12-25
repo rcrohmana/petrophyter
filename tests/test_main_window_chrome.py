@@ -320,7 +320,7 @@ def test_session_restore_guard_resets_flag(window):
     assert window._restoring is False
 
 
-def test_app_always_opens_on_data_qc(qtbot):
+def test_app_opens_on_data_qc_then_on_the_tool_it_was_closed_on(qtbot):
     settings = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team", "Petrophyter")
     settings.setValue("ui/activeTab", 4)  # an index saved by an older version
     w1 = MainWindow()
@@ -331,7 +331,7 @@ def test_app_always_opens_on_data_qc(qtbot):
     assert settings.value("ui/activeTab") is None
     w2 = MainWindow()
     qtbot.addWidget(w2)
-    assert w2.workspace.current_widget() is w2.qc_tab
+    assert w2.workspace.current_widget() is w2.rock_tab
     w2.close()
 
 
@@ -654,7 +654,8 @@ def test_menu_geometry_and_checked_icon_frame(window, qtbot):
         qtbot.waitExposed(menu)
         img = menu.grab().toImage()
         accent = get_color("accent", get_current_theme()).lstrip("#").lower()
-        first, second = menu.actions()[0], menu.actions()[1]
+        rows = [x for x in menu.actions() if not x.isSeparator()]
+        first, second = rows[0], rows[1]          # Data Browser (checked) and Theme
         assert first.isChecked()
         g1, g2 = menu.actionGeometry(first), menu.actionGeometry(second)
         bg = img.pixelColor(img.width() // 2, g1.top() + 1)

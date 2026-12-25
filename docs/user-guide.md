@@ -71,7 +71,11 @@ In Sub-window View, **Tile** lays the open windows out in rows that fill the wor
 
 One well is active for all tools, whichever view is used.
 
-**View → Classic Tabs** shows the tools in the tab widget of earlier versions instead of the workspace. The two look the same in Tabbed View; the setting is there in case the workspace misbehaves on your PC, and it is remembered. With Classic Tabs on, the **Window** menu is unavailable and every tool is shown.
+**The layout is remembered.** The view, the tools that are open, the open tool and the position and size of each window are kept when Petrophyter closes and come back at the next start. They are also saved in the session file, so a project reopens with its windows; a session saved by an earlier version has no layout and leaves the windows as they are.
+
+### The start page
+
+While no well is loaded, the workspace shows the start page instead of the tools: **Open LAS File(s)…**, **Load Session…**, the files used recently, and the steps that follow. A recent entry shows the file name and its folder (the full path is in the tooltip); an entry whose file is no longer there is greyed and marked *not found*. **Clear recent files** empties the list. When the first well is loaded, the start page gives way to **Data QC**. Opening a tool from the menu also leaves the start page, and **File → New Project** returns to it.
 
 ### Typical workflow
 
@@ -665,7 +669,7 @@ Sessions store paths, not the data or the results. Restored wells need a run: pr
 
 - **Theme:** choose **View → Theme → Light** or **View → Theme → Dark**. The whole application, including icons, plots, the Parameters window, and dialogs, switches immediately. Petrophyter remembers your choice.
 - **Data Browser:** choose **View → Data Browser** (`Ctrl+B`) to hide or show the panel and give the result tabs more room. A check mark indicates that it is visible.
-- **Layout:** Petrophyter remembers the window geometry, splitter position and Data Browser visibility between runs. It always opens on the **Data QC** tab.
+- **Layout:** Petrophyter remembers the window geometry, splitter position and Data Browser visibility between runs. The workspace layout is remembered too (see [The Window menu](#the-window-menu)); the first start opens on **Data QC**.
 
 ## Keyboard shortcuts
 

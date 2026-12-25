@@ -25,6 +25,8 @@ A format 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8 or 2.9 session stores:
 
 Core labels used in the log are derived from the core each time, never saved. Results are not saved either, so a loaded session needs a run.
 
+**Window layout.** The session also holds how the tool windows were laid out (the view, the open tools and the place of each window), under the key `workspace_layout`. It does not change the session format number, and a version that does not know the key (2.0.0 and older) opens the session as usual and ignores it.
+
 **Opening a 2.2 session in an older version.** A 2.2 session opens in version 1.7.x (and 1.7.0): the rock typing settings and definitions are ignored without a message, the rest of the project loads normally, and a session saved again from that version no longer contains them. **Opening a newer session.** See below.
 
 **Format 2.3: uncertainty** *(v1.9.0)*. A session is written as format **2.3** (at least) when the Monte Carlo setup is *configured*: at least one distribution is enabled on **Parameters → Uncertainty**, or any part of the setup (N, seed, sampling, ranges, modes, the m–n correlation) differs from a fresh project. *(Changed in v1.10.0: until 1.9.x only an enabled distribution counted, so a setup whose distributions were all switched off came back at the defaults after Save and Load. Now the setup is saved even with every distribution off, and loads with every distribution off and Run Uncertainty disabled until you enable one.)* A project that never changed the setup is written as 2.2 (rock typing used) or 2.1, exactly as before, and leaves no trace in the file. A 2.3 session adds the top-level key `uncertainty`:

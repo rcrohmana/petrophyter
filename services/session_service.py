@@ -664,7 +664,7 @@ class SessionService(QObject):
         self.last_error = ""    # why the last load_session returned None
         self.last_notice = ""   # a successful load that dropped settings of a newer minor
     
-    def save_session(self, model, file_path: str) -> bool:
+    def save_session(self, model, file_path: str, workspace_layout=None) -> bool:
         """
         Save current session parameters to JSON file.
         
@@ -678,6 +678,10 @@ class SessionService(QObject):
         temporary_path = None
         try:
             session_data = self._model_to_session_v2(model)
+            # How the tool windows were laid out. An added key: it does not raise the session
+            # version, and a release that does not know it (v2.0.0) ignores it.
+            if isinstance(workspace_layout, dict):
+                session_data["workspace_layout"] = workspace_layout
 
             directory = os.path.dirname(os.path.abspath(file_path)) or "."
             fd, temporary_path = tempfile.mkstemp(
