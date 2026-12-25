@@ -680,3 +680,35 @@ def test_menu_geometry_and_checked_icon_frame(window, qtbot):
     finally:
         menu.hide()
         app.setStyleSheet("")
+
+
+def test_data_browser_divider_is_visible_and_drags_within_limits(window, qtbot):
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWidgets import QApplication
+    from themes import ThemeManager
+    from themes.colors import get_color
+    from themes.tokens import METRICS
+
+    manager = ThemeManager(QApplication.instance(), "")
+    manager.set_theme("light")
+    try:
+        window.resize(1600, 950)
+        window.show()
+        qtbot.waitExposed(window)
+        splitter = window.main_splitter
+        assert splitter.objectName() == "MainSplitter" and not splitter.childrenCollapsible()
+        handle = splitter.handle(1)
+        image = handle.grab().toImage()
+        line = [image.pixelColor(x, image.height() // 2) for x in range(image.width())]
+        assert line.count(QColor(get_color("border_strong"))) == 1        # a 1 px line
+        assert line[0] == line[-1] == QColor(get_color("bg_base"))
+        for asked in (50, 300, 400, 2000):                                # drag: clamped
+            splitter.setSizes([asked, 1600 - asked])
+            width = window.data_browser.width()
+            assert METRICS["panel_min_width"] <= width <= METRICS["panel_max_width"]
+        assert (METRICS["panel_min_width"], METRICS["panel_max_width"]) == (220, 480)
+        splitter.setSizes([400, 1200])
+        assert window.data_browser.width() == 400
+    finally:
+        manager.set_theme("light")
+        QApplication.instance().setStyleSheet("")

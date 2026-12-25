@@ -234,7 +234,8 @@ class MainWindow(QMainWindow):
 
         # Create splitter with proper configuration
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setHandleWidth(6)  # Visible handle for resizing
+        splitter.setObjectName("MainSplitter")
+        splitter.setHandleWidth(5)  # a 1 px line with 2 px to grab on each side (stylesheet)
         splitter.setChildrenCollapsible(False)  # Prevent accidental collapse
 
         # =====================================================================

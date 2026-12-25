@@ -146,6 +146,11 @@ QSlider::handle:horizontal:focus { border-color: $focus_ring; }
 /* ============ Splitter / progress / status bar / tooltip ============ */
 QSplitter::handle { background-color: $bg_base; }
 QSplitter::handle:hover { background-color: $border_strong; }
+/* Between the Data Browser and the workspace: a visible line, accent while it is held. */
+/* The handle is 5 px wide; the stops leave the middle pixel for the line. */
+QSplitter#MainSplitter::handle { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $bg_base, stop:0.4 $bg_base, stop:0.401 $border_strong, stop:0.6 $border_strong, stop:0.601 $bg_base, stop:1 $bg_base); }
+QSplitter#MainSplitter::handle:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $bg_base, stop:0.4 $bg_base, stop:0.401 $accent, stop:0.6 $accent, stop:0.601 $bg_base, stop:1 $bg_base); }
+QSplitter#MainSplitter::handle:pressed { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $bg_base, stop:0.4 $bg_base, stop:0.401 $accent, stop:0.6 $accent, stop:0.601 $bg_base, stop:1 $bg_base); }
 QProgressBar { background-color: $bg_sunken; border: none; border-radius: 3px;
                max-height: 6px; text-align: center; }
 QProgressBar::chunk { background-color: $accent; border-radius: 3px; }

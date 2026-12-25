@@ -79,7 +79,7 @@ METRICS = {
     "toolbar_height": 34,
     "panel_min_width": 220,      # Data Browser (spec §3.4)
     "panel_default_width": 300,
-    "panel_max_width": 320,
+    "panel_max_width": 480,
     "params_window_width": 640,  # Parameters window (spec §2.5)
     "params_window_height": 560,
     "params_window_min_width": 560,

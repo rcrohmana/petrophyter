@@ -199,7 +199,9 @@ text (for example `Run analysis to view diagnostics`). Progress: status-bar
 ### 4.9 Scrollbars and splitter
 
 Scrollbars 10px, flat, no arrow buttons, handle `border_strong` (hover `text_muted`).
-Splitter handle 4px, `bg_base`, `border_strong` on hover.
+Splitter handle 4px, `bg_base`, `border_strong` on hover. The main splitter (Data Browser |
+workspace, `QSplitter#MainSplitter`) is 5px with a 1px `border_strong` line in the middle,
+`accent` under the pointer and while dragged.
 
 ### 4.10 Plot chrome
 
@@ -228,7 +230,7 @@ separated by plain hairline rules. License-table HTML takes its border color fro
   expanded; other wells use `cylinder` and start collapsed. Clicking any item makes its
   well active (`well_selected(str)`); the root menu adds Set as Active Well and Remove
   Well (`remove_well_requested(str)`, confirmed by the main window).
-- Width 220 to 320px (default 300). Empty state: `No data loaded` with an
+- Width 220 to 480px (default 300), set by dragging the main splitter; neither side collapses. Empty state: `No data loaded` with an
   `Open LAS File(s)...` link.
 - Selection `accent_subtle`; hover `bg_hover`; unloaded and merged-away sources are muted.
 - Context menus reuse the main window's `QAction` objects (passed in via `set_actions`),
