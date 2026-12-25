@@ -1,13 +1,13 @@
 {
  "analysis_mode": "Whole Well",
  "avg_phie_pay": 0.16859943924816775,
- "avg_sw_pay": 0.4379591674153966,
+ "avg_sw_pay": 0.43795916741539664,
  "avg_vsh_pay": 0.0,
  "data_points": 201,
  "gr_max": 120.0,
  "gr_min": 20.0,
  "gross_sand": 100.5,
- "hcpv_gross": 7.711631895981404,
+ "hcpv_gross": 7.7116318959814025,
  "hcpv_net_pay": 6.9174631522086365,
  "hcpv_net_res": 7.492666135564057,
  "issues": [
@@ -16,13 +16,6 @@
    "severity": "warning",
    "target": "params.rw.rsh_value",
    "text": "Rsh could not be estimated automatically; using the entered Rsh of 5.0.",
-   "zone": null
-  },
-  {
-   "code": "LRLC_PYR_NEGATIVE",
-   "severity": "info",
-   "target": "diagnostics",
-   "text": "Pyrite volume: 0 sample(s) in the unzoned interval came out below zero (left empty), 17 within the tolerance set to zero.",
    "zone": null
   },
   {
@@ -58,7 +51,7 @@
   "chain": [
    {
     "counts": {
-     "identity": 17,
+     "identity": 78,
      "invalid": 0,
      "no_input": 0,
      "sensitive": 0
@@ -102,7 +95,7 @@
    "zones": [
     {
      "avg_bvw": 0.07236581754692309,
-     "avg_movable_sw": 0.0864664243776372,
+     "avg_movable_sw": 0.08646642437763709,
      "n": 181,
      "net_res_ft": 90.5,
      "pct": 55.248618784530386,
@@ -172,7 +165,7 @@
     {
      "avg_phie": 0.09908648905396279,
      "avg_rt": 3.1662928496438663,
-     "avg_sw": 0.672767631587638,
+     "avg_sw": 0.6727676315876382,
      "avg_vsh": 0.0,
      "candidate_ft": 17.5,
      "candidate_not_pay_ft": 17.5,
@@ -189,10 +182,10 @@
    "n_shf_held": 0,
    "pay_sw": "resistivity",
    "well": {
-    "avg_sw_pay": 0.4379591674153966,
+    "avg_sw_pay": 0.43795916741539664,
     "avg_sw_pay_base": 0.4276369587532418,
     "delta": 21.0,
-    "hcpv_net_pay": 6.9174631522086365,
+    "hcpv_net_pay": 6.917463152208635,
     "hcpv_net_pay_base": 5.22149472633318,
     "net_pay": 73.0,
     "net_pay_base": 52.0
@@ -224,7 +217,7 @@
         "met": true,
         "op": "<=",
         "threshold": 0.2,
-        "value": 0.18842539932755875
+        "value": 0.18842539932755872
        }
       ],
       "key": "microporosity",
@@ -428,7 +421,7 @@
   "method_used": "Hierarchical (Recommended)",
   "samples": 201
  },
- "swirr_mean": 0.3999999999999995,
+ "swirr_mean": 0.3999999999999998,
  "swirr_method": "Hierarchical (Recommended)",
  "warnings": [
   "Rsh could not be estimated automatically; using the entered Rsh of 5.0."

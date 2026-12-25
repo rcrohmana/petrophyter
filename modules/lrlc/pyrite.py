@@ -9,6 +9,12 @@ from modules.lrlc import chain
 from modules.lrlc.chain import StepResult, StepSpec
 
 
+# A solved Vpy this close to zero is rounding noise of the 3 x 3 solve: a sample with no pyrite
+# comes out near +/-1e-17, and the sign depends on the BLAS kernel the CPU selects. Such values
+# are zero, not negative volumes, so they are set to 0 without being counted.
+VPY_NOISE = 1e-12
+
+
 @dataclass
 class PyriteVolumes:
     vpyr: np.ndarray
@@ -59,11 +65,12 @@ def solve_volumes(rhob, pef, vsh, *, rho_f, u_fluid, rho_ma, pef_ma, rho_py, pef
     vma[~ok] = np.nan
     vpy[~ok] = np.nan
     with np.errstate(invalid="ignore"):
-        neg = ok & (vpy < -neg_tol)
-        rz = ok & (vpy < 0) & ~neg
+        noise = ok & (np.abs(vpy) <= VPY_NOISE)
+        neg = ok & (vpy < -max(neg_tol, VPY_NOISE))
+        rz = ok & (vpy < -VPY_NOISE) & ~neg
         imp = ok & (vpy > vpyr_max)
     vpy[neg | imp] = np.nan
-    vpy[rz] = 0.0
+    vpy[rz | noise] = 0.0
     counts["negative"] = int(neg.sum())
     counts["rounded_zero"] = int(rz.sum())
     counts["implausible"] = int(imp.sum())

@@ -61,6 +61,33 @@ def test_negative_implausible_and_inputs():
     assert r.counts == {"no_input": 3, "negative": 1, "rounded_zero": 1, "implausible": 1}
 
 
+def test_rounding_noise_is_zero_and_not_counted():
+    # The solve returns about +/-1e-17 for a sample without pyrite, and the sign depends on the
+    # BLAS kernel of the CPU. Both signs are zero and neither is a "negative within tolerance".
+    for eps in (-3e-17, 3e-17, -9e-13, 9e-13):
+        rhob, pef = forward(0.2, 0.8 - eps, eps)
+        r = pyrite.solve_volumes(np.array([rhob]), np.array([pef]), np.array([0.0]), **EP)
+        assert r.vpyr[0] == 0.0, eps
+        assert r.counts["rounded_zero"] == 0 and r.counts["negative"] == 0, eps
+
+
+def test_noise_is_not_left_empty_with_zero_tolerance():
+    rhob, pef = forward(0.20, 0.80, 0.0)
+    ep = dict(EP, neg_tol=0.0)
+    r = pyrite.solve_volumes(np.full(50, rhob), np.full(50, pef), np.zeros(50), **ep)
+    assert np.all(r.vpyr == 0.0)
+    assert r.counts["negative"] == 0 and r.counts["rounded_zero"] == 0
+
+
+def test_golden_pyrite_case_counts_do_not_depend_on_rounding():
+    from tests.golden.cases import lrlc_pyrite_data
+    d = lrlc_pyrite_data()
+    ep = dict(EP, u_fluid=0.36)
+    r = pyrite.solve_volumes(d["RHOB"].to_numpy(), d["PEF"].to_numpy(), np.zeros(len(d)), **ep)
+    assert r.counts == {"no_input": 0, "negative": 0, "rounded_zero": 0, "implausible": 0}
+    assert int((r.vpyr == 0.0).sum()) == 78
+
+
 def test_identity_bit_exact():
     rt = np.array([0.3, 5.0, 17.123456789, 250.0])
     for f, vp in ((0.0, 0.05), (0.5, 0.0)):
