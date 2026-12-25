@@ -301,6 +301,10 @@ class MnInvasionMixin:
     def _state_mn_fit(self):
         has_run = self.ds is not None and getattr(self.ds, "results", None) is not None
         self.mn_fit_button.setEnabled(bool(has_run) and self.model is not None)
+        if not has_run:
+            self.mn_fit_status.setText(
+                "Run the analysis first: Fit m uses the results of this well.")
+            set_status(self.mn_fit_status, "muted")
         prop = getattr(self, "_mn_proposal", None)
         self.mn_use_fit_button.setEnabled(self._fit_usable(prop))
 

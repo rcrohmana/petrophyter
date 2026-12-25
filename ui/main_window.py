@@ -214,6 +214,7 @@ class MainWindow(QMainWindow):
 
         self.setMinimumSize(1400, 900)
         self._restore_ui_state()
+        self._refresh_run_action()      # the toolbar says from the start why Run is off
 
         # Set initial theme action state
         if self.theme_manager:
@@ -374,6 +375,9 @@ class MainWindow(QMainWindow):
         # Rock typing switch / applied definitions: only the Summary's Rock types group follows.
         self.model.parameters_changed.connect(self.summary_tab.refresh_rock_types)
         self.rock_tab.run_all_requested.connect(self._on_run_all)
+        # "Needs X first" links: every tool names the place, the main window opens it.
+        for tool in (self.rock_tab, self.shf_tab, self.summary_tab, self.uncertainty_tab):
+            tool.navigate_requested.connect(self._on_goto_target)
         # Saturation height: Apply fit, Accept and the settings re-check the wells' stale flags.
         self.shf_tab.run_all_requested.connect(self._on_run_all)
         self.shf_tab.stale_requested.connect(lambda keys: self._recompute_stale(keys or None))
@@ -940,6 +944,14 @@ class MainWindow(QMainWindow):
         self.stop_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.stop_button.setProperty("variant", "ghost")
         toolbar.addWidget(self.stop_button)
+        # Why Run (or Run All Wells) cannot be used now; hidden while both can.
+        from themes.helpers import set_status
+
+        self.run_reason = QLabel("")
+        self.run_reason.setObjectName("RunReason")
+        set_status(self.run_reason, "muted")
+        self._run_reason_action = toolbar.addWidget(self.run_reason)
+        self._run_reason_action.setVisible(False)
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         toolbar.addWidget(spacer)
@@ -1541,8 +1553,10 @@ class MainWindow(QMainWindow):
     def _refresh_uncertainty_actions(self, *_args):
         """Run Uncertainty needs an enabled distribution, no MC run and no batch; Stop needs a run."""
         mc_running = self.uncertainty_runner.is_running()
+        link = ("", "")
         if not self.model.project.uncertainty.enabled_names():
             tip = "Enable a distribution on Parameters → Uncertainty"
+            link = ("Open Uncertainty", "params.uncertainty")
         elif mc_running:
             tip = "Monte Carlo is running"
         elif self.batch_runner.is_running():
@@ -1551,12 +1565,14 @@ class MainWindow(QMainWindow):
             tip = "Wait for the machine-learning task to finish"
         elif not any(UncertaintyRunner._has_rt_data(self.model, ds) for ds in self.model.project.wells):
             tip = "Load a well with data and a resistivity (RT) curve"
+            link = (("Open Curve Mapping", "params.curves") if len(self.model.project)
+                    else ("Open LAS File(s)…", "action.open_las"))
         else:
             tip = ""
         run = self.actions_["run_uncertainty"]
         run.setEnabled(not tip)
         run.setToolTip(tip or "Run the Monte Carlo uncertainty analysis")
-        self.uncertainty_tab.set_run_gate(tip)
+        self.uncertainty_tab.set_run_gate(tip, *link)
         self.actions_["stop_uncertainty"].setEnabled(mc_running)
 
     def _refresh_run_action(self):
@@ -1569,6 +1585,7 @@ class MainWindow(QMainWindow):
         self.ml_tab.set_batch_running(self.batch_runner.is_running()
                                       or self.uncertainty_runner.is_running())
         if self._busy:
+            self._show_run_reason(self._BUSY_TIPS[self._busy])
             return  # _set_busy(None) refreshes
         project = self.model.project
         runner = self.batch_runner
@@ -1581,6 +1598,27 @@ class MainWindow(QMainWindow):
             not runner.is_running() and not ml_busy
             and any(ds.las_data is not None for ds in project.wells)
         )
+        self._show_run_reason(self._run_reason_text())
+
+    def _run_reason_text(self) -> str:
+        """Why Run Analysis is disabled, or else why Run All Wells is; "" when both work."""
+        project, runner = self.model.project, self.batch_runner
+        if self.model.active_well is None:
+            return "Open a LAS file to run the analysis"
+        if self.ml_tab.service.is_busy():
+            return "Wait for the machine-learning task to finish"
+        if runner.is_pending(project.active_key):
+            return "This well is being analysed"
+        if len(project) > 1 and runner.is_running():
+            return "Run All Wells is available when the running analysis has finished"
+        return ""
+
+    def _show_run_reason(self, text: str):
+        """The reason sits beside the Run buttons, where it is seen without hovering."""
+        if not hasattr(self, "run_reason"):
+            return
+        self.run_reason.setText(text)
+        self._run_reason_action.setVisible(bool(text))
 
     @_restoring_guard
     def _refresh_active_well_ui(self, browser_fresh: bool = False, rock_well_only: bool = False):
@@ -2333,6 +2371,17 @@ class MainWindow(QMainWindow):
         third part, when the window can focus fields, the field.
         """
         parts = (target or "").split(".")
+        if parts[0] == "tool" and len(parts) > 1:
+            # "tool.<id>": a tool of the workspace (Rock Typing, Saturation-Height, ...)
+            if parts[1] in self.workspace.tool_ids():
+                self.workspace.open(parts[1])
+            return
+        if parts[0] == "action" and len(parts) > 1:
+            # "action.<key>": a menu action, e.g. loading core data; only when it is enabled
+            action = self.actions_.get(parts[1])
+            if action is not None and action.isEnabled():
+                action.trigger()
+            return
         if parts[0] == "ml":
             self.show_ml(parts[1] if len(parts) > 1 else None)
             return
@@ -2348,6 +2397,8 @@ class MainWindow(QMainWindow):
             section, field = parts[0], None
         page = {"rw": "sat", "sat": "sat", "porosity": "porosity", "swirr": "perm", "perm": "perm",
                 "tops": "scope"}.get(section)
+        if page is None and section in self.params_window.page_keys():
+            page = section          # any page of the Parameters window by its own key
         if page:
             self.params_window.open_page(page)
             focus = getattr(self.params_window, "focus_field", None)

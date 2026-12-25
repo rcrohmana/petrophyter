@@ -180,6 +180,7 @@ QFrame#SectionHeader { background: transparent; border: none; border-bottom: 1px
 QFrame#SectionHeader:hover { background-color: $bg_hover; }
 QFrame#SectionContent { background: transparent; border: none; }
 QWidget#WellIndicator { background: transparent; }
+QLabel#RunReason { color: $text_muted; padding-left: 8px; }
 QWidget#WellIndicator QLabel { color: $text_secondary; }
 QFrame#InfoStrip { background: transparent; border: none; }
 QFrame#InfoStripRule { background-color: $border; max-width: 1px; }

@@ -244,6 +244,9 @@ class ParametersWindow(QDialog):
             self.raise_()
             self.activateWindow()
 
+    def page_keys(self) -> tuple:
+        return tuple(self._rows)
+
     def current_page(self) -> str:
         item = self.page_list.currentItem()
         return item.data(_KEY_ROLE) if item else "scope"

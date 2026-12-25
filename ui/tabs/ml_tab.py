@@ -35,6 +35,7 @@ from ..widgets.lrlc_common import scroll_area as _scroll
 from ..widgets.ml_apply_dialog import ApplyDialog
 from ..widgets.ml_card import TASK_TITLES, ModelCardView
 from ..widgets.ml_use_panel import UsePanel
+from ..widgets.reason_line import ReasonLine
 
 logger = logging.getLogger(__name__)
 
@@ -308,6 +309,9 @@ class MLTab(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         bv.addLayout(row)
+        # Why the buttons above cannot be used now, read without hovering.
+        self.action_reason = ReasonLine()
+        bv.addWidget(self.action_reason)
         v.addWidget(box)
         self.use_panel = UsePanel()
         v.addWidget(self.use_panel)
@@ -837,7 +841,21 @@ class MLTab(QWidget):
         self.train_button.setEnabled(available and not busy and not reasons
                                      and not self._batch_running)
         if self._batch_running:
-            self.train_button.setToolTip("Wait for the analysis to finish")
+            self.train_button.setToolTip("Wait for the running analysis or Monte Carlo to finish")
+        if busy or not available:
+            reason = ""                 # the progress line, or the "not available" page, says it
+        elif self._batch_running:
+            reason = ("Train and Retrain are available when the running analysis or Monte Carlo "
+                      "has finished.")
+        elif not data:
+            reason = "Train a model, or select one in the table, to register, apply or retrain it."
+        elif pending:
+            reason = "Register this model to apply it to wells or retrain it."
+        elif not trained:
+            reason = "Retrain this model before applying it to wells."
+        else:
+            reason = ""
+        self.action_reason.set_reason(reason)
         self.cancel_button.setEnabled(busy)
         self.progress_bar.setVisible(busy and self._task_id is not None)
         self.register_button.setEnabled(pending and not busy)

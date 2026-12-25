@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QGridLayout,
     QLabel,
+    QPushButton,
     QGroupBox,
     QScrollArea,
     QTableView,
@@ -168,6 +169,7 @@ class SummaryTab(QWidget):
     """Summary Tab - analysis summary and net pay."""
 
     well_activated = pyqtSignal(str)  # key of the well whose row was clicked
+    navigate_requested = pyqtSignal(str)  # the tool a warning is about
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
@@ -293,6 +295,12 @@ class SummaryTab(QWidget):
         self.rock_note = QLabel("")
         self.rock_note.setWordWrap(True)
         rock_layout.addWidget(self.rock_note)
+        self.rock_link = QPushButton("Open Rock Typing")
+        self.rock_link.setProperty("variant", "link")
+        self.rock_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.rock_link.setVisible(False)
+        self.rock_link.clicked.connect(lambda: self.navigate_requested.emit("tool.rock"))
+        rock_layout.addWidget(self.rock_link, 0, Qt.AlignmentFlag.AlignLeft)
         self.rock_table, self.rock_model = _make_table()
         rock_layout.addWidget(self.rock_table)
         self.rock_wells_label = QLabel("Wells by rock type")
@@ -486,6 +494,7 @@ class SummaryTab(QWidget):
         self.rock_wells_model.set_table(pd.DataFrame(columns=ROCK_WELLS_COLUMNS))
         self.rock_note.setText("")
         self.rock_wells_note.setText("")
+        self.rock_link.setVisible(bool(hint))
         if not (rock or wells or hint):
             return
         n_types = len(rock.get("by_rt") or []) if rock else 0

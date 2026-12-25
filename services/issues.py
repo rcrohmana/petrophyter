@@ -42,6 +42,43 @@ class Issue:
     code: Optional[str] = None    # closed list in modules.issue_codes; None for v1.7.1 runs
 
 
+# Where the "Go to" of an issue leads when the run stored no place, or only "diagnostics",
+# for an issue that belongs to a tool or a Parameters page. Read by code, so runs stored by
+# earlier versions get the same links; the stored target is not changed.
+_LINK_BY_CODE = (
+    ("SHF_", "tool.shf"),
+    ("ROCK_TYPES_", "tool.rock"),
+    ("PERM_PRIMARY_FALLBACK", "params.perm"),
+    ("SW_DEFAULTED_NO_RT", "params.curves"),
+    ("VSH_DEFAULTED", "params.curves"),
+    ("LRLC_NO_RT", "params.curves"),
+    ("LRLC_AUX_MISSING", "lrlc.screening.curves"),
+    ("LRLC_TS_NO_ENDPOINTS", "lrlc.remediation.laminated"),
+    ("LRLC_TS_ENDPOINTS_INVALID", "lrlc.remediation.laminated"),
+    ("LRLC_TS_VSH_DEFAULTED", "lrlc.remediation.laminated"),
+    ("LRLC_HAG_NO_VLAM", "lrlc.remediation.laminated"),
+    ("LRLC_LAM_VSH_DOUBLE", "lrlc.remediation.laminated"),
+    ("LRLC_LAM_BULK_PHI", "lrlc.remediation.laminated"),
+    ("LRLC_PYR_", "lrlc.remediation.pyrite"),
+    ("LRLC_QV_", "lrlc.remediation.clay"),
+    ("LRLC_INV_", "lrlc.remediation.invasion"),
+    ("LRLC_DECON_", "lrlc.remediation.decon"),
+    ("LRLC_GUARD_", "lrlc.remediation.rt_source"),
+)
+
+
+def link_target(issue) -> Optional[str]:
+    """The place the "Go to" of ``issue`` opens, or None when there is none."""
+    code = issue.code or ""
+    stored = issue.target
+    if stored and not (stored == "diagnostics" and code.startswith("SHF_")):
+        return stored
+    for prefix, target in _LINK_BY_CODE:
+        if code.startswith(prefix):
+            return target
+    return stored
+
+
 def _warning_target(text: str) -> Optional[str]:
     for prefix, target in _TARGET_PREFIXES:
         if text.startswith(prefix):

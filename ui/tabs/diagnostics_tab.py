@@ -30,7 +30,7 @@ from modules.pipeline import (
     INCONSISTENT_POROSITY_SHARE, SW_COLUMN_MAP, SW_MODEL_NAMES, SWIRR_COUNT_SHARE,
     UPPER_BOUND_SHARE, ZONE_NO_SHALE_NOTE,
 )
-from services.issues import collect_issues
+from services.issues import collect_issues, link_target
 from themes.colors import get_color, get_plot_chrome, get_plot_color, TITLE_SIZE, LABEL_SIZE
 from themes.helpers import set_status
 from themes.icon_loader import get_icon
@@ -1266,10 +1266,11 @@ class DiagnosticsTab(QWidget):
             text = QLabel(issue.text)
             text.setWordWrap(True)
             row_layout.addWidget(text, stretch=1)
-            if issue.target:
+            target = link_target(issue)
+            if target:
                 go = QPushButton("Go to")
                 go.setProperty("variant", "ghost")
-                go.clicked.connect(lambda _=False, t=issue.target: self._on_goto(t))
+                go.clicked.connect(lambda _=False, t=target: self._on_goto(t))
                 row_layout.addWidget(go)
             self.run_issues_layout.addWidget(row)
             self._issue_rows.append(row)

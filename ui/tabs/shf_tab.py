@@ -39,6 +39,7 @@ from services import shf_service as svc
 from themes.colors import get_plot_color, get_rock_type_color
 from themes.helpers import set_status
 from ..widgets.plot_widget import PlotWidget
+from ..widgets.reason_line import ReasonLine
 from .rock_typing_tab import fit_table_height
 
 logger = logging.getLogger(__name__)
@@ -126,6 +127,7 @@ class ShfTab(QWidget):
     fit_finished = pyqtSignal()        # a Fit ended (completed, refused or cancelled)
     stale_requested = pyqtSignal(list)  # well keys to re-check for staleness (empty = every well)
     run_all_requested = pyqtSignal()   # "Run All Wells" in the next-step guidance
+    navigate_requested = pyqtSignal(str)  # where a missing prerequisite is loaded or set
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
@@ -252,6 +254,13 @@ class ShfTab(QWidget):
         row.addWidget(self.fit_button)
         row.addWidget(self.fit_logs_button)
         v.addLayout(row)
+        # Why a fit button cannot be used now (read without hovering), with a link to the fix.
+        self.fit_reason = ReasonLine()
+        self.fit_logs_reason = ReasonLine()
+        self.apply_reason = ReasonLine()
+        for line in (self.fit_reason, self.fit_logs_reason):
+            line.link_activated.connect(self.navigate_requested.emit)
+            v.addWidget(line)
         row = QHBoxLayout()
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setEnabled(False)
@@ -260,6 +269,7 @@ class ShfTab(QWidget):
         row.addWidget(self.cancel_button)
         row.addWidget(self.apply_button)
         v.addLayout(row)
+        v.addWidget(self.apply_reason)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(6)
@@ -566,6 +576,15 @@ class ShfTab(QWidget):
         self.fit_logs_button.setEnabled(has_run and not running)
         self.apply_button.setEnabled(self._proposal is not None and not running
                                      and any(f.ok for f in self._proposal["fits"].values()))
+        quiet = running        # while a fit runs the status line says so
+        self.fit_reason.set_reason(
+            "" if has_pc or quiet else "Fit needs capillary pressure (Pc) data.",
+            "Open Pc Data…", "action.open_pc")
+        self.fit_logs_reason.set_reason(
+            "" if has_run or quiet
+            else "Fit from logs needs a well that was run with saturation-height Sw on.")
+        self.apply_reason.set_reason(
+            "" if self._proposal is not None or quiet else "Apply fit is available after a fit.")
         self.cancel_button.setEnabled(running)
         all_only, _ = self._all_only()
         refused = pay_refused_for(self._shf, all_only)

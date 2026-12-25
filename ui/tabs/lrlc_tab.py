@@ -284,7 +284,14 @@ class LrlcTab(QWidget):
             self.param_widgets[key] = {"spin": spin, "source": source, "set": set_btn,
                                        "inherit": inherit_btn, "kind": kind}
         self.cutoffs_label = _note("")
-        v.addWidget(self.cutoffs_label)
+        self.cutoffs_link = QPushButton("Open Cutoffs")
+        self.cutoffs_link.setProperty("variant", "link")
+        self.cutoffs_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cutoffs_link.clicked.connect(lambda: self.navigate_requested.emit("params.cutoffs"))
+        cutoffs_row = QHBoxLayout()
+        cutoffs_row.addWidget(self.cutoffs_label, 1)
+        cutoffs_row.addWidget(self.cutoffs_link, 0, Qt.AlignmentFlag.AlignTop)
+        v.addLayout(cutoffs_row)
 
         section("Indicators")
         self.use_gas_check = QCheckBox("Use the gas flag as a hydrocarbon indicator")
@@ -358,6 +365,7 @@ class LrlcTab(QWidget):
         self.elastic_section.inherit_requested.connect(self._on_elastic_inherit)
         self.elastic_section.curves_requested.connect(
             lambda: self.show_panel("screening", "curves"))
+        self.elastic_section.navigate_requested.connect(self.navigate_requested.emit)
         cl.addWidget(self.elastic_section)
         cl.addStretch(1)
         return content

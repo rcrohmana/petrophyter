@@ -40,6 +40,7 @@ from services import rock_typing_service as svc
 from themes.colors import get_plot_color, get_rock_type_color
 from themes.helpers import set_status
 from ..widgets.plot_widget import PlotWidget
+from ..widgets.reason_line import ReasonLine
 from ..widgets.table_model import PandasTableModel
 
 
@@ -105,6 +106,7 @@ class RockTypingTab(QWidget):
 
     fit_finished = pyqtSignal()      # a Fit ended (completed, refused or cancelled)
     run_all_requested = pyqtSignal()  # "Run All Wells" in the next-step guidance
+    navigate_requested = pyqtSignal(str)  # where a missing prerequisite is loaded or set
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
@@ -165,7 +167,19 @@ class RockTypingTab(QWidget):
         self.placeholder.setObjectName("PlaceholderLabel")
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setWordWrap(True)
-        self.stack.addWidget(self.placeholder)
+        # The reason nothing is shown, and the link to where it is fixed, centred together.
+        self.load_core_link = QPushButton("Open Core Data…")
+        self.load_core_link.setProperty("variant", "link")
+        self.load_core_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.load_core_link.clicked.connect(
+            lambda: self.navigate_requested.emit("action.open_core"))
+        empty_page = QWidget()
+        empty_layout = QVBoxLayout(empty_page)
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(self.placeholder)
+        empty_layout.addWidget(self.load_core_link, 0, Qt.AlignmentFlag.AlignHCenter)
+        empty_layout.addStretch(1)
+        self.stack.addWidget(empty_page)
         self.stack.addWidget(self._build_content())
         rl.addWidget(self.stack, 1)
         root.addWidget(right, 1, Qt.AlignmentFlag.AlignTop)
@@ -222,6 +236,8 @@ class RockTypingTab(QWidget):
         self.apply_button = QPushButton("Apply to project")
         self.apply_button.setEnabled(False)
         v.addWidget(self.apply_button)
+        self.apply_reason = ReasonLine()
+        v.addWidget(self.apply_reason)
         self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
         self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -498,6 +514,10 @@ class RockTypingTab(QWidget):
         self.apply_button.setEnabled(self._proposal is not None and not self._running())
         self.stack.setCurrentIndex(0 if reason else 1)
         self.placeholder.setText(reason or "")
+        self.load_core_link.setVisible(bool(reason))
+        self.apply_reason.set_reason(
+            "" if self._proposal is not None or self._running() or not valid
+            else "Apply to project is available after a fit.")
         defs = self._current()
         self._render_banner(defs)
         self._render_enable_hint()

@@ -29,6 +29,7 @@ from services.uncertainty_service import result_is_stale
 from themes.colors import get_plot_color
 from themes.helpers import set_status
 from ..widgets.plot_widget import PlotWidget
+from ..widgets.reason_line import ReasonLine
 from ..widgets.table_model import PandasTableModel
 
 
@@ -44,7 +45,7 @@ METRICS = (
 TORNADO_METRICS = ("hcpv_net_pay", "net_pay")
 FIELD = "field"
 EMPTY_TEXT = ("No Monte Carlo result yet. Enable distributions on Parameters → Uncertainty, "
-              "then Analysis → Run Uncertainty…")
+              "then Run → Run Uncertainty…")
 P90_NOTE = "P90 = low case (exceeded with 90 % probability)"
 FIELD_NOTE = ("Field percentiles come from the per-realisation field totals, not from adding "
               "well percentiles.")
@@ -88,6 +89,7 @@ class UncertaintyTab(QWidget):
 
     run_requested = pyqtSignal()
     cancel_requested = pyqtSignal()
+    navigate_requested = pyqtSignal(str)   # where a missing prerequisite is set
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
@@ -129,6 +131,10 @@ class UncertaintyTab(QWidget):
         row.addWidget(self.progress_label)
         row.addStretch(1)
         v.addLayout(row)
+        # Why Run Monte Carlo cannot be used now, with a link to where that is fixed.
+        self.run_reason = ReasonLine()
+        self.run_reason.link_activated.connect(self.navigate_requested.emit)
+        v.addWidget(self.run_reason)
         self.run_button.clicked.connect(self.run_requested.emit)
         self.cancel_button.clicked.connect(self.cancel_requested.emit)
         self.metric_combo.currentIndexChanged.connect(self._on_metric_changed)
@@ -225,9 +231,11 @@ class UncertaintyTab(QWidget):
         return super().eventFilter(obj, event)
 
     # ------------------------------------------------------------ running
-    def set_run_gate(self, reason: str):
-        """The main window's reason Run is unavailable ("" when it is available)."""
+    def set_run_gate(self, reason: str, link_text: str = "", target: str = ""):
+        """The main window's reason Run is unavailable ("" when it is available), and the
+        link to the place where it is fixed."""
         self._run_gate = reason or ""
+        self._run_gate_link = (link_text or "", target or "")
         self._apply_run_state()
 
     def _apply_run_state(self):
@@ -235,6 +243,8 @@ class UncertaintyTab(QWidget):
         gate = getattr(self, "_run_gate", "")
         self.run_button.setEnabled(not running and not gate)
         self.run_button.setToolTip(gate)
+        link_text, target = getattr(self, "_run_gate_link", ("", ""))
+        self.run_reason.set_reason("" if running else gate, link_text, target)
 
     def set_running(self, running: bool):
         self._running = bool(running)

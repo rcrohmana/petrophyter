@@ -745,6 +745,9 @@ class DeconMixin:
         self.dec_propose_button.setEnabled(bool(self.model is not None and self.ds is not None
                                                 and reference and mapped
                                                 and not self._dec_running))
+        if self.ds is not None and reference and not mapped and not self._dec_running:
+            self.dec_status_label.setText(
+                "Propose needs the deep resistivity (RT): map it under Screening > Curves.")
 
     def _dec_has_rt(self) -> bool:
         log = getattr(self.ds, "las_data", None)

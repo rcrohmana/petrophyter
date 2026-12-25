@@ -119,6 +119,7 @@ class ElasticSection(QWidget):
     set_here_requested = pyqtSignal(str, object)
     inherit_requested = pyqtSignal(str)
     curves_requested = pyqtSignal()
+    navigate_requested = pyqtSignal(str)   # a page of the Parameters window
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -149,6 +150,12 @@ class ElasticSection(QWidget):
         self.curves_link.setCursor(Qt.CursorShape.PointingHandCursor)
         self.curves_link.clicked.connect(self.curves_requested.emit)
         warn.addWidget(self.curves_link)
+        self.mapping_link = QPushButton("Open Curve Mapping")
+        set_variant(self.mapping_link, "link")
+        self.mapping_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mapping_link.clicked.connect(lambda: self.navigate_requested.emit("params.curves"))
+        self.mapping_link.setVisible(False)
+        warn.addWidget(self.mapping_link)
         self.warning_box = QWidget()
         self.warning_box.setLayout(warn)
         warn.setContentsMargins(0, 0, 0, 0)
@@ -365,11 +372,13 @@ class ElasticSection(QWidget):
                 "No DTS curve is assigned, so the elastic flag is skipped. Assign the shear "
                 "slowness under Curves.")
             self.curves_link.setVisible(True)
+            self.mapping_link.setVisible(False)
         elif missing:
             self.warning_label.setText(
                 f"{' and '.join(missing)} is not mapped, so the elastic flag is skipped. Map it "
-                "on the Parameters window.")
+                "on Parameters → Curve Mapping.")
             self.curves_link.setVisible(False)
+            self.mapping_link.setVisible(True)
         self.warning_box.setVisible(bool(missing))
 
     def _render_result(self, elastic: dict):

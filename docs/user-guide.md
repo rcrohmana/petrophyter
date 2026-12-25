@@ -77,6 +77,10 @@ One well is active for all tools, whichever view is used.
 
 While no well is loaded, the workspace shows the start page instead of the tools: **Open LAS File(s)…**, **Load Session…**, the files used recently, and the steps that follow. A recent entry shows the file name and its folder (the full path is in the tooltip); an entry whose file is no longer there is greyed and marked *not found*. **Clear recent files** empties the list. When the first well is loaded, the start page gives way to **Data QC**. Opening a tool from the menu also leaves the start page, and **File → New Project** returns to it.
 
+### When an action is unavailable
+
+A button that cannot be used yet says why in a line beside or below it, without hovering: for example **Fit needs capillary pressure (Pc) data.** under **Fit** on Saturation-height, or **Enable a distribution on Parameters → Uncertainty** under **Run Monte Carlo**. When the missing thing is loaded or set somewhere else, the line ends in a link that opens that place: **Open Pc Data…**, **Open Core Data…**, **Open Uncertainty**, **Open Curve Mapping**, **Open Cutoffs**, **Open Rock Typing**. The line disappears when the action becomes available.
+
 ### Typical workflow
 
 1. Open a LAS file with **File → Open LAS File(s)…**.
@@ -288,7 +292,7 @@ The existing result tabs keep showing the previous run until you run the analysi
 
 ## Running the analysis
 
-Choose **Run → Run Analysis** (`F5`) or click **Run Analysis** on the toolbar to analyse the active well; it always runs, even when the results are up to date. The action is disabled until a LAS file is loaded and while the active well is running. Because the `F5` shortcut is application-wide, it also works while the Parameters window has focus.
+Choose **Run → Run Analysis** (`F5`) or click **Run Analysis** on the toolbar to analyse the active well; it always runs, even when the results are up to date. The action is disabled until a LAS file is loaded and while the active well is running; the reason is written beside the Run buttons on the toolbar for as long as it applies. Because the `F5` shortcut is application-wide, it also works while the Parameters window has focus.
 
 **Run → Run All Wells** (`Ctrl+Shift+R`, also on the toolbar) analyses every loaded well that has no results or whose results are out of date, in the background (up to four at a time), each with its own effective parameters. Wells that are up to date are skipped. You can keep working, switch wells, or edit parameters meanwhile; results always go to the well they were computed for.
 
@@ -392,7 +396,7 @@ See [Visualization and Export](visualization-and-export.md) for more about plots
 
 ### Diagnostics
 
-**Run issues** comes first: the errors, warnings, and notes of the active well's last run, warnings first. Each row shows the severity, the zone when there is one, and a **Go to** button that opens the related Parameters page (Rw and Rsh, porosity, Swirr, or the analysis scope), selecting the Rw or Rsh field when the issue is about one of them, or the Diagnostics section concerned. A warning means something was substituted or fell back (an automatic Rw that could not be estimated, missing porosity, a Swirr method with no value), or that a count passed its limit; counts below their limit are notes (**Info**). It reads **No issues in the last run.** when the list is empty, and is hidden before the well has run.
+**Run issues** comes first: the errors, warnings, and notes of the active well's last run, warnings first. Each row shows the severity, the zone when there is one, and a **Go to** button that opens the place the issue is about: the related Parameters page (Rw and Rsh, porosity, Swirr, permeability, curve mapping, or the analysis scope), selecting the Rw or Rsh field when the issue is about one of them; the Rock Typing or Saturation-height tool; the section of the LRLC Workbench; or the Diagnostics section concerned. A warning means something was substituted or fell back (an automatic Rw that could not be estimated, missing porosity, a Swirr method with no value), or that a count passed its limit; counts below their limit are notes (**Info**). It reads **No issues in the last run.** when the list is empty, and is hidden before the well has run.
 
 Below it, cross-validation of the results: **Shale Parameters Cross-Validation** (current versus statistical values and deviation), **Porosity (PHIE) Cross-Validation** with a selectable method, **Water Saturation (Sw) Cross-Validation**, **Permeability (k) Validation**, and **Net Pay Validation**. When core data is loaded, **Core Data Validation** compares core porosity and permeability with the log-derived curves, with core points plotted on a depth track. The shale parameters are the ones **used in the last run**; when the current settings differ, a hint says **Current settings differ — Run to update**. Core samples beside a gap in the log are left out of the comparison and counted (`3 core samples beside a log gap excluded`). Warnings appear under each section when values look suspicious.
 

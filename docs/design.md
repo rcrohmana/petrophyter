@@ -504,6 +504,26 @@ user choice.
   `workspace.open` brings it back in registry order. Closing the open tool opens the next one.
 - Several visible tools are redrawn one per turn of the event loop, the open tool first.
 
+### 4.19 Reasons and links (`ui/widgets/reason_line.py`)
+
+- A primary action that is disabled says why in a visible line beside or below it; a
+  tooltip alone is not enough. Use `ReasonLine.set_reason(text, link_text, target)`; an
+  empty text hides the line. While work is running, the progress or status line is the
+  reason and the reason line stays hidden.
+- A message that says something must be loaded or set first carries a link to that place
+  when the place is not the same panel. The link is a `link` variant button named after
+  the place it opens (`Open Cutoffs`, `Open Core Data…`), never "click here".
+- A tool does not open another tool or a dialog itself: it emits
+  `navigate_requested(target)` and `MainWindow._on_goto_target` opens it. Targets:
+  `tool.<id>` (workspace tool), `params.<page>[.<field>]` (Parameters window page),
+  `action.<key>` (a menu action; ignored while it is disabled), `lrlc.<panel>.<section>`,
+  `ml.<task>`.
+- Run issues: `services.issues.link_target(issue)` gives the place of the **Go to**
+  button. The target stored with the run is not changed, so results stored by earlier
+  versions get the same links.
+- Exception: "Run analysis to …" placeholders have no link; Run Analysis is always on
+  the toolbar, with its own reason beside it.
+
 ## 5. Notification policy
 
 | Event | Surface |
@@ -595,4 +615,6 @@ referenced icon is missing.
 4. Use `get_icon("name")` for icons; add new icons per section 6.
 5. Check the result in both themes and take a screenshot of each
    (`python scripts/capture_ui.py --out <dir> --theme both`).
-6. Run `pytest tests/test_design_compliance.py`, then the full suite.
+6. A disabled primary action has a visible reason, and a "needs X first" message a link
+   (section 4.19).
+7. Run `pytest tests/test_design_compliance.py`, then the full suite.
