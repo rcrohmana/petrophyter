@@ -479,15 +479,18 @@ class ExportTab(QWidget):
         self._sync_buttons()
         self._refresh_ml_option()
 
-        # Init filter range if needed (only if 0)
+        # The interval follows the active well (kept across runs of the same well)
+        from ui.widgets.track_specs import interval_needs_reset
         results = self.model.results
-        if self.top_md_spin.value() == 0 and self.bottom_md_spin.value() == 0:
-            min_depth = results["DEPTH"].min() if "DEPTH" in results.columns else 0
-            max_depth = results["DEPTH"].max() if "DEPTH" in results.columns else 0
-            if pd.notna(min_depth):
-                self.top_md_spin.setValue(min_depth)
-            if pd.notna(max_depth):
-                self.bottom_md_spin.setValue(max_depth)
+        key = self.model.project.active_key
+        min_depth = results["DEPTH"].min() if "DEPTH" in results.columns else 0
+        max_depth = results["DEPTH"].max() if "DEPTH" in results.columns else 0
+        if pd.notna(min_depth) and pd.notna(max_depth) and interval_needs_reset(
+                self.top_md_spin.value(), self.bottom_md_spin.value(),
+                min_depth, max_depth, key == getattr(self, "_interval_key", None)):
+            self.top_md_spin.setValue(min_depth)
+            self.bottom_md_spin.setValue(max_depth)
+        self._interval_key = key
 
         # Update preview table
         self._update_table_view()
@@ -545,6 +548,7 @@ class ExportTab(QWidget):
         # Reset spinboxes to 0 so they get updated on next data load
         self.top_md_spin.setValue(0)
         self.bottom_md_spin.setValue(0)
+        self._interval_key = None
 
         # Clear table
         self.preview_group.setTitle(PREVIEW_TITLE)

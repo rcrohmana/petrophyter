@@ -125,6 +125,33 @@ def _present(columns: Iterable[str]) -> set:
     return set(columns)
 
 
+# Input curves the log tracks look up by their standard name.
+MAPPED_ROLES = ("GR", "RT", "RS", "NPHI", "RHOB")
+
+
+def with_standard_names(frame, curve_mapping):
+    """``frame`` with the mapped input curves also under their standard names.
+
+    A results frame keeps the mnemonics of the LAS file (``GR_EDTC``, ``ILD``), while the tracks
+    look for ``GR`` and ``RT``. For each role whose mapped curve has another name, the standard
+    name is set to the mapped curve, so both log views draw the curve the analysis used. This
+    also holds when the file has an unmapped curve called ``GR`` beside the mapped one. The
+    frame is returned as it is when nothing has to be added; otherwise a copy is returned.
+    """
+    extra = {}
+    for role in MAPPED_ROLES:
+        mapped = (curve_mapping or {}).get(role)
+        if not mapped or mapped in ("None", role) or mapped not in frame.columns:
+            continue
+        extra[role] = frame[mapped]
+    if not extra:
+        return frame
+    out = frame.copy()
+    for role, values in extra.items():
+        out[role] = values.to_numpy()
+    return out
+
+
 def pick_curve(track: str, columns: Iterable[str]) -> Optional[str]:
     """First curve of ``track`` (primary first) that is present in ``columns``."""
     present = _present(columns)
@@ -338,3 +365,15 @@ def rock_type_readout(values: Dict[str, float], source: Optional[str] = None) ->
     if source:
         parts.append(f"source: {source}")
     return " | ".join(parts)
+
+
+def interval_needs_reset(top, bottom, depth_min, depth_max, same_well: bool) -> bool:
+    """Whether a tab's Top/Bottom MD boxes must be set to the well's depth range.
+
+    The boxes keep the user's interval across runs of the same well. They are reset when they
+    are still empty (both 0), when the active well changed, or when the interval lies outside
+    the well's depths, so an interval of one well is never applied to another.
+    """
+    if not same_well or (top == 0 and bottom == 0):
+        return True
+    return bottom < depth_min or top > depth_max
