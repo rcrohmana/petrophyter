@@ -78,11 +78,11 @@ def _status_texts(tab):
 
 # ---- wiring ---------------------------------------------------------------------------------
 def test_tab_sits_between_lrlc_and_summary(window):
-    texts = [window.tab_widget.tabText(i) for i in range(window.tab_widget.count())]
+    texts = window.workspace.titles()
     i = texts.index("LRLC Workbench")
     assert texts[i:i + 3] == ["LRLC Workbench", "Machine Learning", "Summary"]
-    assert window.tab_widget.widget(i + 1) is window.ml_tab
-    assert window.ml_tab in window._lazy_tabs
+    assert window.workspace.widget(window.workspace.tool_ids()[i + 1]) is window.ml_tab
+    assert window.workspace.is_lazy("ml")
 
 
 def test_specialized_menu_entry_selects_the_tab(window):
@@ -92,19 +92,19 @@ def test_specialized_menu_entry_selects_the_tab(window):
     assert acts[acts.index(guard) + 1].isSeparator() and acts[acts.index(guard) + 2] is action
     assert action.text() == "Machine Learning…" and action.isEnabled()
     assert "machine_learning" in window._action_icons and not action.icon().isNull()
-    window.tab_widget.setCurrentWidget(window.qc_tab)
+    window.workspace.open("qc")
     action.trigger()
-    assert window.tab_widget.currentWidget() is window.ml_tab
+    assert window.workspace.current_widget() is window.ml_tab
 
 
 def test_goto_target_and_browser_action(window):
     tab = _add_wells(window)
-    window.tab_widget.setCurrentWidget(window.qc_tab)
+    window.workspace.open("qc")
     window._on_goto_target("ml")
-    assert window.tab_widget.currentWidget() is tab
-    window.tab_widget.setCurrentWidget(window.qc_tab)
+    assert window.workspace.current_widget() is tab
+    window.workspace.open("qc")
     window._on_browser_action("ml_well:WELL:2")
-    assert window.tab_widget.currentWidget() is tab and tab.selected_keys() == ["WELL:2"]
+    assert window.workspace.current_widget() is tab and tab.selected_keys() == ["WELL:2"]
 
 
 # ---- no scikit-learn ------------------------------------------------------------------------
@@ -116,7 +116,7 @@ def test_placeholder_without_scikit_learn(qtbot, monkeypatch):
     assert "scikit-learn is not available in this installation" in tab.placeholder_label.text()
     action = window.actions_["machine_learning"]
     assert not action.isEnabled() and "scikit-learn is not installed" in action.toolTip()
-    assert [window.tab_widget.tabText(i) for i in range(window.tab_widget.count())].count(
+    assert window.workspace.titles().count(
         "Machine Learning") == 1
     monkeypatch.setattr(ml_pkg, "HAS_SKLEARN", True)
     tab.update_display()

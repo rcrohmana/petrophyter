@@ -10,7 +10,6 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QLabel,
-    QTabWidget,
     QStatusBar,
     QSizePolicy,
     QSplitter,
@@ -50,6 +49,7 @@ from services.restore_service import RestoreWorker
 from .widgets.about_dialog import AboutDialog
 from .widgets.notification_banner import NotificationBanner
 from .parameters_window import PAGES, ParametersWindow
+from .workspace import TOOLS, Workspace
 from .data_browser import DataBrowserPanel
 from themes.tokens import METRICS
 from .widgets.load_summary_dialog import LoadSummaryDialog
@@ -244,11 +244,10 @@ class MainWindow(QMainWindow):
         self.banner = NotificationBanner()
         content_layout.addWidget(self.banner)
 
-        # Tab widget
-        self.tab_widget = QTabWidget()
-        self.tab_widget.setTabPosition(QTabWidget.TabPosition.North)
+        # The workspace shows the tools; nothing else knows how (ui/workspace.py)
+        self.workspace = Workspace()
 
-        # Create tabs
+        # Create the tools
         self.qc_tab = QCTab(self.model)
         self.petro_tab = PetrophysicsTab(self.model)
         self.log_tab = LogDisplayTab(self.model)
@@ -261,25 +260,10 @@ class MainWindow(QMainWindow):
         self.uncertainty_tab = UncertaintyTab(self.model)
         self.export_tab = ExportTab(self.model)
 
-        self.tab_widget.addTab(self.qc_tab, "Data QC")
-        self.tab_widget.addTab(self.petro_tab, "Petrophysics")
-        self.tab_widget.addTab(self.log_tab, "Log Display")
-        self.tab_widget.addTab(self.diag_tab, "Diagnostics")
-        self.tab_widget.addTab(self.rock_tab, "Rock Typing")
-        self.tab_widget.addTab(self.shf_tab, "Saturation-Height")
-        self.tab_widget.addTab(self.lrlc_tab, "LRLC Workbench")
-        self.tab_widget.addTab(self.ml_tab, "Machine Learning")
-        self.tab_widget.addTab(self.summary_tab, "Summary")
-        self.tab_widget.addTab(self.uncertainty_tab, "Uncertainty")
-        self.tab_widget.addTab(self.export_tab, "Export")
-        # Plot tabs redraw only while visible; the others are marked dirty
-        # and catch up when they become current.
-        self._lazy_tabs = (self.qc_tab, self.petro_tab, self.log_tab, self.diag_tab,
-                           self.rock_tab, self.shf_tab, self.lrlc_tab, self.ml_tab)
-        self._dirty_tabs = set()
-        self.tab_widget.currentChanged.connect(self._refresh_current_tab)
+        for tool in TOOLS:
+            self.workspace.add_tool(tool.id, getattr(self, f"{tool.id}_tab"))
 
-        content_layout.addWidget(self.tab_widget)
+        content_layout.addWidget(self.workspace)
 
         splitter.addWidget(content_widget)
 
@@ -440,10 +424,6 @@ class MainWindow(QMainWindow):
         # The Rock Typing tab also follows the core and the wells; a new active well reaches it
         # through _on_active_well_changed (well part only).
         # Bursts (core for N wells, several wells_changed) coalesce into one refresh.
-        self._rock_timer = QTimer(self)
-        self._rock_timer.setSingleShot(True)
-        self._rock_timer.setInterval(0)
-        self._rock_timer.timeout.connect(self._refresh_current_tab)
         for signal in (self.model.core_data_loaded, self.model.project.wells_changed):
             signal.connect(self._mark_rock_tab_dirty)
         # Pc data, the wells and the results reach the Saturation-Height tab when it is visible.
@@ -572,7 +552,7 @@ class MainWindow(QMainWindow):
         page = settings.value("ui/paramsWindowPage", "scope", type=str)
         if page in {key for key, _title, _menu, _icon in PAGES}:
             self.params_window.open_page(page, show=False)
-        self.tab_widget.setCurrentWidget(self.qc_tab)
+        self.workspace.open("qc")
 
     def _toggle_browser(self, checked: bool):
         """Show or hide the left panel (retargeted to the Data Browser in Task 12C)."""
@@ -670,7 +650,7 @@ class MainWindow(QMainWindow):
             self._on_lrlc_guard_toggled, checkable=True)
         self.actions_["lrlc_guard"].setChecked(True)
         act("shf_shortcut", "Saturation-Height (Rt-independent Sw)…", "droplets", None,
-            lambda: self.tab_widget.setCurrentWidget(self.shf_tab))
+            lambda: self.workspace.open("shf"))
         for key, title, _menu, icon in PAGES:
             act(f"page_{key}", f"{title}…", icon, None,
                 lambda _=False, k=key: self.params_window.open_page(k))
@@ -2168,7 +2148,7 @@ class MainWindow(QMainWindow):
         if key not in self.model.project:
             return
         self.model.set_active_well(key)
-        self.tab_widget.setCurrentWidget(self.diag_tab)
+        self.workspace.open("diag")
         self.diag_tab.show_run_issues()
 
     def _on_goto_target(self, target: str):
@@ -2218,14 +2198,14 @@ class MainWindow(QMainWindow):
 
     def show_lrlc(self, panel="screening", section=None, zone=None):
         """Select the LRLC Workbench tab on a panel (and section / zone)."""
-        self.tab_widget.setCurrentWidget(self.lrlc_tab)
+        self.workspace.open("lrlc")
         self.lrlc_tab.show_panel(panel, section)
         if zone:
             self.lrlc_tab.select_zone(zone)
 
     def show_ml(self, task=None, well_key=None):
         """Select the Machine Learning tab (on a task, and with one well ticked)."""
-        self.tab_widget.setCurrentWidget(self.ml_tab)
+        self.workspace.open("ml")
         if task in ("impute", "perm", "rocktype", "property"):
             self.ml_tab.set_task(task)
         if well_key:
@@ -2291,45 +2271,30 @@ class MainWindow(QMainWindow):
         """Update the tabs with current results (hidden plot tabs lazily)."""
         if rebuild_browser:
             self.data_browser.rebuild()
-        rock_clean = (rock_well_only and self.tab_widget.currentWidget() is self.rock_tab
-                      and self.rock_tab not in self._dirty_tabs)
-        self._dirty_tabs.update(t for t in self._lazy_tabs
-                                if not (rock_well_only and t is self.rock_tab))
-        if rock_well_only:
-            if rock_clean:
-                self.rock_tab.update_active_well()
-            else:
-                self._dirty_tabs.add(self.rock_tab)
-        self._refresh_current_tab()
+        rock_clean = (rock_well_only and self.workspace.is_visible("rock")
+                      and not self.workspace.is_dirty("rock"))
+        self.workspace.mark_lazy_dirty(skip=("rock",) if rock_clean else ())
+        if rock_clean:
+            self.rock_tab.update_active_well()
+        self.workspace.refresh_current()
         self.summary_tab.update_display()
         self.export_tab.update_display()
 
     def _mark_rock_tab_dirty(self, *_):
         """Core or wells changed: the Rock Typing tab catches up once, when visible."""
-        self._dirty_tabs.add(self.rock_tab)
-        self._rock_timer.start()
+        self.workspace.mark_dirty("rock")
 
     def _mark_shf_tab_dirty(self, *_):
         """Pc data or wells changed: the Saturation-Height tab catches up once, when visible."""
-        self._dirty_tabs.add(self.shf_tab)
-        self._rock_timer.start()
+        self.workspace.mark_dirty("shf")
 
     def _mark_lrlc_tab_dirty(self, *_):
         """Results or settings changed: the LRLC Workbench catches up once, when visible."""
-        self._dirty_tabs.add(self.lrlc_tab)
-        self._rock_timer.start()
+        self.workspace.mark_dirty("lrlc")
 
     def _mark_ml_tab_dirty(self, *_):
         """Wells or results changed: the Machine Learning tab catches up once, when visible."""
-        self._dirty_tabs.add(self.ml_tab)
-        self._rock_timer.start()
-
-    def _refresh_current_tab(self, *_):
-        """Redraw the current tab if results changed while it was hidden."""
-        tab = self.tab_widget.currentWidget()
-        if tab in self._dirty_tabs:
-            self._dirty_tabs.discard(tab)
-            tab.update_display()
+        self.workspace.mark_dirty("ml")
 
     # =========================================================================
     # PARAMETER CALCULATIONS
@@ -2509,7 +2474,7 @@ class MainWindow(QMainWindow):
             return
         self._export_return = False
         if not report.get("cancelled"):
-            self.tab_widget.setCurrentWidget(self.export_tab)
+            self.workspace.open("export")
 
     def _on_export_csv(self, file_path: str):
         """Handle CSV export."""

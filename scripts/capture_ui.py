@@ -42,7 +42,7 @@ def capture_all(window, theme_manager, out_dir: Path, theme: str):
     out_dir.mkdir(parents=True, exist_ok=True)
     tab_names = ["qc", "petro", "log", "diag", "summary", "export"]
     for i, name in enumerate(tab_names):
-        window.tab_widget.setCurrentIndex(i)
+        window.workspace.open(name)
         settle(400)
         window.grab().save(str(out_dir / f"{theme}_{i}_{name}.png"))
     left_panel(window).grab().save(str(out_dir / f"{theme}_left_panel.png"))

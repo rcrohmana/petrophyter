@@ -31,14 +31,14 @@ def test_no_giant_header(window):
 def test_tab_labels_have_no_emoji(window):
     import re
     emoji = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️]")
-    for i in range(window.tab_widget.count()):
-        assert not emoji.search(window.tab_widget.tabText(i))
+    for title in window.workspace.titles():
+        assert not emoji.search(title)
 
 
 def test_rock_typing_tab_follows_diagnostics(window):
-    texts = [window.tab_widget.tabText(i) for i in range(window.tab_widget.count())]
+    texts = window.workspace.titles()
     assert texts.index("Rock Typing") == texts.index("Diagnostics") + 1
-    assert window.rock_tab in window._lazy_tabs
+    assert window.workspace.is_lazy("rock")
 
 
 def test_run_disabled_until_data(window):
@@ -325,13 +325,13 @@ def test_app_always_opens_on_data_qc(qtbot):
     settings.setValue("ui/activeTab", 4)  # an index saved by an older version
     w1 = MainWindow()
     qtbot.addWidget(w1)
-    assert w1.tab_widget.currentWidget() is w1.qc_tab
-    w1.tab_widget.setCurrentWidget(w1.rock_tab)
+    assert w1.workspace.current_widget() is w1.qc_tab
+    w1.workspace.open("rock")
     w1.close()
     assert settings.value("ui/activeTab") is None
     w2 = MainWindow()
     qtbot.addWidget(w2)
-    assert w2.tab_widget.currentWidget() is w2.qc_tab
+    assert w2.workspace.current_widget() is w2.qc_tab
     w2.close()
 
 

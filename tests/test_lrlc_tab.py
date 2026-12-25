@@ -57,11 +57,11 @@ def _enable(window, qtbot):
 
 # ---- tab wiring ---------------------------------------------------------------------------
 def test_tab_sits_between_saturation_height_and_summary(window):
-    texts = [window.tab_widget.tabText(i) for i in range(window.tab_widget.count())]
+    texts = window.workspace.titles()
     i = texts.index("Saturation-Height")
     assert texts[i:i + 4] == ["Saturation-Height", "LRLC Workbench", "Machine Learning", "Summary"]
-    assert window.tab_widget.widget(i + 1) is window.lrlc_tab
-    assert window.lrlc_tab in window._lazy_tabs
+    assert window.workspace.widget(window.workspace.tool_ids()[i + 1]) is window.lrlc_tab
+    assert window.workspace.is_lazy("lrlc")
 
 
 def test_placeholder_until_enabled_and_enable_writes(window, qtbot):
@@ -287,7 +287,7 @@ def test_browser_menu_offers_lrlc_for_a_top_and_routes(window, qtbot, monkeypatc
 def test_browser_action_opens_the_workbench_on_the_zone(window, qtbot):
     _well(window)
     window._on_browser_action("lrlc_zone:UPPER")
-    assert window.tab_widget.currentWidget() is window.lrlc_tab
+    assert window.workspace.current_widget() is window.lrlc_tab
     assert window.lrlc_tab.panels.currentIndex() == 1
     assert window.lrlc_tab._pending_zone == "UPPER"          # LRLC off: remembered
     assert window.lrlc_tab.stack.currentIndex() == 0
@@ -331,12 +331,12 @@ def test_specialized_menu_entries_and_order(window):
 def test_ctrl_l_and_menu_actions_route(window, qtbot):
     assert window.actions_["lrlc_workbench"].shortcut().toString() == "Ctrl+L"
     window.actions_["lrlc_workbench"].trigger()
-    assert window.tab_widget.currentWidget() is window.lrlc_tab
-    window.tab_widget.setCurrentWidget(window.qc_tab)
+    assert window.workspace.current_widget() is window.lrlc_tab
+    window.workspace.open("qc")
     window.actions_["rt_cutoff_overlay"].trigger()
-    assert window.tab_widget.currentWidget() is window.lrlc_tab
+    assert window.workspace.current_widget() is window.lrlc_tab
     window.actions_["shf_shortcut"].trigger()
-    assert window.tab_widget.currentWidget() is window.shf_tab
+    assert window.workspace.current_widget() is window.shf_tab
 
 
 def test_references_action_opens_the_dialog(window, monkeypatch):

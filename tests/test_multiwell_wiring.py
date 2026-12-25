@@ -154,14 +154,14 @@ def test_hidden_plot_tabs_redraw_when_shown(two_wells, monkeypatch):
     window = two_wells
     calls = []
     monkeypatch.setattr(window.log_tab, "update_display", lambda: calls.append("log"))
-    window.tab_widget.setCurrentWidget(window.qc_tab)
+    window.workspace.open("qc")
     window._update_all_tabs()
     assert calls == []
-    assert window.log_tab in window._dirty_tabs
-    window.tab_widget.setCurrentWidget(window.log_tab)
+    assert window.workspace.is_dirty("log")
+    window.workspace.open("log")
     assert calls == ["log"]
-    window.tab_widget.setCurrentWidget(window.qc_tab)
-    window.tab_widget.setCurrentWidget(window.log_tab)
+    window.workspace.open("qc")
+    window.workspace.open("log")
     assert calls == ["log"]                       # nothing changed since
 
 

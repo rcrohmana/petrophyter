@@ -294,12 +294,12 @@ def window(qtbot):
 
 
 def test_tab_order_and_no_emoji(window):
-    texts = [window.tab_widget.tabText(i) for i in range(window.tab_widget.count())]
+    texts = window.workspace.titles()
     assert texts.index("Uncertainty") == texts.index("Summary") + 1
     assert texts.index("Export") == texts.index("Uncertainty") + 1
     emoji = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️]")
     assert not emoji.search("".join(texts))
-    assert window.tab_widget.widget(texts.index("Uncertainty")) is window.uncertainty_tab
+    assert window.workspace.widget(window.workspace.tool_ids()[texts.index("Uncertainty")]) is window.uncertainty_tab
 
 
 def _ready(window):

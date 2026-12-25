@@ -164,7 +164,7 @@ def test_review_opens_diagnostics_with_the_list(window, qtbot):
     window._on_batch_finished(_report([a.key, b.key]))
     window.banner.action_btn.click()
     diag = window.diag_tab
-    assert window.tab_widget.currentWidget() is diag
+    assert window.workspace.current_widget() is diag
     assert window.model.project.active_key == b.key
     assert diag.run_issues_group.isVisibleTo(diag)
     assert len(diag._issue_rows) == 2

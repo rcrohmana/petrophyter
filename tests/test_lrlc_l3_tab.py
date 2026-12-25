@@ -674,7 +674,7 @@ def test_goto_target_for_parameters_is_unchanged(window, monkeypatch):
 def test_menu_actions_open_the_sections(window, qtbot):
     make_synth_well(window)
     window.actions_["variable_mn"].trigger()
-    assert window.tab_widget.currentWidget() is window.lrlc_tab
+    assert window.workspace.current_widget() is window.lrlc_tab
     window.actions_["rt_invasion"].trigger()
     assert window.lrlc_tab.panels.currentIndex() == 2
 

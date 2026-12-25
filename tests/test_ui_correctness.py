@@ -150,11 +150,11 @@ def test_data_invalidation_refreshes_and_clears_every_result_tab(window, monkeyp
     window.export_tab.csv_btn.setEnabled(True)
     window.export_tab.excel_btn.setEnabled(True)
 
-    window.tab_widget.setCurrentWidget(window.qc_tab)
+    window.workspace.open("qc")
     window._on_data_loaded()
     # Hidden plot tabs redraw when they are shown.
     for tab in (window.petro_tab, window.log_tab, window.diag_tab):
-        window.tab_widget.setCurrentWidget(tab)
+        window.workspace.open(window.workspace.id_of(tab))
 
     assert window.qc_tab.qc_table_model.rowCount() == 0
     assert window.qc_tab.triple_combo_plot.figure.axes == []
@@ -259,7 +259,7 @@ def test_analysis_completion_refreshes_each_tab_once_with_matching_summary(
     results = pd.DataFrame({"DEPTH": [100.0]})
     summary = {"marker": "matching", "net_pay": 0, "gross_sand": 0, "ng_pay": 0}
 
-    window.tab_widget.setCurrentWidget(window.qc_tab)
+    window.workspace.open("qc")
     calls.clear()
 
     window._on_well_completed(key, results, summary, "h")
@@ -269,7 +269,7 @@ def test_analysis_completion_refreshes_each_tab_once_with_matching_summary(
     # ... the hidden plot tabs once each, when shown.
     for tab in (window.petro_tab, window.log_tab, window.diag_tab, window.qc_tab,
                 window.petro_tab):
-        window.tab_widget.setCurrentWidget(tab)
+        window.workspace.open(window.workspace.id_of(tab))
     assert calls[3:] == [("petro", "matching"), ("log", "matching"), ("diag", "matching")]
 
 
@@ -733,17 +733,17 @@ def test_diagnostics_shale_block_reads_the_run_snapshot(qtbot):
 def test_export_run_wells_runs_those_wells_and_returns_to_the_export_tab(window, monkeypatch):
     runs = []
     monkeypatch.setattr(window, "_start_runs", lambda keys, force: runs.append((list(keys), force)))
-    window.tab_widget.setCurrentWidget(window.summary_tab)
+    window.workspace.open("summary")
     # Nothing started (e.g. nothing to run): a later unrelated batch must not jump tabs.
     window.export_tab.run_wells_requested.emit(["W:B"])
     window._return_to_export_tab({"cancelled": False})
-    assert window.tab_widget.currentWidget() is window.summary_tab
+    assert window.workspace.current_widget() is window.summary_tab
     runs.clear()
     monkeypatch.setattr(window.batch_runner, "is_running", lambda: True)
     window.export_tab.run_wells_requested.emit(["W:B"])
     assert runs == [(["W:B"], True)]
     window._return_to_export_tab({"cancelled": False})
-    assert window.tab_widget.currentWidget() is window.export_tab
-    window.tab_widget.setCurrentWidget(window.summary_tab)
+    assert window.workspace.current_widget() is window.export_tab
+    window.workspace.open("summary")
     window._return_to_export_tab({"cancelled": False})        # only after an export-started run
-    assert window.tab_widget.currentWidget() is window.summary_tab
+    assert window.workspace.current_widget() is window.summary_tab

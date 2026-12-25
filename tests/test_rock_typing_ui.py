@@ -283,10 +283,10 @@ def _window_on_rock_tab(qtbot):
         ds.core_data.get_summary = lambda: {}
         w.model.project._wells[key] = ds
     w.model.project.set_active("WELL:W0", force=True)
-    w.tab_widget.setCurrentWidget(w.rock_tab)
+    w.workspace.open("rock")
     w.rock_tab.update_display()
     qtbot.wait(30)
-    w._dirty_tabs.clear()
+    w.workspace.clear_dirty()
     return w
 
 
@@ -327,13 +327,13 @@ def test_burst_of_wells_changed_renders_once(qtbot, counters):
 
 def test_hidden_rock_tab_stays_untouched_until_shown(qtbot, counters):
     w = _window_on_rock_tab(qtbot)
-    w.tab_widget.setCurrentIndex(0)
+    w.workspace.open("qc")
     _reset(counters)
     w.model.project.wells_changed.emit()
     w.model.project.set_active("WELL:W2", force=True)
     qtbot.wait(30)
     assert counters["update"] == 0 and counters["figure"] == 0
-    w.tab_widget.setCurrentWidget(w.rock_tab)
+    w.workspace.open("rock")
     assert counters["update"] == 1
 
 

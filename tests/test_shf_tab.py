@@ -95,10 +95,10 @@ def _set_row(tab, row, fwl=None, water=None):
 
 # ---- tab wiring ---------------------------------------------------------------------------
 def test_tab_follows_rock_typing(window):
-    texts = [window.tab_widget.tabText(i) for i in range(window.tab_widget.count())]
+    texts = window.workspace.titles()
     assert texts.index("Saturation-Height") == texts.index("Rock Typing") + 1
-    assert window.tab_widget.widget(texts.index("Saturation-Height")) is window.shf_tab
-    assert window.shf_tab in window._lazy_tabs
+    assert window.workspace.widget(window.workspace.tool_ids()[texts.index("Saturation-Height")]) is window.shf_tab
+    assert window.workspace.is_lazy("shf")
 
 
 def test_enable_toggles_project_setting_and_asks_for_stale_check(window, qtbot):

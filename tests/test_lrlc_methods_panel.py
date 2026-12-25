@@ -124,7 +124,7 @@ def test_goto_target_opens_a_method(window, qtbot):  # noqa: F811
     _enable(window, qtbot)
     window._on_goto_target("lrlc.methods.variable_mn")
     tab = window.lrlc_tab
-    assert window.tab_widget.currentWidget() is tab
+    assert window.workspace.current_widget() is tab
     assert tab.panels.currentWidget() is tab.methods_panel
     assert tab.methods_panel.current_key == "variable_mn"
 
