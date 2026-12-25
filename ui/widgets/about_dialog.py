@@ -259,6 +259,18 @@ class AboutDialog(QDialog):
         history_group.layout().addWidget(history_label)
         content_layout.addWidget(history_group)
 
+        # Rendering in use (View > Rendering), for support questions
+        from ..rendering import rendering
+
+        render_group = self._create_info_section("Rendering")
+        self.rendering_label = QLabel(
+            f"Interactive log view: {rendering().describe()}. Other plots are drawn on the "
+            "processor.")
+        self.rendering_label.setWordWrap(True)
+        self.rendering_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        render_group.layout().addWidget(self.rendering_label)
+        content_layout.addWidget(render_group)
+
         # 2. Author Info (setelah history)
         author_group = self._create_info_section("Developed by:")
         author_text = (

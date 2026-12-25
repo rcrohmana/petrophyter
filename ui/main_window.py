@@ -53,6 +53,7 @@ from .parameters_window import PAGES, ParametersWindow
 from .workspace import TOOL_GROUPS, TOOLS, VIEW_TABBED, VIEW_WINDOWS, Workspace
 from .start_page import StartPage
 from .recent_files import add_recent, clear_recent, remove_recent
+from .rendering import AUTO, GPU, SOFTWARE, rendering
 from .data_browser import DataBrowserPanel
 from themes.tokens import METRICS
 from .widgets.load_summary_dialog import LoadSummaryDialog
@@ -613,6 +614,18 @@ class MainWindow(QMainWindow):
         add_recent(path, kind)
         self.start_page.refresh()
 
+    def _set_rendering(self, choice: str):
+        """View > Rendering. The status bar says what is in use, which can differ from what
+        was asked (GPU chosen on a PC without OpenGL)."""
+        rendering().set_choice(choice)
+        self.statusBar.showMessage(f"Rendering: {rendering().describe()}")
+
+    def _on_rendering_fell_back(self, reason: str):
+        self.show_banner(
+            "warning",
+            f"The log view had an OpenGL error ({reason}) and now draws in software. "
+            "Choose View → Rendering → Automatic to try the GPU again.")
+
     def _close_current_tool(self):
         current = self.workspace.current()
         if current is not None:
@@ -726,6 +739,20 @@ class MainWindow(QMainWindow):
         act("toggle_browser", "Data Browser", "panel-left", "Ctrl+B",
             self._toggle_browser, checkable=True)
         act("theme_light", "Light", "sun", None, lambda: self._set_theme("light"), checkable=True)
+        # View > Rendering: how the Interactive log view draws
+        render_group = QActionGroup(self)
+        render_group.setExclusive(True)
+        for key, text, icon, choice, tip in (
+                ("render_auto", "Automatic", "wand-sparkles", AUTO,
+                 "Use the GPU when one is found, software drawing otherwise"),
+                ("render_gpu", "GPU", "zap", GPU, "Draw the Interactive log view with OpenGL"),
+                ("render_software", "Software", "cpu", SOFTWARE,
+                 "Draw the Interactive log view on the processor")):
+            act(key, text, icon, None, lambda _=False, c=choice: self._set_rendering(c),
+                checkable=True)
+            self.actions_[key].setStatusTip(tip)
+            self.actions_[key].setChecked(rendering().choice() == choice)
+            render_group.addAction(self.actions_[key])
         act("theme_dark", "Dark", "moon", None, lambda: self._set_theme("dark"), checkable=True)
         act("user_guide", "User Guide", "book-open", None, self._open_user_guide)
         act("about", "About Petrophyter", "info", None, self._on_about_triggered)
@@ -845,6 +872,14 @@ class MainWindow(QMainWindow):
         self._window_list_sep = window_menu.addSeparator()
         self._window_list_actions = []
         window_menu.aboutToShow.connect(self._fill_window_list)
+        render_menu = view.addMenu("Rendering")
+        self._action_icons["render_menu"] = "monitor"
+        self.actions_["render_menu"] = render_menu.menuAction()
+        render_menu.menuAction().setIcon(get_icon("monitor"))
+        for key in ("render_auto", "render_gpu", "render_software"):
+            render_menu.addAction(self.actions_[key])
+        self._menus["rendering"] = render_menu
+        rendering().fell_back.connect(self._on_rendering_fell_back)
         theme_menu = view.addMenu("Theme")
         self._action_icons["theme_menu"] = "palette"
         self.actions_["theme_menu"] = theme_menu.menuAction()

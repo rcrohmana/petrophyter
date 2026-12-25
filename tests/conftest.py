@@ -45,6 +45,13 @@ def _isolated_qsettings(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _software_rendering(monkeypatch):
+    """The Interactive log view draws in software in every test, whatever GPU the PC has, so
+    the suite behaves the same everywhere. A test that wants another mode sets it itself."""
+    monkeypatch.setenv("PETROPHYTER_RENDERING", "software")
+
+
+@pytest.fixture(autouse=True)
 def _collect_garbage():
     """Free dead Qt widgets between tests.
 

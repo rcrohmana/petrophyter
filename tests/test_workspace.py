@@ -173,7 +173,7 @@ def test_classic_tabs_have_no_menu_entry_and_come_from_the_environment_only(qtbo
     window = MainWindow()
     qtbot.addWidget(window)
     assert "classic_tabs" not in window.actions_ and not window.workspace.is_classic()
-    assert [x.text() for x in window._menus["view"].actions() if x.text()] == ["Data Browser", "Theme"]
+    assert [x.text() for x in window._menus["view"].actions() if x.text()] == ["Data Browser", "Rendering", "Theme"]
     monkeypatch.setenv("PETROPHYTER_WORKSPACE", "tabs")
     assert classic_tabs_setting() is True
 

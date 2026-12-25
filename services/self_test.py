@@ -361,11 +361,14 @@ def step_window() -> str:
         window.show()
         app.processEvents()
         platform = app.platformName()
+        from ui.rendering import rendering
+
+        mode = rendering().describe()
         window.close()
         app.processEvents()
         window.deleteLater()
         app.processEvents()
-        return f"main window built on the '{platform}' platform"
+        return f"main window built on the '{platform}' platform; rendering: {mode}"
     finally:
         shutil.rmtree(settings_dir, ignore_errors=True)
 

@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QPen
 
 from themes.colors import get_plot_chrome, get_plot_color, get_rock_type_color
@@ -27,6 +27,8 @@ from themes.icon_loader import get_icon
 from themes.tokens import PLOT_COLORS
 
 from . import track_specs as ts
+from .lod import buckets_for, covered_window, envelope, rises
+from ..rendering import rendering
 
 try:
     import pyqtgraph as pg
@@ -38,7 +40,57 @@ except Exception as e:
     pg = None
 
 
+def _guard_gl_paint():
+    """Report an OpenGL error raised while a curve is drawn, instead of an empty track.
+
+    pyqtgraph catches an exception in a paint call and only prints it, so a curve that fails
+    in OpenGL is silently missing. Here the failure is handed to ``rendering().fall_back``,
+    which switches the session to software drawing.
+    """
+    original = pg.PlotCurveItem.paintGL
+    if getattr(original, "_petrophyter_guard", False):
+        return
+
+    def paintGL(self, painter, option, widget):
+        try:
+            return original(self, painter, option, widget)
+        except Exception as error:
+            try:
+                painter.endNativePainting()
+            except Exception:
+                pass
+            reason = type(error).__name__
+            QTimer.singleShot(0, lambda: rendering().fall_back(reason))
+
+    paintGL._petrophyter_guard = True
+    pg.PlotCurveItem.paintGL = paintGL
+
+
 if HAS_PYQTGRAPH:
+    _guard_gl_paint()
+
+    class _Extent(pg.GraphicsObject):
+        """Draws nothing; tells a track's auto-range how far its full curves reach."""
+
+        def __init__(self, x_low, x_high, y_low, y_high):
+            super().__init__()
+            self._bounds = ((x_low, x_high), (y_low, y_high))
+            self.setFlag(self.GraphicsItemFlag.ItemHasNoContents, True)
+
+        def dataBounds(self, axis, frac=1.0, orthoRange=None):
+            return self._bounds[axis]
+
+        def pixelPadding(self):
+            return 0
+
+        def boundingRect(self):
+            from PyQt6.QtCore import QRectF
+
+            (x0, x1), (y0, y1) = self._bounds
+            return QRectF(x0, y0, x1 - x0, y1 - y0)
+
+        def paint(self, *args):
+            pass
 
     class RealValueAxis(pg.AxisItem):
         """Axis of a normalised track whose ticks read in real curve values.
@@ -170,6 +222,11 @@ class InteractiveLogPlot(QWidget):
         self.rt_margin_min = 0.05  # bands with RT_MARGIN below this are drawn faded
         self.rt_count = None  # number of rock types in the definitions (ramp spacing)
         self._rt_source = None  # (depth, source text array) for the crosshair readout
+        self._full = {}  # curve name -> (drawn values, depth) at full resolution
+        self._widths = {}  # curve name -> pen width as specified
+        self._depth_span = 0.0
+        self._depth_rises = False
+        self._lod_state = None  # (buckets, covered low, covered high, span) of what is drawn
 
         self._setup_ui()
         self.refresh_theme()
@@ -192,17 +249,22 @@ class InteractiveLogPlot(QWidget):
             layout.addWidget(fallback_label)
             return
 
-        # Configure pyqtgraph for optimal performance
-        pg.setConfigOptions(
-            antialias=True,
-            useOpenGL=True,  # GPU acceleration (Radeon 880M compatible)
-            enableExperimental=True,  # Experimental optimizations
-        )
+        # With an OpenGL viewport, pyqtgraph draws curves through its own OpenGL path only
+        # when this option is on; with a plain viewport the option changes nothing.
+        # Views start with a plain viewport; set_gpu gives this one an OpenGL viewport.
+        pg.setConfigOptions(useOpenGL=False, enableExperimental=True)
 
         # =====================================================================
         # PLOT AREA
         # =====================================================================
         self.graphics_layout = pg.GraphicsLayoutWidget()
+        self._gpu = False
+        self._lod_timer = QTimer(self)
+        self._lod_timer.setSingleShot(True)
+        self._lod_timer.setInterval(0)
+        self._lod_timer.timeout.connect(self._apply_lod)
+        self.set_gpu(rendering().use_gpu())
+        rendering().changed.connect(self.set_gpu)
         self.graphics_layout.setBackground(self._chrome["figure"])
         # Add bottom margin so axis labels don't get cut off by controls bar
         self.graphics_layout.ci.layout.setContentsMargins(0, 0, 0, 25)
@@ -242,6 +304,65 @@ class InteractiveLogPlot(QWidget):
         controls_layout.addWidget(self.reset_btn)
 
         layout.addWidget(controls)
+
+    def set_gpu(self, gpu: bool):
+        """Draw through OpenGL or with the raster painter. Curves are antialiased only on the
+        GPU: in software, smooth 1.5 px lines cost about ten times as much as plain ones."""
+        gpu = bool(gpu)
+        if gpu != self._gpu:
+            self._gpu = gpu
+            self.graphics_layout.useOpenGL(gpu)         # a new viewport
+        self.graphics_layout.setAntialiasing(gpu)
+        self._fit_pens()
+        self.graphics_layout.viewport().update()
+
+    def _fit_pens(self):
+        """Curve lines for the drawing mode: as specified and smooth on the GPU; one pixel
+        wide and not smoothed in software, where wider or smooth lines cost several times
+        as much."""
+        for name in self._full:
+            item = self.curve_items.get(name)
+            if item is None:
+                continue
+            pen = pg.mkPen(item.opts["pen"])
+            pen.setWidthF(self._widths.get(name, 1.5) if self._gpu else 1.0)
+            item.opts["antialias"] = self._gpu
+            item.setPen(pen)
+
+    def uses_gpu(self) -> bool:
+        return self._gpu
+
+    def _schedule_lod(self, *_):
+        self._lod_timer.start()
+
+    def _apply_lod(self):
+        """Draw each curve with the samples near the visible depths, and no more points than
+        the track can show at this zoom. The full curves stay in ``_full``; the readout under
+        the pointer reads ``curves_data``, so it is exact at any zoom."""
+        if not self._full or not self.plot_widgets:
+            return
+        box = self.plot_widgets[0].getViewBox()
+        low, high = sorted(box.viewRange()[1])
+        rows = max(1, int(box.height()))
+        if self._depth_rises:
+            depth = next(iter(self._full.values()))[1]
+            start, stop, covered_low, covered_high = covered_window(depth, low, high)
+            drawn_span = float(depth[stop - 1] - depth[start]) if stop - start > 1 else 0.0
+            fraction = (high - low) / drawn_span if drawn_span > 0 else 1.0
+            buckets = buckets_for(rows, fraction)          # over the samples that are drawn
+        else:
+            start, stop, covered_low, covered_high = 0, None, -np.inf, np.inf
+            fraction = (high - low) / self._depth_span if self._depth_span > 0 else 1.0
+            buckets = buckets_for(rows, fraction)
+        drawn = self._lod_state
+        if (drawn is not None and drawn[0] == buckets and drawn[1] <= low and high <= drawn[2]
+                and (high - low) * 2 > drawn[3]):
+            return                                         # still inside what is drawn
+        self._lod_state = (buckets, covered_low, covered_high, high - low)
+        for name, (values, depth) in self._full.items():
+            item = self.curve_items.get(name)
+            if item is not None:
+                item.setData(*envelope(values[start:stop], depth[start:stop], buckets))
 
     def refresh_theme(self):
         """Apply theme-aware plot chrome while keeping curve colors stable."""
@@ -284,6 +405,7 @@ class InteractiveLogPlot(QWidget):
         for curve_name, curve_item in self.curve_items.items():
             if curve_name in CURVE_COLORS or curve_name == "RT":
                 curve_item.setPen(_curve_pen(curve_name, curve_name in self._dashed))
+        self._fit_pens()
 
     def _create_tracks(self):
         """Create the plot tracks."""
@@ -360,6 +482,11 @@ class InteractiveLogPlot(QWidget):
 
                 # Connect zoom/pan to emit depth_changed
                 plot.getViewBox().sigRangeChanged.connect(self._on_view_range_changed)
+                # Bound methods, not lambdas: a lambda holding ``self`` makes a reference
+                # cycle with the view, and the collector then clears the plot items in an
+                # order Qt does not survive quietly.
+                plot.getViewBox().sigRangeChanged.connect(self._schedule_lod)
+                plot.getViewBox().sigResized.connect(self._schedule_lod)
 
             if i == self.RT_TRACK:
                 plot.setVisible(False)  # until a result with ROCK_TYPE is plotted
@@ -613,8 +740,11 @@ class InteractiveLogPlot(QWidget):
                 pen = pg.mkPen(color, width=width, style=style)
                 if dashed:
                     self._dashed.add(curve_name)
-                curve_item = plot.plot(curve_data, depth, pen=pen, name=label)
+                curve_item = plot.plot(curve_data, depth, pen=pen, name=label,
+                                       antialias=self._gpu)
                 self.curve_items[curve_name] = curve_item
+                self._full[curve_name] = (curve_data, np.asarray(depth, dtype=float))
+                self._widths[curve_name] = width
 
             self._apply_track_axes(plot, axes_used)
 
@@ -637,6 +767,25 @@ class InteractiveLogPlot(QWidget):
             self.curves_data["HAFWL"] = (depth, data["HAFWL"].values)
             self.curve_units["HAFWL"] = "ft"
             self.curve_labels["HAFWL"] = "HAFWL"
+
+        finite = np.asarray(depth, dtype=float)
+        finite = finite[np.isfinite(finite)]
+        self._depth_span = float(finite.max() - finite.min()) if len(finite) else 0.0
+        self._depth_rises = rises(depth)
+        self._lod_state = None
+        if len(finite):
+            # The drawn curves are cut to the visible depths, so each track gets an item that
+            # tells auto-range how far the full curves reach.
+            for track_idx, plot in enumerate(self.plot_widgets):
+                reach = [v for name, (v, _d) in self._full.items()
+                         if self.curve_items[name].getViewBox() is plot.getViewBox()]
+                reach = np.concatenate(reach) if reach else np.array([])
+                reach = reach[np.isfinite(reach)]
+                if len(reach):
+                    plot.addItem(_Extent(float(reach.min()), float(reach.max()),
+                                         float(finite.min()), float(finite.max())))
+        self._fit_pens()
+        self._lod_timer.start()
 
         # Auto-range Y only on first track (others are linked)
         if self.plot_widgets:
@@ -855,6 +1004,9 @@ class InteractiveLogPlot(QWidget):
             plot.hideAxis("top")
         self.curves_data.clear()
         self.curve_items.clear()
+        self._full.clear()
+        self._widths.clear()
+        self._lod_state = None
         self.curve_units.clear()
         self.curve_labels.clear()
         self._dashed.clear()

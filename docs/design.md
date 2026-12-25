@@ -370,7 +370,8 @@ user choice.
   Correction..., Radial Invasion Correction..., Rt Deconvolution... (v1.14.0, opens the
   Remediation page `decon`), a separator and the checkable Shoulder-bed Guard. Menus list only
   entries that exist; there are no disabled placeholders.
-- View: Data Browser, Theme.
+- View: Data Browser, the Rendering submenu (`monitor`: Automatic `wand-sparkles`, GPU `zap`,
+  Software `cpu`, exclusive), Theme.
 - Window: Tabbed View (`panel-top`) and Sub-window View (`app-window`), exclusive; Tile
   (`layout-grid`) and Cascade (`copy`), enabled in sub-window view; Close (`x`, `Ctrl+W`) and
   Close All (`circle-x`); then the open tools, the open one ticked, filled when the menu opens.
@@ -467,6 +468,20 @@ user choice.
   does not raise the session version.
 - **Windows keep their place** when a tool is closed or reopened and when the view changes;
   they are tiled only the first time the sub-window view is used.
+- **Rendering** (`ui/rendering.py`). One probe per session creates an OpenGL context off
+  screen and classifies what answers: a GPU, an OpenGL that runs on the processor (by its
+  renderer name, or a version under 2.0), or none; a failure of the probe is "none". The
+  Interactive log view gets an OpenGL viewport only when `rendering().use_gpu()`; it follows
+  `changed` at run time. A curve that raises in pyqtgraph's OpenGL paint calls
+  `fall_back`, which makes the session software and shows one warning banner. On the GPU
+  curves keep their specified width and are antialiased; in software they are 1 px and not
+  antialiased. The tests draw in software (`PETROPHYTER_RENDERING=software` in conftest).
+- **Fewer points** (`ui/widgets/lod.py`). pyqtgraph's own clip-to-view and downsampling work
+  along x and assume sorted x, so they do not fit a depth-vertical track. The log view keeps
+  the full curves, draws the samples of the visible span plus one span each side, and
+  reduces them to the lowest and highest value per pixel row. An item without content tells
+  auto-range how far the full curves reach. Flag shading and the rock-type bands are not
+  reduced.
 - **Start page** (`ui/start_page.py`): shown in place of the tools while the project has no
   well. A centred column, 320 to 560 px: heading, one muted sentence, the default buttons
   Open LAS File(s)... (`folder-open`) and Load Session... (`folder-input`), the recent files
@@ -528,6 +543,7 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `sigma` | Results node, computed curves; Interpretation > Machine Learning |
 | `circle-check`, `calculator`, `spline`, `crosshair`, `mountain`, `file-text`, `percent`, `download` | Interpretation > Data QC, Petrophysics, Log Display, Diagnostics, Rock Typing, Summary, Uncertainty; File > Export |
 | `sun`, `moon` | Theme menu items |
+| `monitor`, `wand-sparkles`, `zap`, `cpu` | View > Rendering and its three choices |
 | `panel-left` | View > Data Browser |
 | `sliders-horizontal` | Parameters toolbar button; matplotlib "tune" |
 | `book-open` | User Guide; Help > Scientific References |
