@@ -213,6 +213,7 @@ def test_controls_need_no_horizontal_scrollbar(qtbot, tab):
     tab.resize(1400, 900)
     tab.show()
     _fit_and_apply(qtbot, tab)
+    tab.settings_fold.set_expanded(True)        # the widest rows are in the fold section
     qtbot.wait(50)
     assert tab.page_scroll.horizontalScrollBar().maximum() == 0
     controls = tab.fit_button.parentWidget()

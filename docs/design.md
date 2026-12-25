@@ -86,6 +86,7 @@ underline, selection, focus, ghost links, and the info banner.
 |---|---|
 | `SPACING` xxs / xs / sm / md / lg / xl / xxl | 2 / 4 / 8 / 12 / 16 / 24 / 32 px |
 | `table_row_height` | 26 px |
+| `window_min_width` x `window_min_height` | 1100 x 700 px |
 | `radius` | 3 px (the only radius) |
 | `control_height` | 26 px |
 | `toolbar_height` | 34 px |
@@ -182,12 +183,12 @@ Two ways to fold, by what is folded:
   at first. Its header counts the values that differ from the defaults, and the owner opens
   it when the count is not zero or when it needs attention, so no setting is hidden
   (Saturation-Height: Fluids and interfacial tension; LRLC Screening: Indicators, Curves;
-  Machine Learning: Advanced).
+  Rock Typing: Settings; Machine Learning: Advanced).
 - **Sections of a report**: `SectionBox.set_foldable(key)`. A click on the title folds the
   section to its title line (mark before the title: right when folded, down when open);
   the state is kept in the settings under `ui/folded/<key>`. The body is clipped, not
-  hidden, so code that fills it is not affected (every section of Summary and
-  Diagnostics).
+  hidden, so code that fills it is not affected (every section of Data QC,
+  Petrophysics, Diagnostics and Summary).
 
 **The primary action is in view.** At the minimum size of its window
 (`Tool.min_size`), the primary action of a tool is seen without scrolling: the action
@@ -490,6 +491,11 @@ user choice.
 - A lazy tool is redrawn when it is dirty and visible. Visible means: its sub-window is shown,
   not minimised and, in tabbed view, it is the open tool.
 - Choosing a tab does not move the keyboard focus into the tool.
+- **The main window** is at least `window_min_width` x `window_min_height` (1100 x 700), so
+  it fits a 1366 x 768 screen; a tool that needs more than its share scrolls or folds
+  (section 4.4). LAS files dropped anywhere on the window are opened as File > Open LAS
+  File(s) opens them (`MainWindow.dropEvent`); a drag without a `.las` file, or one made
+  while Open is disabled, is refused.
 - **Only what the user opens is open.** A new workspace opens `DEFAULT_OPEN` (Data QC); a
   tool that is not open has no tab and no window. This keeps the sub-window view free of
   windows below the fold that the user never asked for. A saved layout brings back the

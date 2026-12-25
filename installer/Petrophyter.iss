@@ -20,8 +20,8 @@
 ; -----------------------------------------------------------------------------
 #define AppId           "{{978A90D9-EDFB-4F2E-AB78-840138C1574F}"
 #define AppName         "Petrophyter"
-#define AppVersion      "2.0.0 (Build 20261225)"
-#define AppVersionFile  "2.0.0_Build20261225"
+#define AppVersion      "2.1.0 (Build 20261225)"
+#define AppVersionFile  "2.1.0_Build20261225"
 #define AppPublisher    "Petrophysics TAU Research Group"
 #define AppURL          "https://github.com/rcrohmana/petrophyter"
 #define AppExeName      "Petrophyter.exe"

@@ -107,10 +107,10 @@ def test_a_section_folds_to_its_title_and_remembers_it(qtbot):
     assert not plain.is_folded() and plain.title() == "PLAIN"
 
 
-def test_summary_and_diagnostics_sections_fold(qtbot):
+def test_report_sections_fold(qtbot):
     w = MainWindow()
     qtbot.addWidget(w, before_close_func=lambda w: w._set_busy(None))
-    for tab in (w.summary_tab, w.diag_tab):
+    for tab in (w.summary_tab, w.diag_tab, w.qc_tab, w.petro_tab):
         boxes = tab.findChildren(SectionBox)
         top = [b for b in boxes if not isinstance(b.parentWidget(), SectionBox)]
         assert top and all(b.is_foldable() for b in top), type(tab).__name__
@@ -173,3 +173,39 @@ def test_primary_action_is_seen_at_the_minimum_size(qtbot, tool_id):
     for button in buttons:
         seen = button.visibleRegion().boundingRect()
         assert seen.size() == button.size(), (button.text(), seen, button.size())
+
+
+def test_rock_typing_settings_fold_and_count_what_differs(qtbot):
+    w = MainWindow()
+    qtbot.addWidget(w, before_close_func=lambda w: w._set_busy(None))
+    tab = w.rock_tab
+    fold = tab.settings_fold
+    assert not fold.is_expanded() and fold.changed_count() == 0
+    assert fold.body.isAncestorOf(tab.r35_check) and fold.body.isAncestorOf(tab.min_phie_spin)
+    tab.r35_check.setChecked(not tab.r35_check.isChecked())
+    assert fold.changed_count() == 1 and fold.is_expanded()       # nothing changed is hidden
+    assert fold.header_text() == "Settings (1 changed)"
+
+
+def test_lrlc_screening_needs_no_sideways_scroll_at_the_minimum_width(qtbot):
+    w = MainWindow()
+    qtbot.addWidget(w, before_close_func=lambda w: w._set_busy(None))
+    if w.workspace.is_classic():
+        pytest.skip("the classic tab presentation has no tool windows")
+    box = w.lrlc_tab.screening_box
+    assert box.compact and box.title_label.wordWrap() and box.citations.wordWrap()
+    w.resize(1500, 900)
+    w.show()
+    qtbot.waitExposed(w)
+    ws = w.workspace
+    ws.set_view(VIEW_WINDOWS)
+    ws.close_all()
+    ws.open("lrlc")
+    ws._windows["lrlc"].setGeometry(QRect(0, 0, *TOOL_BY_ID["lrlc"].min_size))
+    qtbot.wait(150)
+    # The test font differs from the application's, so no pixel width is compared here: the
+    # row that could not narrow (title, citations and link on one line) is gone.
+    assert box.title_label.parentWidget() is box
+    rows = [box.layout().itemAt(i).layout() for i in range(box.layout().count())]
+    link_row = next(r for r in rows if r is not None and r.indexOf(box.link) >= 0)
+    assert link_row.indexOf(box.title_label) < 0 and link_row.indexOf(box.citations) >= 0

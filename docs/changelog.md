@@ -2,7 +2,32 @@
 
 # Version History
 
-## v2.0.0 (Build 20261225) — Current Release
+## v2.1.0 (Build 20261225) — Current Release
+
+See the [release notes](releases/v2.1.0.md) for details. The interface is reworked; the calculations are
+those of v2.0.0, with **one setting changed**: the LRLC screening is part of every run.
+
+- **Workspace of tool windows**: the tools are opened from the **Interpretation** menu (Export from
+  **File**), shown one at a time in tabs or side by side as windows (**Window → Sub-window View**, **Tile**,
+  **Cascade**), closed and opened again; the layout is remembered and saved in the session.
+- **Menu bar in the order of the work**: File, Parameters, Run, Interpretation, View, Window, Help.
+- **Start page** with the recent files while no well is loaded; LAS files can be dropped on the window.
+- **Draggable divider** between the Data Browser and the workspace.
+- **Rendering**: the Interactive log view draws with the GPU where one answers and in software otherwise
+  (**View → Rendering**); long wells are drawn with fewer points. `--rendering-probe` reports the choice.
+- **Reasons and links**: a disabled action says why beside the button, with a link to where the missing
+  thing is loaded or set; **Go to** on a run issue leads to the place that settles it.
+- **One vocabulary**: **Apply** for every write to the project, **Out of date** for every stale result.
+- **Fewer message boxes**: prerequisite notes go to the banner, which keeps its last ten messages.
+- **LRLC Remediation** writes each change as it is made.
+- **LRLC screening always on**: every run adds `BVW`, `WATER_FREE_FLAG`, `LRLC_SCORE` and `LRLC_FLAG`; no
+  other result changes. Wells of a session saved with LRLC off show as out of date once.
+- **Denser forms**: the primary action of each tool is in view at the smallest size of its window; seldom
+  used settings and report sections fold; one look for section titles and tables; one spelling of each unit
+  (`ohm.m`, `µs/ft`, `°F`).
+- **Minimum window size** 1100 x 700 (was 1400 x 900).
+
+## v2.0.0 (Build 20261225)
 
 See the [release notes](releases/v2.0.0.md) for details. Machine learning arrives as three optional tools.
 A project that uses none of them calculates as in v1.15.0, with **two run messages changed** (two counts

@@ -90,13 +90,14 @@ class MethodReferenceBox(SectionBox):
         self.link.clicked.connect(self.open_methods)
 
         if compact:
-            self.title_label.setWordWrap(False)
+            # The title on its own line and the citations beside the link, both wrapping:
+            # nothing here sets a minimum width, so the box narrows with its window.
             self.equation_view.hide()
+            layout.addWidget(self.title_label)
             row = QHBoxLayout()
             row.setSpacing(SP["md"])
-            row.addWidget(self.title_label)
             row.addWidget(self.citations, 1)
-            row.addWidget(self.link)
+            row.addWidget(self.link, 0, Qt.AlignmentFlag.AlignTop)
             layout.addLayout(row)
             layout.addWidget(self.equation)
             return

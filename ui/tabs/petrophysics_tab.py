@@ -50,6 +50,7 @@ class PetrophysicsTab(QWidget):
         # DATA-DRIVEN PARAMETERS
         # =====================================================================
         params_group = SectionBox("Data-Driven Parameters")
+        params_group.set_foldable("petro.data_driven_parameters")
         params_layout = QHBoxLayout(params_group)
 
         self.info_strip = InfoStrip()
@@ -72,6 +73,7 @@ class PetrophysicsTab(QWidget):
         # RESULTS TABLE (simple like QC tab)
         # =====================================================================
         results_group = SectionBox("Calculated Results Preview")
+        results_group.set_foldable("petro.calculated_results_preview")
         results_layout = QVBoxLayout(results_group)
 
         # Filter controls
@@ -127,6 +129,7 @@ class PetrophysicsTab(QWidget):
         # PROPERTY DISTRIBUTIONS (2 rows x 2 cols)
         # =====================================================================
         dist_group = SectionBox("Property Distributions")
+        dist_group.set_foldable("petro.property_distributions")
         dist_group.setMinimumHeight(500)
         dist_layout = QGridLayout(dist_group)
 

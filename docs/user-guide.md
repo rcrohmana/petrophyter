@@ -31,10 +31,14 @@ The main window has five areas:
 - **Menu bar.** From left to right, in the order of the work: **File** (open data, save and load a session, export), **Parameters** (the Parameters window and its pages), **Run** (run and stop the analysis and the Monte Carlo), **Interpretation** (the tools, see [The Interpretation menu](#the-interpretation-menu)), **View**, **Window** (how the tools are laid out, see [The Window menu](#the-window-menu)), and **Help**. **Help → Scientific References…** lists the literature behind the methods.
 - **Main toolbar.** Four controls on the left: **Open LAS File(s)…**, **Save Session…**, **Parameters Window**, and **Run Analysis**, plus **Run All Wells** once two or more wells are loaded. On the right, a well selector appears once two or more wells are loaded, next to a well indicator that shows a status dot and a summary of the active well such as `Well name · 12,345 rows · 18 curves`, or `No data loaded`.
 - **Data Browser.** A read-only tree on the left that summarizes the loaded well. See [What the Data Browser shows](#what-the-data-browser-shows).
-- **Workspace.** The central area shows the tools as eleven tabs: **Data QC**, **Petrophysics**, **Log Display**, **Diagnostics**, **Rock Typing**, **Saturation-Height**, **LRLC Workbench**, **Machine Learning**, **Summary**, **Uncertainty**, and **Export**. Click a tab, or open a tool from the **Interpretation** menu. A notification banner appears above the tabs when there is something to report.
+- **Workspace.** The central area shows the tools you have opened: **Data QC**, **Petrophysics**, **Log Display**, **Diagnostics**, **Rock Typing**, **Saturation-Height**, **LRLC Workbench**, **Machine Learning**, **Summary**, **Uncertainty**, and **Export**. Open a tool from the **Interpretation** menu (Export from **File**) or by its shortcut; the open tools are shown one at a time in tabs, or side by side as windows (see [The Window menu](#the-window-menu)). A notification banner appears above the workspace when there is something to report. The divider between the Data Browser and the workspace can be dragged.
 - **Status bar.** The left side shows the latest message. The right side holds the out-of-date label, a progress bar, and the QC chip. See [Running the analysis](#running-the-analysis).
 
 Parameters are not part of the main window. They live in the separate [Parameters window](#the-parameters-window).
+
+The main window can be made as small as 1100 x 700, so it fits a 1366 x 768 screen. Below the size a tool needs, the tool scrolls.
+
+![The main window with the Log Display tool in the tabbed view](images/petrophyter-main-window.png)
 
 ### The Interpretation menu
 
@@ -56,11 +60,11 @@ The menu lists the tools in three groups, each with a shortcut. **Export** is a 
 
 Under **LRLC Workbench**, the submenu **LRLC Panels** opens the workbench on one of its panels: **LRLC Screening…** (`Ctrl+L`), **Rt Cutoff Overlay…**, **Variable m/n…**, the four Rt corrections, and the **Shoulder-bed Guard (laminated zones)** switch.
 
-The digits follow the order of the tabs. Choosing a tool shows it in the workspace; the tool keeps what it showed before.
+The digits follow the order of the tools. Choosing a tool shows it in the workspace; the tool keeps what it showed before.
 
 ### The Window menu
 
-Only the tools you open are open. A new workspace starts with **Data QC**; open the others from the **Interpretation** menu (or **File → Export**), by their shortcuts, or through a link that leads to them. In **Summary** and **Diagnostics**, a click on the title of a section folds it to one line, and a second click opens it; the application remembers which sections you folded. In sub-window view a tool that you open is always placed where you see it: at the top left corner when the workspace is empty, and otherwise inside the visible part of the workspace if its last place lies outside it.
+Only the tools you open are open. A new workspace starts with **Data QC**; open the others from the **Interpretation** menu (or **File → Export**), by their shortcuts, or through a link that leads to them. In **Data QC**, **Petrophysics**, **Diagnostics** and **Summary**, a click on the title of a section folds it to one line, and a second click opens it; the application remembers which sections you folded. In sub-window view a tool that you open is always placed where you see it: at the top left corner when the workspace is empty, and otherwise inside the visible part of the workspace if its last place lies outside it.
 
 The workspace shows the open tools in one of two views:
 
@@ -72,6 +76,8 @@ In Sub-window View, **Tile** lays the open windows out in rows that fill the wor
 **Close** (`Ctrl+W`) closes the open tool and **Close All** closes every tool. A tool is also closed with the **×** on its tab (Tabbed View) or on its title bar (Sub-window View). A closed tool keeps what it showed: open it again from the **Interpretation** menu (or **File → Export**), by its shortcut, or by any link that leads to it, and it returns to its place. The end of the menu lists the open tools; the ticked one is the open tool.
 
 One well is active for all tools, whichever view is used.
+
+![Sub-window View: Petrophysics above Log Display, tiled](images/petrophyter-tool-windows.png)
 
 **The layout is remembered.** The view, the tools that are open, the open tool and the position and size of each window are kept when Petrophyter closes and come back at the next start. They are also saved in the session file, so a project reopens with its windows; a session saved by an earlier version has no layout and leaves the windows as they are.
 
@@ -99,7 +105,7 @@ A button that cannot be used yet says why in a line beside or below it, without 
 
 ### Opening LAS files
 
-Use **File → Open LAS File(s)…** (or the **Open LAS File(s)…** toolbar button) and select one or more `.las` files.
+Use **File → Open LAS File(s)…** (or the **Open LAS File(s)…** toolbar button) and select one or more `.las` files, or drag the files from the file manager and drop them on the Petrophyter window. Dropped files are opened in the same way; files of another type in the same drag are left out, and nothing is accepted while an analysis is running.
 
 - **One file** loads directly as one well. Curves are detected and mapped automatically, common NULL values such as `-999.25` and `-9999` are replaced with NaN, and the depth unit (feet or meters) is detected. If the depth unit is ambiguous, or a curve unit was converted or could not be recognized, a warning banner lists it.
 - **Two or more files** are read in the background and then open the [Load Summary](#load-summary-several-files-several-wells), where you decide which files belong to the same well.

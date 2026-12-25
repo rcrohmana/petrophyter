@@ -224,7 +224,9 @@ class MainWindow(QMainWindow):
         # Set window properties
         self.setWindowTitle("Petrophyter")
 
-        self.setMinimumSize(1400, 900)
+        # Fits a 1366 x 768 screen with the task bar; the tools scroll or fold below that.
+        self.setMinimumSize(METRICS["window_min_width"], METRICS["window_min_height"])
+        self.setAcceptDrops(True)                # LAS files dropped on the window are opened
         self._restore_ui_state()
         self._refresh_run_action()      # the toolbar says from the start why Run is off
 
@@ -487,6 +489,38 @@ class MainWindow(QMainWindow):
         """Switch theme through the theme manager (if any)."""
         if self.theme_manager:
             self.theme_manager.set_theme(name)
+
+    # ------------------------------------------------------------ drag and drop
+    @staticmethod
+    def _dropped_las_files(mime) -> list:
+        """The local ``.las`` files of a drag, in the order they were dragged."""
+        if mime is None or not mime.hasUrls():
+            return []
+        paths = [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
+        return [p for p in paths if p.lower().endswith(".las")]
+
+    def _can_open_dropped(self) -> bool:
+        action = self.actions_.get("open_las")
+        return action is not None and action.isEnabled()
+
+    def dragEnterEvent(self, event):                     # noqa: N802 (Qt name)
+        if self._dropped_las_files(event.mimeData()) and self._can_open_dropped():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):                      # noqa: N802 (Qt name)
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):                          # noqa: N802 (Qt name)
+        """Open the dropped LAS files exactly as File > Open LAS File(s) does. Other files in
+        the same drag are left out; while an analysis runs nothing is accepted."""
+        files = self._dropped_las_files(event.mimeData())
+        if not files or not self._can_open_dropped():
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self._on_las_files_selected(files)
 
     def _open_las_dialog(self):
         """Open LAS file dialog."""

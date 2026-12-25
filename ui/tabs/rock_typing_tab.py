@@ -41,6 +41,7 @@ from themes.helpers import set_status
 from ..widgets.plot_widget import PlotWidget
 from ..widgets.reason_line import ReasonLine
 from ..widgets.table_model import PandasTableModel
+from ui.widgets.fold_section import FoldSection
 from ui.widgets.section import SectionBox, section_label
 from ui.widgets.tables import style_table
 
@@ -260,14 +261,17 @@ class RockTypingTab(QWidget):
         self.run_all_button.clicked.connect(self.run_all_requested.emit)
         v.addWidget(self.run_all_button)
 
-        section("Settings")
+        # Seldom changed, so folded at first; the header counts what differs from the defaults
+        # and the section opens by itself then.
+        self.settings_fold = FoldSection("Settings")
+        sv = self.settings_fold.body_layout
         self.reservoir_check = QCheckBox("Reservoir only (gross sand)")
         self.core_labels_check = QCheckBox("Use core labels in the log")
         self.lorenz_check = QCheckBox("Lorenz coefficient and SMLP")
         self.r35_check = QCheckBox("Add R35 column")
         for w in (self.reservoir_check, self.core_labels_check, self.lorenz_check,
                   self.r35_check):
-            v.addWidget(w)
+            sv.addWidget(w)
         sg = QGridLayout()
         sg.addWidget(QLabel("Min PHIE"), 0, 0)
         self.min_phie_spin = QDoubleSpinBox()
@@ -287,7 +291,8 @@ class RockTypingTab(QWidget):
             spin.setSingleStep(0.05)
         self.ob_phi_spin.setToolTip("Applied to core porosity before RQI. Used by the next Fit.")
         self.ob_k_spin.setToolTip("Applied to core permeability before RQI. Used by the next Fit.")
-        v.addLayout(sg)
+        sv.addLayout(sg)
+        v.addWidget(self.settings_fold)
         v.addStretch(1)
 
         self._fill_controls(rt.DEFAULT_SETTINGS)
@@ -447,6 +452,23 @@ class RockTypingTab(QWidget):
             self.ob_k_spin.setValue(float(s["ob_k_factor"]))
         finally:
             self._updating = was
+        self._count_changed_settings()
+
+    SETTING_KEYS = ("reservoir_only", "use_core_labels", "lorenz", "r35_column", "min_phie",
+                    "ob_phi_factor", "ob_k_factor")
+
+    def _count_changed_settings(self):
+        """Show in the header of Settings how many values differ from the defaults."""
+        shown = (self.reservoir_check.isChecked(), self.core_labels_check.isChecked(),
+                 self.lorenz_check.isChecked(), self.r35_check.isChecked(),
+                 self.min_phie_spin.value(), self.ob_phi_spin.value(), self.ob_k_spin.value())
+        base = rt.DEFAULT_SETTINGS
+        changed = sum(1 for key, value in zip(self.SETTING_KEYS, shown)
+                      if (bool(base[key]) != value if isinstance(value, bool)
+                          else abs(float(base[key]) - value) > 1e-9))
+        self.settings_fold.set_changed_count(changed)
+        if changed:
+            self.settings_fold.set_expanded(True)
 
     def settings(self) -> dict:
         """Full settings dict: stored/default values overlaid with the controls."""
@@ -1258,6 +1280,7 @@ class RockTypingTab(QWidget):
         """A settings control changed. Display settings update the applied definitions."""
         if self._updating:
             return
+        self._count_changed_settings()
         stored = self._stored()
         if stored is not None and self._proposal is None:
             ui = self.settings()

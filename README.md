@@ -5,9 +5,9 @@
 ![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.5+-green.svg)
 ![License](https://img.shields.io/badge/License-Apache--2.0%20OR%20GPL--3.0-blue.svg)
-![Version](https://img.shields.io/badge/Version-2.0.0_(Build_20261225)-orange.svg)
+![Version](https://img.shields.io/badge/Version-2.1.0_(Build_20261225)-orange.svg)
 
-![Petrophyter main window with the interactive log display](docs/images/petrophyter-main-window.png)
+![Petrophyter main window: the Log Display tool in the tabbed view of the workspace](docs/images/petrophyter-main-window.png)
 
 ## Overview
 
@@ -15,6 +15,7 @@ Petrophyter is a PyQt6 desktop application for loading, analyzing, visualizing, 
 
 Key capabilities include:
 
+- A workspace of tool windows *(new in v2.1.0)*: open only the tools you need, one at a time in tabs or side by side as windows, with the layout remembered (see [The Window menu](docs/user-guide.md#the-window-menu))
 - LAS loading, automatic curve mapping, and intelligent multi-file merging
 - Multi-well projects: run every well in one click, with parameters set per project, well, and formation zone (including a, m, n, Rw, and Rsh)
 - Shale-volume, porosity, water-saturation, Swirr, and permeability calculations
@@ -119,7 +120,7 @@ See [Licensing](docs/licensing.md) for the detailed scope, commercial PyQt6 opti
 
 ## Citation
 
-Rohmana, R. C. (2026). *Petrophyter: An Application for Petrophysical Analysis* (Version 2.0.0) [Computer software]. Petrophysics TAU Research Group, Petroleum Engineering, Tanri Abeng University. Supported by GeoPangea Research Group (GPRG).
+Rohmana, R. C. (2026). *Petrophyter: An Application for Petrophysical Analysis* (Version 2.1.0) [Computer software]. Petrophysics TAU Research Group, Petroleum Engineering, Tanri Abeng University. Supported by GeoPangea Research Group (GPRG).
 
 ---
 

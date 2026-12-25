@@ -55,6 +55,7 @@ class QCTab(QWidget):
         curves_layout = QHBoxLayout()
 
         available_group = SectionBox("Available Curves")
+        available_group.set_foldable("qc.available_curves")
         available_layout = QVBoxLayout(available_group)
         self.available_label = QLabel("-")
         self.available_label.setWordWrap(True)
@@ -62,6 +63,7 @@ class QCTab(QWidget):
         curves_layout.addWidget(available_group)
 
         missing_group = SectionBox("Missing Required Curves")
+        missing_group.set_foldable("qc.missing_required_curves")
         missing_layout = QVBoxLayout(missing_group)
         self.missing_label = QLabel("-")
         self.missing_label.setWordWrap(True)
@@ -77,6 +79,7 @@ class QCTab(QWidget):
 
         # Curve Statistics (left)
         table_group = SectionBox("Curve Statistics")
+        table_group.set_foldable("qc.curve_statistics")
         table_layout = QVBoxLayout(table_group)
 
         self.qc_table = QTableView()
@@ -93,6 +96,7 @@ class QCTab(QWidget):
 
         # Formation Tops (right)
         self.tops_group = SectionBox("Formation Tops")
+        self.tops_group.set_foldable("qc.formation_tops")
         tops_layout = QVBoxLayout(self.tops_group)
 
         self.tops_table = QTableView()
@@ -131,6 +135,7 @@ class QCTab(QWidget):
         # MERGE REPORT (conditional)
         # =====================================================================
         self.merge_group = SectionBox("LAS Merge Report")
+        self.merge_group.set_foldable("qc.las_merge_report")
         merge_layout = QVBoxLayout(self.merge_group)
 
         self.merge_strip = InfoStrip()
@@ -154,6 +159,7 @@ class QCTab(QWidget):
         # TRIPLE COMBO LOG
         # =====================================================================
         log_group = SectionBox("Triple Combo Log (QC Preview)")
+        log_group.set_foldable("qc.triple_combo_log_qc_preview")
         log_layout = QVBoxLayout(log_group)
 
         self.triple_combo_plot = TripleComboPlot()

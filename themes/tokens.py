@@ -77,6 +77,8 @@ METRICS = {
     "radius": 3,
     "control_height": 26,
     "table_row_height": 26,      # every table (ui/widgets/tables.py)
+    "window_min_width": 1100,    # main window: fits a 1366 x 768 screen
+    "window_min_height": 700,
     "toolbar_height": 34,
     "panel_min_width": 220,      # Data Browser (spec §3.4)
     "panel_default_width": 300,
