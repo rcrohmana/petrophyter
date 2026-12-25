@@ -634,6 +634,8 @@ class DiagnosticsTab(QWidget):
 
             # Call update plot to show initial histogram
             self._update_phie_plot()
+        else:
+            self._clear_phie_section()
 
         # =====================================================================
         # WATER SATURATION VALIDATION
@@ -763,6 +765,8 @@ class DiagnosticsTab(QWidget):
 
             self.sw_hist.figure.tight_layout()
             self.sw_hist.canvas.draw()
+        else:
+            self._clear_sw_section()
 
         # =====================================================================
         # PERMEABILITY VALIDATION
@@ -819,6 +823,8 @@ class DiagnosticsTab(QWidget):
             else:
                 self.perm_warnings.setText("No permeability outliers detected")
                 set_status(self.perm_warnings, "success")
+        else:
+            self._clear_perm_section()
 
         # =====================================================================
         # NET PAY VALIDATION
@@ -854,6 +860,7 @@ class DiagnosticsTab(QWidget):
         if self.model.core_data is not None:
             self.core_group.setVisible(True)
             core = self.model.core_data
+            self._clear_core_validation()      # filled again below where the core matches
 
             # Summary metrics
             summary_core = core.get_summary()
@@ -1287,6 +1294,32 @@ class DiagnosticsTab(QWidget):
         stale = bool(self.model.calculated and active is not None and active.stale)
         self.shale_hint.setText("Current settings differ — Run to update" if stale else "")
 
+    # A section that the active well cannot fill is emptied, so it never shows the plots and
+    # tables of the well that was active before.
+    def _clear_phie_section(self):
+        self.phie_method_combo.clear()
+        self.phie_hist.clear()
+        self.phie_stats_model.set_dataframe(pd.DataFrame())
+        self.phie_warnings.setText("")
+
+    def _clear_sw_section(self):
+        self.sw_hist.clear()
+        self.sw_stats_model.set_dataframe(pd.DataFrame())
+
+    def _clear_perm_section(self):
+        self.perm_crossplot.clear()
+        self.perm_stats_model.set_dataframe(pd.DataFrame())
+        self.perm_warnings.setText("")
+
+    def _clear_core_validation(self):
+        self.core_por_crossplot.clear()
+        self.core_por_stats_model.set_dataframe(pd.DataFrame())
+        self.core_perm_crossplot.clear()
+        self.core_perm_stats_model.set_dataframe(pd.DataFrame())
+        self.core_phie_depth_plot.clear()
+        self.core_perm_depth_plot.clear()
+        self.core_warnings.setText("")
+
     def reset_ui(self):
         """Reset UI to fresh state for New Project."""
         self._show_run_issues([], has_run=False)
@@ -1298,14 +1331,10 @@ class DiagnosticsTab(QWidget):
         self.shale_warnings.setText("")
 
         # Reset porosity section
-        self.phie_method_combo.clear()
-        self.phie_hist.clear()
-        self.phie_stats_model.set_dataframe(pd.DataFrame())
-        self.phie_warnings.setText("")
+        self._clear_phie_section()
 
         # Reset Sw section
-        self.sw_hist.clear()
-        self.sw_stats_model.set_dataframe(pd.DataFrame())
+        self._clear_sw_section()
         self.sw_warnings.setText("")
         set_status(self.sw_warnings, None)
         self.sw_checks_model.set_checks([], set())
@@ -1315,9 +1344,7 @@ class DiagnosticsTab(QWidget):
         self.sw_checks_group.setVisible(False)
 
         # Reset permeability section
-        self.perm_crossplot.clear()
-        self.perm_stats_model.set_dataframe(pd.DataFrame())
-        self.perm_warnings.setText("")
+        self._clear_perm_section()
 
         # Reset net pay section
         self.pay_strip.set_value("net_pay", "- ft")
@@ -1329,13 +1356,7 @@ class DiagnosticsTab(QWidget):
         self.core_strip.set_value("samples", "-")
         self.core_strip.set_value("depth", "-")
         self.core_strip.set_value("props", "-")
-        self.core_por_crossplot.clear()
-        self.core_por_stats_model.set_dataframe(pd.DataFrame())
-        self.core_perm_crossplot.clear()
-        self.core_perm_stats_model.set_dataframe(pd.DataFrame())
-        self.core_phie_depth_plot.clear()
-        self.core_perm_depth_plot.clear()
-        self.core_warnings.setText("")
+        self._clear_core_validation()
         self.core_group.setVisible(False)
 
         # Show placeholder
