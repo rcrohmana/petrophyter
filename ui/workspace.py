@@ -547,7 +547,37 @@ class Workspace(QWidget):
         self.show_start_page(False)              # a tool that is asked for is shown
         self._show(tool_id)
         self._set_current(tool_id)
+        self._bring_into_view(tool_id)
         return widget
+
+    def _bring_into_view(self, tool_id: str):
+        """A tool that is asked for is seen: in sub-window view, a window that lies outside
+        the visible part of the workspace (below the fold, or where an earlier layout left
+        it) is moved to a free cascade place inside it."""
+        window = self._windows.get(tool_id)
+        if window is None or not self._windowed() or window.isMaximized():
+            return
+        if not self._mdi.isVisible():
+            return                                # nothing is on the screen to be seen
+        area = self._mdi.viewport().rect()
+        if area.width() < 50 or area.height() < 50:
+            return                                # not laid out yet
+        box = window.geometry()
+        if area.contains(box):
+            return
+        min_w, min_h = TOOL_BY_ID[tool_id].min_size
+        width = max(min_w, min(box.width(), area.width()))
+        height = max(min_h, min(box.height(), area.height()))
+        taken = {(w.x(), w.y()) for t, w in self._windows.items() if t != tool_id}
+        step = _FlatWindowStyle.TITLE_HEIGHT
+        x = y = 0
+        while (x, y) in taken and x + width + step <= area.width() \
+                and y + height + step <= area.height():
+            x += step
+            y += step
+        window.setGeometry(QRect(x, y, width, height))
+        self._geometry[tool_id] = window.geometry()
+        window.raise_()
 
     def is_open(self, tool_id: str) -> bool:
         """Whether the tool has a tab or a window. The classic tab widget shows every tool."""

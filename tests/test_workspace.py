@@ -736,3 +736,29 @@ def test_the_flat_window_style_belongs_to_the_application(mdi, qtbot):
     other = Workspace()
     qtbot.addWidget(other)
     assert other._frame_style is mdi._frame_style is style
+
+
+def test_a_tool_opened_in_sub_window_view_is_placed_where_it_is_seen(qtbot):
+    from PyQt6.QtCore import QRect
+
+    workspace = Workspace()
+    qtbot.addWidget(workspace)
+    for tool in TOOLS:
+        workspace.add_tool(tool.id, _Tool())
+    workspace.resize(1300, 800)
+    workspace.show()
+    qtbot.waitExposed(workspace)
+    workspace.set_view(VIEW_WINDOWS)
+    area = workspace._mdi.viewport().rect()
+    workspace._geometry["summary"] = QRect(0, 1880, 830, 400)   # left far below by an old layout
+    workspace.open("summary")
+    assert area.contains(workspace._windows["summary"].geometry())
+    workspace.open("lrlc")                                       # no place remembered
+    assert area.contains(workspace._windows["lrlc"].geometry())
+    places = {workspace._windows[t].pos() for t in ("qc", "summary", "lrlc")}
+    assert len({(p.x(), p.y()) for p in places}) == 3            # no window hides another's title
+    inside = QRect(200, 150, 780, 540)
+    workspace._windows["lrlc"].setGeometry(inside)               # a window in view stays put
+    workspace.open("qc")
+    workspace.open("lrlc")
+    assert workspace._windows["lrlc"].geometry() == inside
