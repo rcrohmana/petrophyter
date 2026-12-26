@@ -7,7 +7,7 @@
 ![License](https://img.shields.io/badge/License-Apache--2.0%20OR%20GPL--3.0-blue.svg)
 ![Version](https://img.shields.io/badge/Version-2.1.0_(Build_20261225)-orange.svg)
 
-![Petrophyter main window: the Log Display tool in the tabbed view of the workspace](docs/images/petrophyter-main-window.png)
+![Petrophyter main window: Data QC, Petrophysics, Log Display, Rock Typing, Diagnostics and Machine Learning open in the sub-window view of the workspace](docs/images/petrophyter-main-window.png)
 
 ## Overview
 

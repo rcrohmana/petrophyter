@@ -38,7 +38,7 @@ Parameters are not part of the main window. They live in the separate [Parameter
 
 The main window can be made as small as 1100 x 700, so it fits a 1366 x 768 screen. Below the size a tool needs, the tool scrolls.
 
-![The main window with the Log Display tool in the tabbed view](images/petrophyter-main-window.png)
+![The main window with six tools open in the sub-window view](images/petrophyter-main-window.png)
 
 ### The Interpretation menu
 
