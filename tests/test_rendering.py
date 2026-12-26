@@ -225,14 +225,16 @@ def test_an_opengl_error_in_a_curve_switches_the_session_to_software(qtbot, monk
     assert mode.use_gpu() and getattr(pg.PlotCurveItem.paintGL, "_petrophyter_guard", False)
     reasons = []
     mode.fell_back.connect(reasons.append)
-    painter = MagicMock()
-    curve = pg.PlotCurveItem([0.0, 1.0], [0.0, 1.0])
-    # No OpenGL context here, so pyqtgraph's own drawing raises; the guard must not.
-    pg.PlotCurveItem.paintGL(curve, painter, None, MagicMock())
-    qtbot.waitUntil(lambda: bool(reasons), timeout=2000)
-    assert not mode.use_gpu() and len(reasons) == 1
-    painter.endNativePainting.assert_called()
-    mode.fell_back.disconnect(reasons.append)
+    try:                                       # the object lives as long as the process
+        painter = MagicMock()
+        curve = pg.PlotCurveItem([0.0, 1.0], [0.0, 1.0])
+        # No OpenGL context here, so pyqtgraph's own drawing raises; the guard must not.
+        pg.PlotCurveItem.paintGL(curve, painter, None, MagicMock())
+        qtbot.waitUntil(lambda: bool(reasons), timeout=2000)
+        assert not mode.use_gpu() and len(reasons) == 1
+        painter.endNativePainting.assert_called()
+    finally:
+        mode.fell_back.disconnect(reasons.append)
 
 
 # ---- the main window ------------------------------------------------------------------------
@@ -285,12 +287,23 @@ def test_fallback_is_shown_once_on_the_banner_and_about_names_the_mode(qtbot, mo
     assert "Software (after an OpenGL error: GLError)" in dialog.rendering_label.text()
 
 
-def test_self_test_reports_the_rendering_mode():
-    import inspect
+def test_self_test_reports_the_rendering_mode(qtbot, monkeypatch, tmp_path):
+    # The self-test's window step itself (the whole run is in test_self_test.py). The theme
+    # and the style are stubbed: they would stay on the test process's application.
+    from unittest.mock import MagicMock
 
+    import themes
+    from PyQt6.QtWidgets import QApplication
     from services import self_test
 
-    assert "rendering: {mode}" in inspect.getsource(self_test.step_window)
+    monkeypatch.delenv(rd.ENV, raising=False)
+    monkeypatch.setattr(rd.rendering(), "_probe", Probe("none", detail="test"))
+    monkeypatch.setattr(rd.rendering(), "_failed", "")
+    monkeypatch.setattr(themes, "ThemeManager", MagicMock())
+    monkeypatch.setattr(QApplication, "setStyle", lambda *_a: None)
+    log = tmp_path / "selftest.log"
+    assert self_test.run(str(log), steps=[("main window", self_test.step_window)]) == 0
+    assert "; rendering: Software (no OpenGL (test)))" in log.read_text(encoding="utf-8")
 
 
 def test_rendering_probe_cli_writes_one_line(tmp_path, qtbot):

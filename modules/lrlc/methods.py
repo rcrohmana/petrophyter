@@ -390,7 +390,7 @@ METHOD_TEXT: Dict[str, MethodInfo] = {
         ),
         legend=(
             (r"$\rho,\ U$",
-             "bulk density (g/cm3) and volumetric photoelectric factor (PEF * density) of each end-point"),
+             "bulk density (g/cc) and volumetric photoelectric factor (PEF * density) of each end-point"),
             (r"$V_{\mathrm{py}}$",
              "pyrite volume, fraction (VPYR)"),
             (r"$f$",
@@ -431,7 +431,7 @@ METHOD_TEXT: Dict[str, MethodInfo] = {
             (r"$\mathrm{CEC}_{\mathrm{rock}},\ \mathrm{CEC}_{\mathrm{sh}}$",
              "cation exchange capacity of the rock and of the shale, meq/100 g"),
             (r"$\rho_g$",
-             "grain density, g/cm3"),
+             "grain density, g/cc"),
             (r"$\phi_t$",
              "total porosity, fraction"),
             (r"$Q_v$",

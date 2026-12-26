@@ -425,20 +425,23 @@ class LrlcService:
         return LrlcService._write_values(model, level, zone, cleaned, ds)
 
     @staticmethod
-    def apply_pickett(model, well, zone: Optional[str], fit, apply_rw: bool) -> bool:
+    def apply_pickett(model, well, zone: Optional[str], fit, apply_rw: bool,
+                      apply_m: bool = True) -> bool:
         """Write a Pickett fit into the existing scoped ``m`` (and ``rw``) of the well.
 
         Only a fit with status ``"ok"`` is applied. ``zone=None`` writes the well scope, a zone
         name the well-zone scope; the project scope is never written. ``a`` and ``n`` are not
-        touched; the Rw written is the fit's ``rw`` (``a_rw / a``).
+        touched; the Rw written is the fit's ``rw`` (``a_rw / a``). ``apply_m=False`` (a fit
+        with m held fixed) leaves the stored ``m`` and its source as they are.
         """
         if fit is None or getattr(fit, "status", None) != "ok" or well is None:
             return False
         meta = dict(source="pickett", method="Pickett wet-point fit",
                     date=datetime.date.today().isoformat())
         z = normalize_zone(zone) if zone else None
-        model.set_entry("m", "manual", round(float(fit.m), 3), scope="well", zone=z,
-                        well=well, **meta)
+        if apply_m:
+            model.set_entry("m", "manual", round(float(fit.m), 3), scope="well", zone=z,
+                            well=well, **meta)
         if apply_rw:
             model.set_entry("rw", "manual", round(float(fit.rw), 4), scope="well", zone=z,
                             well=well, **meta)

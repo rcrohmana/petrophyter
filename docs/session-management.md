@@ -53,7 +53,7 @@ The fits are saved with the session and the raw Pc points are not: the Pc file i
 - the top-level key `lrlc`: the screening indicators, whether the Rt cutoff is on, the Swirr column of the movable-water flag, the thresholds and Rt correction settings at the project default and project zone levels, and the options of the Pickett and Buckles plots;
 - in each well, only when set: `lrlc` (the thresholds and Rt correction settings at the well default and well zone levels) and `lrlc_curves` (the auxiliary curve roles you assigned, including **Not used**; roles left on automatic are found again from the curve names on every run and are not stored).
 
-Results, the candidate tables and the manual wet-point boxes of the Pickett tab are not saved. The values written by **Apply m** or **Apply m and Rw** are ordinary well and well-zone parameters and are saved with them. The LRLC settings are part of the parameter hash, so a loaded session is not marked out of date by the round trip.
+Results, the candidate tables and the manual wet-point boxes of the Pickett tab are not saved. The values written by **Apply m**, **Apply m and Rw** or **Apply Rw** are ordinary well and well-zone parameters and are saved with them. The LRLC settings are part of the parameter hash, so a loaded session is not marked out of date by the round trip.
 
 **Opening a 2.5 session in an older version.** Version 1.10.x and older open the file as a 2.x session and ignore the LRLC keys without a message: the rest of the project loads, Sw and pay are computed exactly as they would be here with LRLC off or with no Rt correction step (the same values), the LRLC columns are absent, and a session saved again from that version no longer contains the LRLC settings.
 

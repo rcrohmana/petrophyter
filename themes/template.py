@@ -54,9 +54,13 @@ QPushButton[variant="primary"]:disabled { background-color: $bg_sunken; color: $
 QPushButton[variant="ghost"] { background: transparent; border: none; color: $text_secondary; }
 QPushButton[variant="ghost"]:hover { background-color: $bg_hover; }
 QPushButton[variant="ghost"]:pressed { background-color: $bg_pressed; }
+/* The variant rules outrank QPushButton:disabled, so each states its own disabled look. */
+QPushButton[variant="ghost"]:disabled { background: transparent; color: $text_disabled; }
 QPushButton[variant="link"] { background: transparent; border: none; color: $accent;
                               text-align: left; padding: 0; min-height: 0; }
 QPushButton[variant="link"]:hover { text-decoration: underline; }
+QPushButton[variant="link"]:disabled { background: transparent; color: $text_disabled;
+                                       text-decoration: none; }
 
 /* ============ Inputs ============ */
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {

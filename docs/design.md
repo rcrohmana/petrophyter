@@ -90,7 +90,7 @@ underline, selection, focus, ghost links, and the info banner.
 | `radius` | 3 px (the only radius) |
 | `control_height` | 26 px |
 | `toolbar_height` | 34 px |
-| `panel_min_width` / `default` / `max` | 220 / 300 / 320 px (Data Browser) |
+| `panel_min_width` / `default` / `max` | 220 / 300 / 480 px (Data Browser) |
 | `params_window_width` x `height` | 640 x 680 (min 560 x 420) |
 | `params_page_list_width` | 180 px |
 | `splitter_handle` | 4 px |
@@ -131,7 +131,7 @@ No shadows, no gradients, one 1px border weight.
   `InfoStrip*`, `NotificationBanner`, `WellIndicator`.
 - Icons are cached per theme, and a stored `QIcon` never recolors itself. Any widget that
   calls `setIcon(get_icon(...))` once must re-set it in a `refresh_theme()` that
-  `MainWindow._handle_theme_change` calls (done for the Parameters window, Merge dialog,
+  `MainWindow._handle_theme_change` calls (done for the Parameters window, Load Summary dialog,
   banner, Data Browser, tabs and interactive log).
 - **No `setStyleSheet` anywhere in `ui/`.**
 
@@ -182,8 +182,8 @@ Two ways to fold, by what is folded:
 - **Settings that are seldom changed**: `FoldSection` (`ui/widgets/fold_section.py`), folded
   at first. Its header counts the values that differ from the defaults, and the owner opens
   it when the count is not zero or when it needs attention, so no setting is hidden
-  (Saturation-Height: Fluids and interfacial tension; LRLC Screening: Indicators, Curves;
-  Rock Typing: Settings; Machine Learning: Advanced).
+  (LRLC Screening: Indicators, Curves; LRLC Rt deconvolution and elastic flag: Advanced
+  settings; Rock Typing: Settings; Machine Learning: Advanced).
 - **Sections of a report**: `SectionBox.set_foldable(key)`. A click on the title folds the
   section to its title line (mark before the title: right when folded, down when open);
   the state is kept in the settings under `ui/folded/<key>`. The body is clipped, not
@@ -301,16 +301,16 @@ separated by plain hairline rules. License-table HTML takes its border color fro
 
 ### 4.13 Parameters window (`ui/parameters_window.py`)
 
-- Modeless `Tool` dialog parented to `MainWindow`, created once, shown and hidden. Title
+- Modeless dialog (`Qt.WindowType.Dialog`) parented to `MainWindow`, created once, shown and hidden. Title
   `Parameters — Petrophyter`. 640x680, minimum 560x420. It opens on its first page
   (`scope`) every time it is opened from **Parameters Window**; a page's own menu action
   opens that page. A page is shown from its top. While the window is open, **Parameters
   Window** only raises it.
-- Left: 180px page list under non-selectable group labels ANALYSIS / PARAMETERS;
+- Left: 180px page list under non-selectable group labels ANALYSIS / PARAMETERS / SCOPES;
   selected row `accent_subtle` with a 2px `accent` left bar. Right: stacked
   pages in a scroll area. Footer: one `Close` (Standard); no Primary button.
 - Pages (key: title): `scope` Analysis Scope, `curves` Curve Mapping, `core` Core
-  Matching, `porosity` Porosity Method, `vshale` VShale, `cutoffs` Cutoffs, `rock` Rock
+  Matching, `uncertainty` Uncertainty, `porosity` Porosity Method, `vshale` VShale, `cutoffs` Cutoffs, `rock` Rock
   Properties, `sat` Saturation Models, `perm` Permeability. Gas correction is a section
   of `porosity` (it corrects PHIE), not a page. The `PAGES` tuple is the source of truth; each page is reachable from one menu action
   (`test_parameter_menus_cover_pages`, in `tests/test_main_window_chrome.py`).
@@ -448,10 +448,13 @@ user choice.
   corrections" and "Saturation", each row with its state for the zone in `muted` text) and a
   `QStackedWidget` of pages on the right, each page in its own scroll area so the header row
   and the list stay put. No tabs inside the panel and no nested group boxes: pages use
-  `SectionLabel` / `SubsectionLabel` headings over forms. The header row is only Apply to,
-  Apply, Discard changes and the pending/result text. One save rule: every control of every
-  page, the Rt step switches and the chain options included, is pending until the one Apply
-  (Standard button; "Apply fit" and "Apply header Rmf" fill pending values, they never write).
+  `SectionLabel` / `SubsectionLabel` headings over forms. The header row is only Apply to
+  and the line that says where changes go and what was written. One save rule (5.1): every
+  control of every page, the Rt step switches and the chain options included, is written a
+  moment after it changes, at the scope of Apply to; there is no Apply or Discard button.
+  A change still waiting is written first whenever the well, the zone or Apply to changes.
+  "Apply fit", "Apply proposal", "Apply core CEC" and "Apply header Rmf" fill the form, which
+  writes them the same way.
   Each page puts the inputs most zones need first and the tuning values under an "Advanced"
   `SectionLabel`. On the Rt deconvolution page and in the Screening elastic section (v1.14.0)
   the tuning values are a collapsed "Advanced settings" section that opens by itself when a
@@ -496,7 +499,7 @@ user choice.
 ### 4.17 Machine Learning tab (`ui/tabs/ml_tab.py`)
 
 - Sits between **LRLC Workbench** and **Summary**; also **Interpretation → Machine Learning**. Without scikit-learn the tab shows one placeholder line.
-- Left: task, target, training wells, features, model family, the gate text, **Train** and **Cancel**. Right: the model list with a status (Trained, Not registered, Needs retraining, Stale, Display only) and the model card.
+- Left: task, target, training wells, features, model family, the gate text, **Train** and **Cancel**. Right: the model list with a status (Trained, Not registered, Out of date: retrain, Out of date, Display only) and the model card.
 - A disabled **Train** always says why, in the label and the tooltip. Failures and cancels are inline messages; only **Discard** asks for confirmation and lists the settings it resets.
 - Nothing is kept or written implicitly: **Register model** keeps a trained model, **Apply to wells…** writes a prediction, and the choice to use an output in the analysis is a separate control.
 - A modelled curve never looks like a measurement: dashed and labelled *(ML)* in the log views, `SYNTHETIC` in exports. Warning banners on the card (one training well, two folds, weaker than the baseline) use the standard status styles, not colour alone.
@@ -701,6 +704,13 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `bot` | Interpretation > Machine Learning; Train ML model from this well |
 | `circle-check`, `calculator`, `spline`, `crosshair`, `mountain`, `file-text`, `percent`, `download` | Interpretation > Data QC, Petrophysics, Log Display, Diagnostics, Rock Typing, Summary, Uncertainty; File > Export |
 | `sun`, `moon` | Theme menu items |
+| `palette` | View > Theme |
+| `panel-top`, `app-window`, `layout-grid` | Window > Tabbed View, Sub-window View, Tile |
+| `circle-stop` | Stop analysis; Stop Monte Carlo |
+| `log-out` | File > Exit |
+| `cylinder` | Data Browser well that is not the active one; Parameters page Core Matching |
+| `hexagon` | Pyrite Correction; Parameters page Rock Properties |
+| `waves-horizontal` | Parameters page Permeability |
 | `monitor`, `wand-sparkles`, `zap`, `cpu` | View > Rendering and its three choices |
 | `panel-left` | View > Data Browser |
 | `sliders-horizontal` | Parameters toolbar button; matplotlib "tune" |
@@ -717,7 +727,7 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `copy` | Copy Citation |
 | `house`, `arrow-left`, `arrow-right`, `move`, `zoom-in`, `settings-2` | matplotlib toolbar (home, back, forward, pan, zoom, subplots) |
 
-That is 35 files. **Status dots are not Lucide icons**: they are painted by
+That is 54 files. **Status dots are not Lucide icons**: they are painted by
 `dot_pixmap` (see 4.7).
 
 **Adding an icon:** add the name to `ICONS` in `scripts/fetch_lucide_icons.py`, run the

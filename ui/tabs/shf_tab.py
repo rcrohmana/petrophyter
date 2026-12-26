@@ -898,7 +898,7 @@ class ShfTab(QWidget):
             elif not any((getattr(ds, "shf_contacts", None) or {}).get("default")
                          or (getattr(ds, "shf_contacts", None) or {}).get("zones")
                          for ds in self.model.project.wells):
-                msg = "Set a free water level for the well below, then apply the contacts."
+                msg = "Set a free water level for a well in step 3, then apply the contacts."
             elif any(ds.calculated and ds.stale for ds in self.model.project.wells):
                 msg = "Run Analysis (or Run All Wells) to update the saturation-height Sw."
                 run_all = True

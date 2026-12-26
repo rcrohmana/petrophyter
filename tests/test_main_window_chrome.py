@@ -646,7 +646,7 @@ def test_disabled_icon_uses_text_disabled(qapp):
     from PyQt6.QtGui import QIcon
     from themes.colors import get_color, get_current_theme
     from themes.icon_loader import get_icon
-    icon = get_icon("merge")
+    icon = get_icon("save")
     img = icon.pixmap(QSize(16, 16), QIcon.Mode.Disabled).toImage()
     target = get_color("text_disabled", get_current_theme()).lstrip("#").lower()
     colors = {img.pixelColor(x, y).name()[1:] for x in range(16) for y in range(16)

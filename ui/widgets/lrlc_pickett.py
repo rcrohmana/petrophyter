@@ -36,6 +36,7 @@ from themes.colors import get_plot_chrome, get_plot_color, get_rock_type_color
 from themes.helpers import set_status
 
 from .method_box import MethodReferenceBox
+from .reason_line import ReasonLine
 from .plot_widget import PlotWidget
 from ui.widgets.section import SectionBox
 
@@ -212,6 +213,8 @@ class PickettPanel(QWidget):
         apply_row.addWidget(self.apply_mrw_btn)
         apply_row.addStretch(1)
         rl.addLayout(apply_row)
+        self.apply_reason = ReasonLine()          # why Apply m is off while the fit is good
+        rl.addWidget(self.apply_reason)
 
         self.confirm_box = QWidget()
         cl = QVBoxLayout(self.confirm_box)
@@ -642,12 +645,22 @@ class PickettPanel(QWidget):
     def _update_buttons(self):
         ok = self._fit is not None and self._fit.status == "ok" and self.ds is not None \
             and self.model is not None
-        self.apply_m_btn.setEnabled(bool(ok))
+        fixed_m = not self._writes_m()
+        self.apply_m_btn.setEnabled(bool(ok) and not fixed_m)
         self.apply_mrw_btn.setEnabled(bool(ok))
+        self.apply_mrw_btn.setText("Apply Rw" if fixed_m else "Apply m and Rw")
+        self.apply_reason.set_reason(
+            "Apply m is off: m is fixed in this fit, so there is no fitted m to apply."
+            if ok and fixed_m else "")
+
+    def _writes_m(self) -> bool:
+        """With m fixed it is an input of the fit: applying leaves the stored m alone."""
+        return self._settings["fit_mode"] != "rw_only"
 
     def request_apply(self, apply_rw: bool):
         """Show the inline confirmation (the write happens in :meth:`confirm_apply`)."""
-        if not (self.apply_m_btn.isEnabled() and self._fit is not None):
+        button = self.apply_mrw_btn if apply_rw else self.apply_m_btn
+        if not (button.isEnabled() and self._fit is not None):
             return
         self._pending_rw = bool(apply_rw)
         well = getattr(self.ds, "display_name", None) or getattr(self.ds, "key", "")
@@ -656,11 +669,14 @@ class PickettPanel(QWidget):
                      "own segment, so it re-estimates its Swirr and other automatic values")
         else:
             where = f"the well scope of {well}"
-        what = f"m = {self._fit.m:.3f}"
+        values = []
+        if self._writes_m():
+            values.append(f"m = {self._fit.m:.3f}")
         extra = ""
         if apply_rw:
-            what += f" and Rw = {self._fit.rw:.4f} ohm.m"
+            values.append(f"Rw = {self._fit.rw:.4f} ohm.m")
             extra = " Rw in that scope switches from automatic to manual."
+        what = " and ".join(values)
         self.confirm_label.setText(
             f"Write {what} to {where}.{extra} Nothing is recomputed until you run the analysis.")
         self.confirm_box.setVisible(True)
@@ -672,12 +688,12 @@ class PickettPanel(QWidget):
     def confirm_apply(self) -> bool:
         if self._pending_rw is None or self._fit is None or self.model is None:
             return False
-        apply_rw = self._pending_rw
+        apply_rw, apply_m = self._pending_rw, self._writes_m()
         fit, ds, zone = self._fit, self.ds, self.zone
         self.cancel_apply()
-        if not LrlcService.apply_pickett(self.model, ds, zone, fit, apply_rw):
+        if not LrlcService.apply_pickett(self.model, ds, zone, fit, apply_rw, apply_m=apply_m):
             return False
-        what = "m and Rw" if apply_rw else "m"
+        what = ("m and Rw" if apply_m else "Rw") if apply_rw else "m"
         self.status_label.setText(
             f"Applied {what} to the well. Run the analysis to use the new values.")
         set_status(self.status_label, "success")

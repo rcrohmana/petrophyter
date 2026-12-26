@@ -52,7 +52,7 @@ from .lrlc_pickett import zone_labels
 from .lrlc_ts_plot import PefRhobPlot
 from .method_box import MethodReferenceBox
 from themes.tokens import SPACING as SP
-from ui.widgets.section import section_label
+from ui.widgets.section import section_label, subsection_label
 
 logger = logging.getLogger(__name__)
 
@@ -209,9 +209,7 @@ def heading(text: str) -> QLabel:
 
 def subheading(text: str) -> QLabel:
     """A sub-section heading of a page (``QLabel#SubsectionLabel``)."""
-    label = QLabel(text)
-    label.setObjectName("SubsectionLabel")
-    return label
+    return subsection_label(text)
 
 
 def side_by_side(left: QVBoxLayout, right: QWidget) -> QHBoxLayout:
@@ -441,7 +439,6 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         self.chain_table.horizontalHeader().setStretchLastSection(False)
         self.chain_table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Interactive)
-        self.chain_table.verticalHeader().setDefaultSectionSize(26)
         self.chain_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.chain_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         v.addWidget(self.chain_table, 0, Qt.AlignmentFlag.AlignLeft)

@@ -6,7 +6,6 @@ compact form (``compact=True``, used on the Remediation pages) is one line: the 
 the short citations and the link, with no equations.
 """
 
-import html
 from typing import Optional
 
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -69,6 +68,7 @@ class MethodReferenceBox(SectionBox):
             layout.setContentsMargins(0, SP["sm"], 0, 0)
 
         self.title_label = QLabel()
+        self.title_label.setTextFormat(Qt.TextFormat.PlainText)
         set_status(self.title_label, "muted")
         self.title_label.setWordWrap(True)
         # The copyable plain-text form of the equation: not shown, kept for copying and tests.
@@ -82,6 +82,7 @@ class MethodReferenceBox(SectionBox):
         self.equation_view.addAction(copy)
         self.equation_view.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
         self.citations = QLabel()
+        self.citations.setTextFormat(Qt.TextFormat.PlainText)
         self.citations.setWordWrap(True)
         set_status(self.citations, "muted")
         self.link = QPushButton(LINK_TEXT)
@@ -119,7 +120,7 @@ class MethodReferenceBox(SectionBox):
         self.equation_view.set_lines(info.equation_tex)
         self.equation_view.setVisible(bool(info.equation_tex) and not self.compact)
         self.citations.setText(
-            f"References: {html.escape(citation_text(info.refs))}" if info.refs else ""
+            f"References: {citation_text(info.refs)}" if info.refs else ""
         )
         self.citations.setVisible(bool(info.refs))
         self.link.setEnabled(self._key is not None)

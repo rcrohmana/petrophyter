@@ -6,14 +6,14 @@ from pathlib import Path
 
 ICONS = [
     "folder-open", "layers", "database", "file-plus", "play", "save",
-    "folder-input", "merge", "download", "sun", "moon", "panel-left",
+    "folder-input", "download", "sun", "moon", "panel-left",
     "book-open", "info", "circle-check", "triangle-alert", "circle-x",
     "chevron-down", "chevron-up", "chevron-right", "x", "calculator",
     "check", "refresh-cw", "house", "arrow-left", "arrow-right", "move",
     "zoom-in", "settings-2", "sliders-horizontal", "copy",
     "file-text", "activity", "sigma",  # Data Browser nodes (Rev 2)
     "crosshair", "spline", "cylinder", "percent", "mountain", "scissors",  # F9 menu icons
-    "hexagon", "droplets", "waves-horizontal", "flame", "log-out", "palette",
+    "hexagon", "droplets", "waves-horizontal", "log-out", "palette",
     "circle-stop",  # Stop analysis (v1.7.1)
     "panel-top", "app-window", "layout-grid",  # Window menu (workspace)
     "monitor", "wand-sparkles", "zap", "cpu",  # View > Rendering

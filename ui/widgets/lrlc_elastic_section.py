@@ -43,7 +43,7 @@ from .method_box import MethodReferenceBox
 from .plot_widget import PlotWidget
 from themes.tokens import SPACING as SP
 from ui.widgets.reason_line import ReasonLine
-from ui.widgets.section import section_label
+from ui.widgets.section import section_label, subsection_label
 
 logger = logging.getLogger(__name__)
 
@@ -108,9 +108,7 @@ def _section_label(text) -> QLabel:
 
 
 def _subsection_label(text) -> QLabel:
-    label = QLabel(text)
-    label.setObjectName("SubsectionLabel")
-    return label
+    return subsection_label(text)
 
 
 class ElasticSection(QWidget):

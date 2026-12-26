@@ -18,6 +18,7 @@ from themes.helpers import set_status
 from themes.icon_loader import get_icon
 from themes.tokens import TYPOGRAPHY, SPACING as SP
 from version import APP_VERSION, APP_VERSION_DISPLAY
+from .section import subsection_label
 
 
 class AboutDialog(QDialog):
@@ -70,8 +71,7 @@ class AboutDialog(QDialog):
         app_title = QLabel("Petrophyter")
         app_title.setObjectName("AboutTitle")
 
-        app_subtitle = QLabel(f"Petrophysics Master - v{APP_VERSION_DISPLAY}")
-        app_subtitle.setObjectName("SubsectionLabel")
+        app_subtitle = subsection_label(f"Petrophysics Master - v{APP_VERSION_DISPLAY}")
 
         title_layout.addWidget(app_title)
         title_layout.addWidget(app_subtitle)
@@ -390,8 +390,7 @@ class AboutDialog(QDialog):
         layout = QVBoxLayout(group)
         layout.setContentsMargins(0, SP["sm"], 0, SP["sm"])
 
-        title_lbl = QLabel(title)
-        title_lbl.setObjectName("SubsectionLabel")
+        title_lbl = subsection_label(title)
         layout.addWidget(title_lbl)
 
         line = QFrame()

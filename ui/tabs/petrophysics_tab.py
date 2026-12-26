@@ -106,7 +106,6 @@ class PetrophysicsTab(QWidget):
         self.results_table.setModel(self.results_model)
         self.results_table.setMinimumHeight(350)
         self.results_table.setMaximumHeight(500)
-        self.results_table.setAlternatingRowColors(True)
 
         # Enable horizontal scroll on table itself
         self.results_table.setHorizontalScrollBarPolicy(

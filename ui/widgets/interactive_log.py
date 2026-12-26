@@ -26,6 +26,7 @@ from themes.icon_loader import get_icon
 from themes.tokens import PLOT_COLORS, SPACING as SP
 
 from . import track_specs as ts
+from .section import subsection_label
 from .lod import buckets_for, covered_window, envelope, rises
 from ..rendering import rendering
 
@@ -284,14 +285,12 @@ class InteractiveLogPlot(QWidget):
         controls_layout.setContentsMargins(SP["xxs"], SP["xxs"], SP["xxs"], SP["xxs"])
 
         # Depth readout
-        self.depth_label = QLabel("Depth: -")
-        self.depth_label.setObjectName("SubsectionLabel")
+        self.depth_label = subsection_label("Depth: -")
         self.depth_label.setMinimumWidth(120)
         controls_layout.addWidget(self.depth_label)
 
         # Value readout
-        self.value_label = QLabel("")
-        self.value_label.setObjectName("SubsectionLabel")
+        self.value_label = subsection_label()
         self.value_label.setWordWrap(True)
         self.value_label.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred

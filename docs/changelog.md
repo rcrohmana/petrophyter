@@ -89,6 +89,16 @@ Fixes:
 - **Diagnostics**: the Saturation page shows a green dot when nothing warns, and the permeability
   crossplot is emptied for a well without Timur permeability.
 - **Start page**: the titles follow the type sizes of the application.
+- **Pickett**, fit **Rw only (m fixed)**: **Apply m** is disabled and says why, and the other button reads
+  **Apply Rw** and writes only Rw. It used to write the `m` that was not fitted as a Pickett result.
+- **Disabled link and plain buttons** look disabled (a recent file that is not found on the start page,
+  for example).
+- **Saturation-Height**: the line under **Compute saturation-height Sw on Run** points to step 3 for the
+  free water level.
+- **Method texts** write the density unit as g/cc, as the rest of the application does.
+- **Documentation**: the design notes and the user guide no longer describe the Apply and Discard buttons
+  of LRLC Remediation, the Merge dialog, foldable Diagnostics sections or the old model status words; the
+  icon table lists all 54 icons.
 - **Estimate FWL** works after any run of the well. It used to need a run with saturation height on, which
   itself needs a contact. The estimate after such a run is unchanged.
 - **Fix**: in the tabbed view, the tool that takes over a closed tab fills the workspace.
