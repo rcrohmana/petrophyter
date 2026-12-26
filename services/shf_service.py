@@ -21,7 +21,7 @@ from modules.param_scopes import UNZONED, normalize_zone
 from modules.shf import (
     ALL, BASIS_CORE, BASIS_LOG, FWL_INSUFFICIENT, FwlEstimate, PcCurve, ShfFit, ZoneFluids,
     estimate_fwl, fit_core_pc, fit_log_sw)
-from modules.shf_stage import WATER_DENSITY_RANGE, fits_in_use
+from modules.shf_stage import WATER_DENSITY_RANGE, fits_in_use, resolve_perm_column
 
 logger = logging.getLogger(__name__)
 
@@ -385,25 +385,33 @@ def estimate_for_well(model, ds, zone: Optional[str], fluid: str,
                       water_density: Optional[float]) -> FwlEstimate:
     """:func:`modules.shf.estimate_fwl` on the well's last results and the applied fits.
 
-    ``zone`` limits it to one zone (None = every net-reservoir sample). Needs a run with
-    saturation height on (the stage names the permeability and porosity columns). The scan is
-    on TVD, in ft.
+    ``zone`` limits it to one zone (None = every net-reservoir sample). Needs a run of the
+    well, with or without saturation height: a run with it names the permeability and porosity
+    columns it used; after a run without it, the columns such a run would take are used. So
+    the free water level can be estimated before the first saturation-height run, which needs
+    a contact itself. The scan is on TVD, in ft.
     """
-    from modules.pipeline import _tvd_source
+    from modules.pipeline import _primary_perm, _tvd_source
 
     shf = model.project.shf
     res, summary = getattr(ds, "results", None), getattr(ds, "summary", None)
     info = (summary or {}).get("shf") if isinstance(summary, dict) else None
-    if res is None or not info:
-        return FwlEstimate(FWL_INSUFFICIENT, reason="Run this well with saturation height on first.")
-    all_only = info.get("rock_type_basis") == "All"
+    if res is None:
+        return FwlEstimate(FWL_INSUFFICIENT,
+                           reason="Run this well first: the estimate reads its log Sw.")
+    p = model.params_for_well(ds)
+    if info:
+        all_only = info.get("rock_type_basis") == "All"
+        perm, phie = info.get("perm_source"), info.get("phie_source")
+    else:
+        all_only = all_only_for(model, ds)[0]
+        perm = resolve_perm_column(shf, res, _primary_perm(p, res)[0])
+        phie = str(shf.get("phie_source") or "PHIE")
     fits = fits_in_use(shf, all_only)
     if not fits:
         return FwlEstimate(FWL_INSUFFICIENT, reason="Apply a fit first.")
-    perm, phie = info.get("perm_source"), info.get("phie_source")
     if perm not in res.columns or phie not in res.columns or "SW" not in res.columns:
         return FwlEstimate(FWL_INSUFFICIENT, reason="The run has no permeability or porosity column.")
-    p = model.params_for_well(ds)
     src = _tvd_source(ds.las_data, p, ds.curve_mapping, noun="heights")
     depth = pd.to_numeric(res["DEPTH"], errors="coerce").to_numpy(dtype=float)
     tvd = np.asarray(src.at(depth), dtype=float)

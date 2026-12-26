@@ -94,6 +94,7 @@ def test_tab_table_warning_state_and_empty_state(qtbot):
     assert not tab.sw_checks_group.isVisibleTo(tab)
     ds.summary["solver_diagnostics"] = {}
     tab.update_display()
+    tab.open_page("sw")                                   # the checks are on the Sw page
     assert tab.sw_checks_group.isVisibleTo(tab)
     assert tab.sw_checks_empty.isVisibleTo(tab) and tab.sw_checks_model.rowCount() == 0
 

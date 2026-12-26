@@ -18,13 +18,15 @@ from PyQt6.QtWidgets import (
     QRadioButton,
     QToolButton,
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 
 from ..widgets.plot_widget import CompositeLogPlot, CrossPlot
 from ..widgets.interactive_log import InteractiveLogPlot, HAS_PYQTGRAPH
 from themes.colors import get_plot_chrome, get_plot_color
 from themes.tokens import SPACING as SP
 from ui.widgets.section import SectionBox
+
+XPLOT_FOLLOW_MS = 150       # the crossplots redraw this long after the last depth change
 
 
 class LogDisplayTab(QWidget):
@@ -178,10 +180,15 @@ class LogDisplayTab(QWidget):
         # =====================================================================
         # CROSSPLOTS SECTION (Expands BELOW - not taking log space)
         # =====================================================================
-        self.xplot_group = SectionBox("Crossplots (click to expand)")
-        self.xplot_group.setCheckable(True)
-        self.xplot_group.setChecked(False)  # Collapsed by default
+        # Open from the start. A click on the title folds the section (no tick box); the
+        # choice is remembered.
+        self.xplot_group = SectionBox("Crossplots")
         xplot_main_layout = QVBoxLayout(self.xplot_group)
+        # Zooming the log fires many range changes: the crossplots follow the last one.
+        self._xplot_timer = QTimer(self)
+        self._xplot_timer.setSingleShot(True)
+        self._xplot_timer.setInterval(XPLOT_FOLLOW_MS)
+        self._xplot_timer.timeout.connect(self._update_crossplots)
 
         # Crossplot depth filter controls
         xplot_controls = QHBoxLayout()
@@ -228,11 +235,8 @@ class LogDisplayTab(QWidget):
         xplot_layout.addWidget(self.pk_crossplot)
         xplot_main_layout.addLayout(xplot_layout)
 
-        # Connect toggle to show/hide contents
-        self.xplot_group.toggled.connect(
-            lambda checked: self._toggle_crossplots(self.xplot_group, checked)
-        )
-        self._toggle_crossplots(self.xplot_group, False)  # Initially hidden
+        self.xplot_group.set_foldable("log_crossplots")
+        self.xplot_group.folded_changed.connect(self._on_crossplots_folded)
 
         layout.addWidget(self.xplot_group)
 
@@ -263,31 +267,15 @@ class LogDisplayTab(QWidget):
             if hasattr(plot, "refresh_theme"):
                 plot.refresh_theme()
 
-    def _toggle_crossplots(self, group_box, checked: bool):
-        """Toggle visibility of crossplots content."""
+    def crossplots_open(self) -> bool:
+        return not self.xplot_group.is_folded()
 
-        # Get the main layout of the group box
-        main_layout = group_box.layout()
-        for i in range(main_layout.count()):
-            item = main_layout.itemAt(i)
-            # Handle both widgets and layouts
-            if item.widget():
-                item.widget().setVisible(checked)
-            elif item.layout():
-                for j in range(item.layout().count()):
-                    sub_item = item.layout().itemAt(j)
-                    if sub_item.widget():
-                        sub_item.widget().setVisible(checked)
-
-        if checked:
-            group_box.setTitle("Crossplots")
-            group_box.setFixedHeight(400)  # Header + controls + plots
-            # Update crossplots when expanded
-            if self.model.calculated and self.model.results is not None:
-                self._update_crossplots()
-        else:
-            group_box.setTitle("Crossplots (click to expand)")
-            group_box.setMaximumHeight(30)
+    def _on_crossplots_folded(self, folded: bool):
+        """A folded section is not drawn; it is brought up to date when it opens."""
+        if folded:
+            self._xplot_timer.stop()
+        elif self.model.calculated and self.model.results is not None:
+            self._update_crossplots()
 
     def _on_xplot_sync_changed(self, state: int):
         """Handle sync checkbox change."""
@@ -354,8 +342,8 @@ class LogDisplayTab(QWidget):
             return
         self.xplot_top_spin.setValue(top)
         self.xplot_bottom_spin.setValue(base)
-        if self.xplot_group.isChecked():
-            self._update_crossplots()
+        if self.crossplots_open():
+            self._xplot_timer.start()
 
     def _set_depth_boxes(self, top: float, bottom: float):
         """Show ``top``-``bottom`` in the depth boxes without re-plotting the log."""
@@ -744,8 +732,7 @@ class LogDisplayTab(QWidget):
         self._refresh_control_states()
         self._update_plot()
 
-        # Update crossplots if expanded
-        if self.xplot_group.isChecked():
+        if self.crossplots_open():
             self._update_crossplots()
 
     def _update_crossplots(self):

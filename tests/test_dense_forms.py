@@ -110,7 +110,8 @@ def test_a_section_folds_to_its_title_and_remembers_it(qtbot):
 def test_report_sections_fold(qtbot):
     w = MainWindow()
     qtbot.addWidget(w, before_close_func=lambda w: w._set_busy(None))
-    for tab in (w.summary_tab, w.diag_tab, w.qc_tab, w.petro_tab):
+    # Diagnostics is not here: each of its sections has a page of its own (tabs).
+    for tab in (w.summary_tab, w.qc_tab, w.petro_tab):
         boxes = tab.findChildren(SectionBox)
         top = [b for b in boxes if not isinstance(b.parentWidget(), SectionBox)]
         assert top and all(b.is_foldable() for b in top), type(tab).__name__
@@ -146,6 +147,10 @@ PRIMARY = {
 }
 
 
+# A tool whose work is in steps: the step that holds its primary action is opened first.
+PREPARE = {"shf": lambda w: w.shf_tab.go_to_step(1)}
+
+
 @pytest.mark.parametrize("tool_id", sorted(PRIMARY))
 def test_primary_action_is_seen_at_the_minimum_size(qtbot, tool_id):
     w = MainWindow()
@@ -167,6 +172,7 @@ def test_primary_action_is_seen_at_the_minimum_size(qtbot, tool_id):
     ws.close_all()
     ws.open(tool_id)
     ws._windows[tool_id].setGeometry(QRect(0, 0, *TOOL_BY_ID[tool_id].min_size))
+    PREPARE.get(tool_id, lambda _w: None)(w)
     qtbot.wait(150)
     buttons = PRIMARY[tool_id](w)
     assert buttons

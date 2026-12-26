@@ -101,6 +101,14 @@ class ZonesPanel(QWidget):
         self.zone_table.itemSelectionChanged.connect(self._on_row_selected)
         root.addWidget(self.zone_table)
 
+        # What to do comes before why: the remedy of the selected zone, then its evidence.
+        self.remedy_group = SectionBox("Remedy")
+        self.remedy_layout = QVBoxLayout(self.remedy_group)
+        self.remedy_note = note("Apply remedy writes the remedy on the Remediation panel and "
+                                "opens it; the analysis is not run.")
+        self.remedy_layout.addWidget(self.remedy_note)
+        root.addWidget(self.remedy_group)
+
         self.detail_group = SectionBox("Evidence")
         dl = QVBoxLayout(self.detail_group)
         self.detail_note = note("")
@@ -108,13 +116,6 @@ class ZonesPanel(QWidget):
         self.criteria_table = make_table(CRITERIA_COLUMNS)
         dl.addWidget(self.criteria_table)
         root.addWidget(self.detail_group)
-
-        self.remedy_group = SectionBox("Remedy")
-        self.remedy_layout = QVBoxLayout(self.remedy_group)
-        self.remedy_note = note("Apply remedy writes the remedy on the Remediation panel and "
-                                "opens it; the analysis is not run.")
-        self.remedy_layout.addWidget(self.remedy_note)
-        root.addWidget(self.remedy_group)
 
         self.qv_group = SectionBox("Qv evidence")
         ql = QVBoxLayout(self.qv_group)
@@ -175,14 +176,15 @@ class ZonesPanel(QWidget):
         fit_table_height(self.zone_table)
         if not self._results:
             self.status_label.setText(
-                RUN_FIRST + ". The diagnosis appears after a run with a correction, "
-                "Thomas-Stieber or a Qv estimate switched on." if self.ds is not None
-                else "No well loaded")
+                "No cause table for this well yet. Tick Diagnose the cause of each zone on Run "
+                "above, then run the analysis." if self.ds is not None else "No well loaded")
         else:
             self.status_label.setText(
                 "Causes are scored from the net reservoir samples of each zone; a cause is "
                 "probable at two thirds of its evaluable criteria and possible at one third. "
                 "The thresholds are design defaults; calibrate them per field.")
+        for group in (self.zone_table, self.detail_group, self.qv_group):
+            group.setVisible(bool(self._results))     # empty tables say nothing
         self._select_row()
         self._render_detail()
         self._render_qv()
@@ -313,6 +315,7 @@ class ThomasStieberPanel(QWidget):
     """End-point proposals and applied values, class counts and the crossplot."""
 
     prepare_requested = pyqtSignal(object, dict)
+    zone_selected = pyqtSignal(object)           # a zone name the user clicked in the table
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -329,15 +332,19 @@ class ThomasStieberPanel(QWidget):
         root.addWidget(self.status_label)
 
         self.endpoint_table = make_table(TS_COLUMNS)
+        self.endpoint_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.endpoint_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.endpoint_table.cellClicked.connect(self._on_row_clicked)
         root.addWidget(self.endpoint_table)
         buttons = QHBoxLayout()
         self.prepare_button = QPushButton("Apply end-points")
         self.prepare_button.setToolTip(
-            "Write the proposed end-points of the selected zone on the Remediation panel and "
-            "open it. The analysis is not run.")
+            "Store the proposed end-points of the selected zone for this well. The analysis is "
+            "not run.")
         self.prepare_button.clicked.connect(self._on_prepare)
         buttons.addWidget(self.prepare_button)
-        buttons.addStretch(1)
+        self.prepare_reason = note("")
+        buttons.addWidget(self.prepare_reason, 1)
         root.addLayout(buttons)
 
         self.plot_group = SectionBox("Crossplot")
@@ -420,8 +427,8 @@ class ThomasStieberPanel(QWidget):
         enabled = bool(self._settings().get("enabled"))
         self.status_label.setText(
             "Thomas-Stieber is switched on for the next run." if enabled else
-            "Thomas-Stieber is off. Switch it on in Remediation > Laminated sand to compute the "
-            "laminar shale volume; the proposals and the preview below work either way.")
+            "Thomas-Stieber is off. Tick Diagnose the cause of each zone on Run above to compute "
+            "the laminar shale volume; the proposals and the preview below work either way.")
         rows = list(proposals.items())
         self.endpoint_table.setRowCount(len(rows))
         for r, (zone, prop) in enumerate(rows):
@@ -450,8 +457,23 @@ class ThomasStieberPanel(QWidget):
         fit_table_height(self.endpoint_table)
         zone = self._effective_zone()
         self.prepare_button.setEnabled(zone is not None and proposals[zone].ok)
+        # The button says why it cannot be pressed.
+        self.prepare_reason.setText(
+            "Select a zone (click its row) to apply its proposal." if zone is None
+            else ("" if proposals[zone].ok else "This zone has no usable proposal."))
+        blocker = self.endpoint_table.blockSignals(True)
+        self.endpoint_table.clearSelection()
+        if zone is not None:
+            self.endpoint_table.selectRow(list(proposals).index(zone))
+        self.endpoint_table.blockSignals(blocker)
         self._render_plot(zone)
         self._render_classes()
+
+    def _on_row_clicked(self, row, _column):
+        cell = self.endpoint_table.item(row, 0)
+        zone = cell.data(Qt.ItemDataRole.UserRole) if cell is not None else None
+        if zone is not None and zone != UNZONED:
+            self.zone_selected.emit(zone)
 
     def _on_prepare(self):
         zone = self._effective_zone()
@@ -472,10 +494,54 @@ class ThomasStieberPanel(QWidget):
             mask = zone_labels(res) == ("" if zone == UNZONED else zone)
         return res, vsh, phit, mask
 
+    def _zone_classes(self, zone, vsh, phit, mask, res):
+        """``(classes of the zone's samples, applied end-points or None, proposal or None)``."""
+        prop = self._proposals[zone]
+        applied = self._applied(zone)
+        pm_ps = applied if check_endpoints(*applied)[0] else None
+        proposal = (prop.phi_max, prop.phi_sh) if prop.ok else None
+        use = pm_ps if pm_ps is not None else proposal
+        if use is None:
+            return np.zeros(int(mask.sum()), dtype=int), None, None
+        if "TS_CLASS" in res.columns and pm_ps is not None and self._run_used(zone, pm_ps):
+            return res["TS_CLASS"].to_numpy()[mask], pm_ps, proposal
+        cls = decompose(vsh[mask], phit[mask], float(use[0]), float(use[1]),
+                        self._settings()).ts_class
+        return cls, pm_ps, proposal
+
+    def _render_all_zones(self):
+        """Every sample of the well, each classed with the end-points of its own zone. The
+        triangle is drawn when the zones share one pair of end-points."""
+        res, vsh, phit, _ = self._sample_arrays(None)
+        cls = np.zeros(len(res), dtype=int)
+        applied, proposed = set(), set()
+        for zone in self._proposals:
+            mask = np.asarray(self._sample_arrays(zone)[3], dtype=bool)
+            if not mask.any():
+                continue
+            zone_cls, pm_ps, proposal = self._zone_classes(zone, vsh, phit, mask, res)
+            cls[mask] = np.nan_to_num(np.asarray(zone_cls, dtype=float), nan=0.0).astype(int)
+            applied.add(None if pm_ps is None else (round(float(pm_ps[0]), 6),
+                                                     round(float(pm_ps[1]), 6)))
+            if proposal is not None:
+                proposed.add((round(float(proposal[0]), 6), round(float(proposal[1]), 6)))
+        one = next(iter(applied)) if len(applied) == 1 else None
+        proposal = next(iter(proposed)) if len(proposed) == 1 else None
+        self.plot.set_data(vsh, phit, cls, one[0] if one else None, one[1] if one else None,
+                           proposal=proposal, title="All zones")
+        if one is not None:
+            text = "All zones, with the end-points they share."
+        elif applied == {None}:
+            text = ("All zones, classed with the proposed end-points (not applied)."
+                    if proposed else "All zones. No usable end-points; samples are not classed.")
+        else:
+            text = ("All zones, each classed with its own end-points; they differ, so the "
+                    "triangle is not drawn.")
+        self.plot_note.setText(text + " Click a row of the table for one zone.")
+
     def _render_plot(self, zone):
         if zone is None:
-            self.plot.clear_data("Select a zone to see the crossplot")
-            self.plot_note.setText("")
+            self._render_all_zones()
             return
         res, vsh, phit, mask = self._sample_arrays(zone)
         prop = self._proposals[zone]

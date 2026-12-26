@@ -149,7 +149,7 @@ def test_params_page_headers_not_selectable(window):
     from PyQt6.QtCore import Qt
     lst = window.params_window.page_list
     headers = [lst.item(i) for i in range(lst.count()) if not lst.item(i).data(Qt.ItemDataRole.UserRole + 1)]
-    assert [h.text() for h in headers] == ["ANALYSIS", "PARAMETERS", "CORRECTIONS", "SCOPES"]
+    assert [h.text() for h in headers] == ["ANALYSIS", "PARAMETERS", "SCOPES"]
     assert all(not (h.flags() & Qt.ItemFlag.ItemIsSelectable) for h in headers)
 
 
@@ -335,16 +335,31 @@ def test_app_opens_on_data_qc_then_on_the_tool_it_was_closed_on(qtbot):
     w2.close()
 
 
-def test_params_window_page_persists_but_starts_closed(qtbot):
+def test_params_window_opens_on_its_first_page_and_starts_closed(qtbot):
     w1 = MainWindow()
     qtbot.addWidget(w1)
     w1.params_window.open_page("sat")
     w1.close()
     w2 = MainWindow()
     qtbot.addWidget(w2)
-    assert w2.params_window.current_page() == "sat"
+    assert w2.params_window.current_page() == "scope"     # not the page of the last session
     assert not w2.params_window.isVisible()
     w2.close()
+
+
+def test_parameters_action_opens_the_first_page_every_time(qtbot):
+    w = MainWindow()
+    qtbot.addWidget(w)
+    w.show()
+    pw = w.params_window
+    w.actions_["page_sat"].trigger()                      # a page's own menu item opens it
+    assert pw.current_page() == "sat"
+    w.actions_["params_window"].trigger()                 # already open: only raised
+    assert pw.current_page() == "sat"
+    pw.hide()
+    w.actions_["params_window"].trigger()
+    assert pw.isVisible() and pw.current_page() == "scope"
+    w.close()
 
 
 def test_data_browser_visibility_persists(qtbot):

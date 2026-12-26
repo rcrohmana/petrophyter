@@ -91,7 +91,7 @@ underline, selection, focus, ghost links, and the info banner.
 | `control_height` | 26 px |
 | `toolbar_height` | 34 px |
 | `panel_min_width` / `default` / `max` | 220 / 300 / 320 px (Data Browser) |
-| `params_window_width` x `height` | 640 x 560 (min 560 x 420) |
+| `params_window_width` x `height` | 640 x 680 (min 560 x 420) |
 | `params_page_list_width` | 180 px |
 | `splitter_handle` | 4 px |
 | `scrollbar_width` | 10 px |
@@ -188,7 +188,15 @@ Two ways to fold, by what is folded:
   section to its title line (mark before the title: right when folded, down when open);
   the state is kept in the settings under `ui/folded/<key>`. The body is clipped, not
   hidden, so code that fills it is not affected (every section of Data QC,
-  Petrophysics, Diagnostics and Summary).
+  Petrophysics and Summary).
+- **Subjects of a report, one page each**: where the sections of a report are read one
+  at a time and each has a verdict, they are the tabs of one `QTabWidget` in the order of
+  the work, not a long page. Diagnostics is the model (`PAGES` in
+  `ui/tabs/diagnostics_tab.py`): Issues, Shale, Porosity, Saturation, Permeability, Net
+  pay, Core; short titles, so that all of them fit the minimum window. Each tab has a status dot taken from the verdict line of
+  its page (`success`, `warning`, `error`, `off` when there is none); Issues also counts
+  its rows. A page that has nothing to show yet stays, and says what fills it with
+  a link (Core: **Open Core Data…**). The sections of such a page do not fold.
 
 **The primary action is in view.** At the minimum size of its window
 (`Tool.min_size`), the primary action of a tool is seen without scrolling: the action
@@ -206,10 +214,24 @@ Summary tabs.
 
 ### 4.6 NotificationBanner (`ui/widgets/notification_banner.py`)
 
-One slot above the tabs. Variant icon (16px), 9pt message, ghost close button (`x`).
-Kinds: `success`, `warning`, `info` (subtle backgrounds with matching border). Failures
-are not banners: `show_message` rejects other kinds. Non-modal. Shown through
-`MainWindow.show_banner(kind, message)`.
+Variant icon (16px), 9pt message, ghost close button (`x`). Kinds: `success`, `warning`,
+`info` (subtle backgrounds with matching border). Failures are not banners: `show_message`
+rejects other kinds. Non-modal. Two shapes of the one widget:
+
+- **Card** (`card=True`): the notes of the main window, shown through
+  `MainWindow.show_banner(kind, message)`. A small pop-up over the bottom of the Data
+  Browser, as wide as that panel less `sm` on each side (with the panel hidden, the same
+  corner of the window at the panel's default width). It is a child of the central widget
+  and in no layout, so nothing moves when it comes or goes; `MainWindow._place_banner`
+  puts it there on `shown`, on a resize, when the divider moves and when the panel is
+  shown or hidden. A text taller than 132 px scrolls inside the card. The buttons
+  (**Earlier (n)**, the action) are on a second row, shown only when there is one. A
+  success card with no action leaves after 10 s, not while the pointer is on it; a
+  warning or info card stays until it is closed or replaced. No shadow: the 1px border of
+  its kind is what lifts it from the list.
+- **Strip** (default): one slot in a layout, above the content it is about. Used at the top
+  of the Parameters window for notes about an action of that window. It never leaves by
+  itself.
 
 ### 4.7 Status indicators
 
@@ -279,14 +301,17 @@ separated by plain hairline rules. License-table HTML takes its border color fro
 ### 4.13 Parameters window (`ui/parameters_window.py`)
 
 - Modeless `Tool` dialog parented to `MainWindow`, created once, shown and hidden. Title
-  `Parameters — Petrophyter`. 640x560, minimum 560x420.
-- Left: 180px page list under non-selectable group labels ANALYSIS / PARAMETERS /
-  CORRECTIONS; selected row `accent_subtle` with a 2px `accent` left bar. Right: stacked
+  `Parameters — Petrophyter`. 640x680, minimum 560x420. It opens on its first page
+  (`scope`) every time it is opened from **Parameters Window**; a page's own menu action
+  opens that page. A page is shown from its top. While the window is open, **Parameters
+  Window** only raises it.
+- Left: 180px page list under non-selectable group labels ANALYSIS / PARAMETERS;
+  selected row `accent_subtle` with a 2px `accent` left bar. Right: stacked
   pages in a scroll area. Footer: one `Close` (Standard); no Primary button.
 - Pages (key: title): `scope` Analysis Scope, `curves` Curve Mapping, `core` Core
   Matching, `porosity` Porosity Method, `vshale` VShale, `cutoffs` Cutoffs, `rock` Rock
-  Properties, `sat` Saturation Models, `perm` Permeability, `gas` Gas Correction. The
-  `PAGES` tuple is the source of truth; each page is reachable from one menu action
+  Properties, `sat` Saturation Models, `perm` Permeability. Gas correction is a section
+  of `porosity` (it corrects PHIE), not a page. The `PAGES` tuple is the source of truth; each page is reachable from one menu action
   (`test_parameter_menus_cover_pages`, in `tests/test_main_window_chrome.py`).
   `EXTRA_PAGES` adds `zones` Zones under a SCOPES group label (no menu action).
 - Scope bar (`ui/widgets/scope_bar.py`) above the pages: checkable `Project` /
@@ -552,6 +577,15 @@ user choice.
   `workspace.open` brings it back in registry order. Closing the open tool opens the next one.
 - Several visible tools are redrawn one per turn of the event loop, the open tool first.
 
+- Cutoffs page (`ui/widgets/cutoff_page.py`): one block per cutoff, in the order they
+  are applied. A block is: title and number box (the scope control goes right of the box),
+  the distribution of the curve (`CutoffHistogram`, 46 px, painted: passing samples
+  `accent`, the rest `border`, a 1px `text_primary` line at the cutoff), the slider, and
+  under it the ends of the range with what the cutoff decides between them. Box and slider
+  hold one value. A page with room to spare shows what its values do, from results that
+  exist; it does not grow its controls. The preview (`modules.pipeline.cutoff_preview`,
+  the rule of the run) never runs or writes, says so, and follows the edited zone.
+
 ### 4.19 Reasons and links (`ui/widgets/reason_line.py`)
 
 - A primary action that is disabled says why in a visible line beside or below it; a
@@ -571,6 +605,42 @@ user choice.
   versions get the same links.
 - Exception: "Run analysis to …" placeholders have no link; Run Analysis is always on
   the toolbar, with its own reason beside it.
+
+### 4.20 Work in steps (`ui/tabs/shf_tab.py`)
+
+A tool whose work has an order shows the order. Saturation-Height is the model; the LRLC
+Workbench follows it with its four panels (Screening, Diagnosis, Remediation, Validation;
+Methods is the reference and has no number, `STEP_PANELS` in `ui/tabs/lrlc_tab.py`):
+
+- The steps are the tabs of one `QTabWidget`, titled with their number (`1  Data and
+  fluids`). Each page holds what is set in that step on the left (320 to 380 px) and what
+  it gives on the right: the plot and the table of a step are on its page, not in a
+  separate row of plot tabs.
+- A status dot (`dot_pixmap`) on each tab: `success` done, `warning` needs attention (a
+  proposal that is not applied, results that are out of date), `off` to do. The tooltip
+  says it in words.
+- One guide line above the steps (`ReasonLine`, label `GuideLine`, weight 600) says what to
+  do next, as `Step n: …`, with the link `Go to step n` (or the action that loads what is
+  missing). On the step it names, the line has no link. When every step is done it says so
+  in the success colour.
+- The order is shown, not forced: every step can be opened at any time. The tool opens on
+  the step where the work continues the first time it is shown and after New Project;
+  afterwards the user's choice is kept. A step never changes page by itself after an
+  action; the status text of the action names the next step instead.
+- The switch of a step is on the page of that step. (The cause table of the LRLC
+  Diagnosis is switched on by **Diagnose the cause of each zone on Run** on the Diagnosis
+  panel; it used to be a box on a Remediation page.) What to do comes before why: the
+  remedy of a diagnosed zone is above its evidence.
+- A step must not need the result of a later step. (The free water level estimate reads a
+  run of the well, with or without saturation height, so it can be made in step 3.)
+- An empty plot says what fills it (`ShfTab._plot_note`).
+- The result of a step comes first and at full width, the settings that tune it under it
+  (LRLC Screening: the candidates table, then the settings column beside the overlays).
+- A before/after comparison against depth (`ui/widgets/lrlc_validation.py`) is not two
+  dashed and solid curves of one hue: before is `text_secondary`, after the curve's own
+  colour and thicker, the gap is filled (`success` lower, `warning` higher, alpha 0.30),
+  and a second narrow track draws the change by itself. It opens on the interval that
+  changed and says so; a depth track is at least 620 px tall.
 
 ## 5. Notification policy
 
@@ -626,7 +696,8 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `activity` | Curve nodes; Interpretation > LRLC Workbench, LRLC Panels and LRLC Screening; Data Browser "Analyze as LRLC candidate" |
 | `scissors` | Interpretation > LRLC Panels > Rt Cutoff Overlay |
 | `droplets` | Interpretation > Saturation-Height |
-| `sigma` | Results node, computed curves; Interpretation > Machine Learning |
+| `sigma` | Results node, computed curves |
+| `bot` | Interpretation > Machine Learning; Train ML model from this well |
 | `circle-check`, `calculator`, `spline`, `crosshair`, `mountain`, `file-text`, `percent`, `download` | Interpretation > Data QC, Petrophysics, Log Display, Diagnostics, Rock Typing, Summary, Uncertainty; File > Export |
 | `sun`, `moon` | Theme menu items |
 | `monitor`, `wand-sparkles`, `zap`, `cpu` | View > Rendering and its three choices |

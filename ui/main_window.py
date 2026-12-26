@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QProgressBar,
     QDialog,
 )
-from PyQt6.QtCore import Qt, QSettings, QElapsedTimer, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, QSettings, QElapsedTimer, QTimer, pyqtSignal
 from datetime import datetime, timezone
 from contextlib import contextmanager
 import functools
@@ -270,8 +270,11 @@ class MainWindow(QMainWindow):
         content_layout = QVBoxLayout(content_widget)
         content_layout.setContentsMargins(SP["sm"], SP["sm"], SP["sm"], SP["sm"])
 
-        self.banner = NotificationBanner()
-        content_layout.addWidget(self.banner)
+        # Notes pop up as a small card over the bottom of the Data Browser (not in a
+        # layout: nothing moves when one comes or goes). _place_banner puts it there.
+        self.banner = NotificationBanner(central, card=True)
+        self.banner.shown.connect(self._place_banner)
+        central.installEventFilter(self)
 
         # The workspace shows the tools; nothing else knows how (ui/workspace.py)
         self.workspace = Workspace(classic=classic_tabs_setting())
@@ -313,6 +316,7 @@ class MainWindow(QMainWindow):
 
         # Store reference for potential later use
         self.main_splitter = splitter
+        splitter.splitterMoved.connect(lambda *_: self._place_banner())
 
         main_layout.addWidget(splitter)
 
@@ -599,7 +603,6 @@ class MainWindow(QMainWindow):
         settings.remove("ui/activeTab")  # an index saved by v2.0.0 and older
         settings.setValue("ui/workspaceLayout", json.dumps(self.workspace.layout_state()))
         settings.setValue("ui/paramsWindowGeometry", self.params_window.saveGeometry())
-        settings.setValue("ui/paramsWindowPage", self.params_window.current_page())
         self.params_window.close()
         super().closeEvent(event)
 
@@ -622,9 +625,12 @@ class MainWindow(QMainWindow):
         pw_geometry = settings.value("ui/paramsWindowGeometry")
         if pw_geometry is not None:
             self.params_window.restoreGeometry(pw_geometry)
-        page = settings.value("ui/paramsWindowPage", "scope", type=str)
-        if page in {key for key, _title, _menu, _icon in PAGES}:
-            self.params_window.open_page(page, show=False)
+            # Once: a size kept from before the Cutoffs page grew is raised to the height
+            # that shows that page whole. After that the user's size is kept as it is.
+            if not settings.value("ui/paramsWindowTall", False, type=bool):
+                pw = self.params_window
+                pw.resize(pw.width(), max(pw.height(), METRICS["params_window_height"]))
+        settings.setValue("ui/paramsWindowTall", True)
         # The windows come back as they were left; the first time, Data QC is the open tool.
         try:
             layout = json.loads(settings.value("ui/workspaceLayout", "", type=str) or "null")
@@ -719,6 +725,7 @@ class MainWindow(QMainWindow):
     def _toggle_browser(self, checked: bool):
         """Show or hide the left panel (retargeted to the Data Browser in Task 12C)."""
         self.data_browser.setVisible(checked)
+        self._place_banner()
 
     def _open_user_guide(self):
         from PyQt6.QtCore import QUrl
@@ -845,8 +852,9 @@ class MainWindow(QMainWindow):
         for key, title, _menu, icon in PAGES:
             act(f"page_{key}", f"{title}…", icon, None,
                 lambda _=False, k=key: self.params_window.open_page(k))
+        # The window always opens on its first page; a menu item of one page opens that page.
         act("params_window", "Parameters Window", "sliders-horizontal", "Ctrl+P",
-            lambda: self.params_window.open_page(self.params_window.current_page()))
+            self._show_params_window)
         for key in ("run_analysis", "run_all", "toggle_browser", "params_window", "lrlc_workbench"):
             self.actions_[key].setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
         self.actions_["page_core"].setEnabled(False)
@@ -1024,6 +1032,34 @@ class MainWindow(QMainWindow):
 
     def show_banner(self, kind: str, message: str, action_text: str = None, on_action=None):
         self.banner.show_message(kind, message, action_text, on_action)
+
+    def _show_params_window(self):
+        """Open the Parameters window on its first page. One that is already open only comes
+        to the front: the page being worked on stays."""
+        window = self.params_window
+        if window.isVisible():
+            window.raise_()
+            window.activateWindow()
+        else:
+            window.open_page("scope")
+
+    def _place_banner(self):
+        """Put the note card at the bottom of the Data Browser, as wide as that panel. With
+        the panel hidden it keeps the same corner of the window."""
+        banner = self.banner
+        if banner.isHidden():
+            return
+        host, gap = self.centralWidget(), SP["sm"]
+        panel = self.data_browser
+        width = panel.width() if not panel.isHidden() else METRICS["panel_default_width"]
+        banner.fit_width(max(METRICS["panel_min_width"], width) - 2 * gap)
+        banner.move(gap, max(gap, host.height() - banner.height() - gap))
+        banner.raise_()
+
+    def eventFilter(self, obj, event):
+        if obj is self.centralWidget() and event.type() == QEvent.Type.Resize:
+            self._place_banner()
+        return super().eventFilter(obj, event)
 
     def update_qc_chip(self, score):
         from themes.helpers import set_status

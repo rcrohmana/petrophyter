@@ -8,7 +8,8 @@ and asks for a stale re-check (stale_requested); it never runs the analysis.
 
 import logging
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -26,7 +27,8 @@ from PyQt6.QtWidgets import (
 )
 
 from modules.lrlc.config import (
-    AUX_ROLES, LRLC_DEFAULTS, SWIRR_COLUMNS, WELL_ONLY_KEYS, resolve_lrlc_sources)
+    AUX_ROLES, LRLC_DEFAULTS, SWIRR_COLUMNS, WELL_ONLY_KEYS, resolve_lrlc, resolve_lrlc_sources)
+from modules.lrlc.l2 import zone_active
 from modules.lrlc.methods import METHOD_TEXT
 from modules.lrlc.screening import CRITERIA
 from modules.param_scopes import normalize_zone
@@ -47,7 +49,9 @@ from ..widgets.lrlc_methods_panel import LrlcMethodsPanel
 from ..widgets.method_box import MethodReferenceBox
 from .rock_typing_tab import fit_table_height
 from ui.widgets.fold_section import FoldSection
+from ui.widgets.reason_line import ReasonLine
 from ui.widgets.section import SectionBox, section_label, subsection_label
+from ui.widgets.status_dot import dot_pixmap
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +63,23 @@ REMEDIATION_SECTIONS = ("rt_source", "decon", "laminated", "pyrite", "clay", "sw
 PANEL_TITLES = {"screening": "Screening", "diagnosis": "Diagnosis",
                 "remediation": "Remediation", "validation": "Validation",
                 "methods": "Methods"}
+
+# The work in its order: each of these panels is a numbered step with a status dot. Methods
+# is the reference and is not a step.
+STEP_PANELS = ("screening", "diagnosis", "remediation", "validation")
+STEP_DOTS = {"done": "success", "attention": "warning", "todo": "off"}
+STEP_TIPS = {"done": "Done", "attention": "Needs a run", "todo": "To do"}
+DIAGNOSE_TEXT = "Diagnose the cause of each zone on Run"
+DIAGNOSE_TIP = ("Adds the Thomas-Stieber laminar shale volume and the cause of the low "
+                "resistivity of each zone to a run. It changes no Sw and no pay. Where a well "
+                "has no Thomas-Stieber end-points yet, the proposed ones are written for it.")
+
+
+def panel_tab_text(name: str) -> str:
+    """The tab text of a panel: its number first when it is a step."""
+    title = PANEL_TITLES[name]
+    return f"{STEP_PANELS.index(name) + 1}  {title}" if name in STEP_PANELS else title
+
 
 SCOPES = (("project_default", "Project default", "project", False),
           ("project_zone", "Project zone", "project", True),
@@ -104,6 +125,7 @@ class LrlcTab(QWidget):
         self._updating = False
         self._scope = "project_default"
         self._batch_running = False
+        self._endpoint_note = ""
         self._setup_ui()
         self.pickett_panel = PickettPanel()
         self.buckles_panel = BucklesPanel()
@@ -112,6 +134,7 @@ class LrlcTab(QWidget):
         self.zones_panel.zone_selected.connect(self.select_zone)
         self.zones_panel.prepare_requested.connect(self._on_prepare_remedy)
         self.ts_panel.prepare_requested.connect(self._on_prepare_endpoints)
+        self.ts_panel.zone_selected.connect(self.select_zone)
         self.remediation_form.stale_requested.connect(self.stale_requested.emit)
         self.remediation_form.navigate_requested.connect(self.navigate_requested.emit)
         self.remediation_form.guard_changed.connect(self.guard_toggled.emit)
@@ -138,13 +161,18 @@ class LrlcTab(QWidget):
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
         v.addLayout(self._build_header())
+        self.guide = ReasonLine()
+        self.guide.label.setObjectName("GuideLine")
+        self.guide.link_activated.connect(self._on_guide_link)
+        v.addWidget(self.guide)
         self.panels = QTabWidget()
-        self.panels.addTab(self._build_screening(), PANEL_TITLES["screening"])
-        self.panels.addTab(self._build_diagnosis(), PANEL_TITLES["diagnosis"])
-        self.panels.addTab(self._build_remediation(), PANEL_TITLES["remediation"])
-        self.panels.addTab(self._build_validation(), PANEL_TITLES["validation"])
+        self.panels.setIconSize(QSize(8, 8))
+        self.panels.addTab(self._build_screening(), panel_tab_text("screening"))
+        self.panels.addTab(self._build_diagnosis(), panel_tab_text("diagnosis"))
+        self.panels.addTab(self._build_remediation(), panel_tab_text("remediation"))
+        self.panels.addTab(self._build_validation(), panel_tab_text("validation"))
         self.methods_panel = LrlcMethodsPanel()
-        self.panels.addTab(self.methods_panel, PANEL_TITLES["methods"])
+        self.panels.addTab(self.methods_panel, panel_tab_text("methods"))
         v.addWidget(self.panels, 1)
         return page
 
@@ -174,10 +202,17 @@ class LrlcTab(QWidget):
 
     # ---- screening panel
     def _build_screening(self) -> QWidget:
+        """The result of the step first and at full width (the candidates), then what tunes
+        it: the settings on the left, the two optional overlays on the right."""
         self.page_scroll_widget = QWidget()
-        root = QHBoxLayout(self.page_scroll_widget)
-        root.addWidget(self._build_screening_controls(), 0, Qt.AlignmentFlag.AlignTop)
-        root.addWidget(self._build_screening_content(), 1, Qt.AlignmentFlag.AlignTop)
+        root = QVBoxLayout(self.page_scroll_widget)
+        content = self._build_screening_content()
+        root.addWidget(self.candidates_block)
+        lower = QHBoxLayout()
+        lower.addWidget(self._build_screening_controls(), 0, Qt.AlignmentFlag.AlignTop)
+        lower.addWidget(content, 1, Qt.AlignmentFlag.AlignTop)
+        root.addLayout(lower)
+        root.addStretch(1)
         self.page_scroll = _scroll(self.page_scroll_widget)
         return self.page_scroll
 
@@ -283,18 +318,21 @@ class LrlcTab(QWidget):
         cl = QVBoxLayout(content)
         cl.setContentsMargins(0, 0, 0, 0)
 
+        self.candidates_block = QWidget()
+        bl = QVBoxLayout(self.candidates_block)
+        bl.setContentsMargins(0, 0, 0, 0)
         group = SectionBox("Screening candidates (last run)")
         gl = QVBoxLayout(group)
         self.candidate_note = _note("")
         gl.addWidget(self.candidate_note)
         self.candidate_table = _table(SCREEN_COLUMNS)
         gl.addWidget(self.candidate_table)
-        cl.addWidget(group)
+        bl.addWidget(group)
         self.score_note = _note("")
         gl.addWidget(self.score_note)
         self.screening_box = MethodReferenceBox(compact=True)
         self.screening_box.set_method(METHOD_TEXT["screening"])
-        cl.addWidget(self.screening_box)
+        bl.addWidget(self.screening_box)
 
         self.rt_cutoff_group = SectionBox("Rt cutoff overlay")
         rl = QVBoxLayout(self.rt_cutoff_group)
@@ -334,7 +372,20 @@ class LrlcTab(QWidget):
         self.diagnosis_tabs.addTab(_scroll(self.ts_panel), "Thomas-Stieber")
         self.diagnosis_tabs.addTab(self._diagnosis_placeholder("pickettPage"), "Pickett")
         self.diagnosis_tabs.addTab(self._diagnosis_placeholder("bucklesPage"), "Buckles")
-        return self.diagnosis_tabs
+        # The switch of the diagnosis is on the panel that shows it, not on a later one.
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        self.diagnose_check = QCheckBox(DIAGNOSE_TEXT)
+        self.diagnose_check.setToolTip(DIAGNOSE_TIP)
+        self.diagnose_check.toggled.connect(self._on_diagnose_toggled)
+        row.addWidget(self.diagnose_check)
+        self.diagnose_reason = ReasonLine()
+        row.addWidget(self.diagnose_reason, 1)
+        v.addLayout(row)
+        v.addWidget(self.diagnosis_tabs, 1)
+        return page
 
     @staticmethod
     def _diagnosis_placeholder(name) -> QWidget:
@@ -514,6 +565,199 @@ class LrlcTab(QWidget):
         if svc.set_setting(self.model, block, key, value):
             self._request_stale("project")
 
+    # ------------------------------------------------------------ the diagnosis switch
+    def _diagnose_on(self) -> bool:
+        return bool((self._lrlc.get("thomas_stieber") or {}).get("enabled"))
+
+    def _on_diagnose_toggled(self, on):
+        if self._updating:
+            return
+        on = bool(on)
+        written = svc.set_setting(self.model, "thomas_stieber", "enabled", on)
+        wells, without = self._write_proposed_endpoints() if on else ([], [])
+        notes = []
+        if wells:
+            notes.append("End-points written from the proposals for " + ", ".join(wells) + ".")
+        if without:
+            notes.append("No end-points could be proposed for " + ", ".join(without)
+                         + ": set them on the Thomas-Stieber sub-tab, or the laminated cause is "
+                         "not judged there.")
+        self._endpoint_note = " ".join(notes)
+        if written or wells:
+            self._request_stale("project")
+        self.update_display()
+
+    def _write_proposed_endpoints(self):
+        """Where a zone of a well has no Thomas-Stieber end-points at any level, write the
+        proposed ones for the well. Returns ``(wells written, wells left without)``: the
+        second lists the wells with a zone that has neither end-points nor a usable proposal."""
+        project = self._lrlc.get("params") or {}
+        names, without = [], []
+        for ds in self.model.project.wells:
+            proposals = svc.ts_proposals(self.model, ds)
+            if not proposals:
+                continue
+            wrote = False
+            zones = list(self.model.zones_for(ds))
+            for zone, prop in proposals.items():
+                key = zone if zone in zones else None     # the unzoned interval: the default
+                have = resolve_lrlc(project, getattr(ds, "lrlc", None) or {}, key)
+                if have.get("phi_max") is not None and have.get("phi_sh") is not None:
+                    continue
+                if not prop.ok:
+                    if (ds.display_name or ds.key) not in without:
+                        without.append(ds.display_name or ds.key)
+                    continue
+                wrote |= svc.apply_endpoints(self.model, "well", key, float(prop.phi_max),
+                                             float(prop.phi_sh), ds)
+            if wrote:
+                names.append(ds.display_name or ds.key)
+        return names, without
+
+    def _render_diagnose(self):
+        summary = self._lrlc_summary()
+        on, diagnosed = self._diagnose_on(), bool(summary.get("zones"))
+        was = self.diagnose_check.blockSignals(True)
+        self.diagnose_check.setChecked(on)
+        self.diagnose_check.blockSignals(was)
+        self.diagnose_check.setEnabled(self._ds() is not None)
+        ds = self._ds()
+        stale = bool(ds is not None and ds.calculated and ds.stale)
+        if ds is None:
+            text, status = "", "muted"
+        elif on and (stale or not diagnosed):
+            text = ("On: run the analysis to refresh the table." if diagnosed
+                    else "On: run the analysis to fill the table.")
+            status = "warning"
+        elif on:
+            text, status = "", "muted"
+            self._endpoint_note = ""              # said until the run that used them
+        elif diagnosed:
+            text, status = "Off: the laminated cause is not judged without it.", "muted"
+        else:
+            text, status = ("Off: tick it, then run the analysis. It changes no Sw and no pay.",
+                            "muted")
+        note = getattr(self, "_endpoint_note", "")
+        self.diagnose_reason.set_reason(" ".join(t for t in (text, note) if t), status=status)
+
+    # ------------------------------------------------------------ steps and guide
+    def candidate_zones(self) -> list:
+        """Zones of the active well with a candidate interval in the last run."""
+        rows = (self._lrlc_summary().get("screening") or {}).get("zones") or []
+        return [r.get("zone") for r in rows if (r.get("candidate_ft") or 0) > 0]
+
+    def remediable_zones(self) -> list:
+        """Diagnosed zones with a cause whose remedy is a correction of this tool."""
+        out = []
+        for res in self._lrlc_summary().get("zones") or []:
+            for cause in res.get("causes") or []:
+                remedy = cause.get("remedy") or {}
+                if cause.get("level") == "probable" and (
+                        remedy.get("rt_steps") or remedy.get("qv_source") or remedy.get("sw_basis")):
+                    out.append(res.get("zone"))
+                    break
+        return out
+
+    def correction_active(self) -> bool:
+        """A correction is stored for the active well (in any of its zones or as a default)."""
+        ds = self._ds()
+        if ds is None:
+            return False
+        project, well = self._ladder_args()
+        return any(zone_active(resolve_lrlc(project, well, z)) for z in [None, *self._zones()])
+
+    def step_states(self) -> dict:
+        """``{panel: "done" | "attention" | "todo"}`` for the four steps."""
+        ds, summary = self._ds(), self._lrlc_summary()
+        if ds is None or not summary:
+            return {name: "todo" for name in STEP_PANELS}
+        after = "attention" if (ds.calculated and ds.stale) else "done"
+        diagnosed, validated = bool(summary.get("zones")), bool(summary.get("validation"))
+        active = self.correction_active()
+        return {
+            "screening": after,
+            "diagnosis": after if diagnosed else ("attention" if self._diagnose_on() else "todo"),
+            "remediation": (after if validated else "attention") if active else "todo",
+            "validation": after if validated and active else "todo",
+        }
+
+    def next_step(self):
+        """``(panel or None, text, link text, target, status)``: what to do next."""
+        ds, summary = self._ds(), self._lrlc_summary()
+        if ds is None:
+            return (None, "Open a LAS file: the screening is part of every run.",
+                    "Open LAS File(s)…", "action.open_las", "muted")
+        name = ds.display_name or ds.key
+        if not summary:
+            if ds.calculated:
+                return ("screening", f"No LRLC output for {name}: map a resistivity curve, then "
+                        "run the analysis.", "Open Curve Mapping", "params.curves", "warning")
+            return ("screening", "Step 1: run the analysis. The screening is part of every run.",
+                    "", "", "muted")
+        stale = bool(ds.calculated and ds.stale)
+        diagnosed, validated = bool(summary.get("zones")), bool(summary.get("validation"))
+        active = self.correction_active()
+        if stale:
+            if active:
+                return ("remediation", "Step 3: run the analysis to apply the corrections.",
+                        "", "", "warning")
+            if self._diagnose_on() and not diagnosed:
+                return ("diagnosis", "Step 2: run the analysis to diagnose the zones.",
+                        "", "", "warning")
+            return ("screening", "Out of date: run the analysis to refresh the LRLC results.",
+                    "", "", "warning")
+        if active and validated:
+            val = summary["validation"].get("well") or summary["validation"]
+            change = ""
+            if val.get("net_pay_base") is not None and val.get("net_pay") is not None:
+                change = (f" Net pay {_fmt(val['net_pay_base'], 1)} ft before, "
+                          f"{_fmt(val['net_pay'], 1)} ft after.")
+            return ("validation", f"Step 4: check what the corrections changed in {name}." + change,
+                    "Go to step 4", "lrlc.validation", "success")
+        if active:
+            return ("remediation", "Step 3: run the analysis to apply the corrections.",
+                    "", "", "warning")
+        if not diagnosed:
+            n = len(self.candidate_zones())
+            if not n:
+                return (None, f"No candidate interval in {name}: nothing to diagnose.",
+                        "", "", "success")
+            if self._diagnose_on():
+                return ("diagnosis", "Step 2: run the analysis to diagnose the zones.",
+                        "", "", "warning")
+            return ("diagnosis", f"Step 2: {n} zone{'s have' if n != 1 else ' has'} candidate "
+                    f"intervals. Tick {DIAGNOSE_TEXT}, then run the analysis.",
+                    "Go to step 2", "lrlc.diagnosis.zones", "muted")
+        zones = self.remediable_zones()
+        if zones:
+            return ("diagnosis", f"Step 2: {len(zones)} zone{'s have' if len(zones) != 1 else ' has'} "
+                    "a probable cause with a correction. Select the zone and press Apply remedy.",
+                    "Go to step 2", "lrlc.diagnosis.zones", "muted")
+        return (None, f"No cause in {name} calls for a correction of this tool. The remedies are "
+                "under Diagnosis.", "Go to step 2", "lrlc.diagnosis.zones", "muted")
+
+    def _render_steps(self):
+        if not hasattr(self, "guide"):
+            return
+        states = self.step_states()
+        for name in STEP_PANELS:
+            index = PANELS.index(name)
+            self.panels.setTabIcon(index, QIcon(dot_pixmap(STEP_DOTS[states[name]])))
+            self.panels.setTabToolTip(index, STEP_TIPS[states[name]])
+        panel, text, link, target, status = self.next_step()
+        here = PANELS[self.panels.currentIndex()]
+        if target.startswith("lrlc.") and target.split(".")[1] == here:
+            link, target = "", ""              # the link to a step is not shown on that step
+        self.guide.set_reason(text, link, target, status=status)
+        self._render_diagnose()
+
+    def _on_guide_link(self, target: str):
+        if target.startswith("lrlc."):
+            parts = target.split(".")
+            self.show_panel(parts[1], parts[2] if len(parts) > 2 else None)
+        elif target:
+            self.navigate_requested.emit(target)
+
     def _on_curve_changed(self, role):
         if self._updating:
             return
@@ -542,11 +786,20 @@ class LrlcTab(QWidget):
         self.show_panel("remediation", section)
 
     def _on_prepare_endpoints(self, zone, values):
-        """Thomas-Stieber end-points proposed for a zone: fill the Remediation panel."""
-        if zone:
-            self.select_zone(zone)
-        self.remediation_form.prepare(zone, values=values)
-        self.show_panel("remediation", "laminated")
+        """Thomas-Stieber end-points proposed for a zone: store them for this well. The
+        page stays open, so the table and the crossplot show the result at once."""
+        ds = self._ds()
+        if ds is None:
+            return
+        self.remediation_form.flush()          # a change waiting there is written first
+        wrote = svc.apply_endpoints(self.model, "well", zone or None, values["phi_max"],
+                                    values["phi_sh"], ds)
+        if wrote:
+            self._request_stale("well")
+        self.update_display()
+        self.ts_panel.prepare_reason.setText(
+            f"End-points stored for {zone or 'the well'}. Run the analysis to use them."
+            if wrote else "These end-points are already stored.")
 
     # ------------------------------------------------------------ display
     def update_display(self):
@@ -566,6 +819,7 @@ class LrlcTab(QWidget):
         finally:
             self._updating = was
         self._render_guidance()
+        self._render_steps()
 
     def _render_zone_views(self):
         """Point the diagnosis, remediation and validation panels at the active well and the
@@ -615,8 +869,9 @@ class LrlcTab(QWidget):
 
     def _render_header(self):
         ds = self._ds()
-        self.well_label.setText(f"Well: {getattr(ds, 'name', None) or ds.key}" if ds is not None
-                                else "No well loaded")
+        self.well_label.setText(
+            f"Well: {getattr(ds, 'display_name', None) or ds.key}" if ds is not None
+            else "No well loaded")
         if ds is None:
             text, status = "Load a well, then run the analysis", "muted"
         elif (getattr(ds, "summary", None) or {}).get("lrlc"):
@@ -640,6 +895,7 @@ class LrlcTab(QWidget):
         self.run_all_button.setEnabled(not self._batch_running)
         if self._enabled():
             self._render_header()
+        self._render_steps()
 
     def set_batch_running(self, running: bool):
         """Run All Wells is unavailable while a batch is running."""
@@ -908,6 +1164,7 @@ class LrlcTab(QWidget):
             self.page_scroll.verticalScrollBar().setValue(scroll)
 
     def _on_panel_changed(self, index):
+        self._render_steps()
         if index != PANELS.index("methods") and self._method_origin is not None:
             self._method_origin = None
             self.methods_panel.set_back(None)

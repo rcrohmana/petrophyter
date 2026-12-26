@@ -395,7 +395,7 @@ class DataBrowserPanel(QWidget):
             remove = QAction(get_icon("x"), "Remove Well", menu)
             remove.triggered.connect(lambda _=False, k=key: self._request_remove(k))
             menu.addAction(remove)
-            train = QAction(get_icon("sigma"), "Train ML model from this well...", menu)
+            train = QAction(get_icon("bot"), "Train ML model from this well...", menu)
             train.setEnabled(bool(ml_pkg.HAS_SKLEARN))
             train.triggered.connect(
                 lambda _=False, k=key: self.action_requested.emit(f"ml_well:{k}"))

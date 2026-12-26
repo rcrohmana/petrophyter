@@ -1848,6 +1848,13 @@ def _zone_rows(results, labels, data, pay_series, step, sources_by_zone, base=No
 ZONE_CUTOFFS = (("vsh_cutoff", "pass_vsh"), ("phi_cutoff", "pass_phi"), ("sw_cutoff", "pass_sw"))
 
 
+def cutoff_preview(vsh, phie, sw, cutoffs, step):
+    """What ``cutoffs`` give for curves that exist (the Cutoffs page): the pass fraction of
+    each cutoff and the gross, net reservoir and net pay thickness. Same rule and same
+    result dict as the zone diagnostics of a run."""
+    return _zone_diagnostics(vsh, phie, sw, cutoffs, step)
+
+
 def _zone_diagnostics(vsh, phie, sw, cutoffs, step):
     """Why a zone has no gross / net reservoir / net pay (spec §9.1).
 

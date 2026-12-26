@@ -56,7 +56,7 @@ TOOLS: Tuple[Tool, ...] = (
     Tool("rock", "Rock Typing", True, "mountain", "Ctrl+5", "specialized", (700, 480)),
     Tool("shf", "Saturation-Height", True, "droplets", "Ctrl+6", "specialized", (700, 480)),
     Tool("lrlc", "LRLC Workbench", True, "activity", "Ctrl+7", "specialized", (760, 520)),
-    Tool("ml", "Machine Learning", True, "sigma", "Ctrl+8", "specialized", (760, 520)),
+    Tool("ml", "Machine Learning", True, "bot", "Ctrl+8", "specialized", (760, 520)),
     Tool("summary", "Summary", False, "file-text", "Ctrl+9", "results"),
     Tool("uncertainty", "Uncertainty", False, "percent", "Ctrl+0", "specialized"),
     Tool("export", "Export", False, "download", "Ctrl+E", "file"),

@@ -94,6 +94,8 @@ QTabBar { background: transparent; }
 QMdiArea QTabBar { border-bottom: 1px solid $border; }
 QTabBar::tab { background: transparent; border: none; padding: $space_sm $space_lg;
                color: $text_secondary; border-bottom: 2px solid transparent; }
+/* The pages of a report (Diagnostics): many short titles side by side */
+QTabBar#PageTabs::tab { padding: $space_sm $space_md; }
 QTabBar::tab:hover { color: $text_primary; }
 QTabBar::close-button { image: url($qss_icons/x.svg); subcontrol-position: right;
                         width: 12px; height: 12px; margin-left: 4px; border-radius: 2px; }
@@ -182,6 +184,7 @@ QLineEdit[status="warning"] { border-color: $warning; }
 QLabel#SectionLabel { color: $text_muted; font-size: $font_caption;
                       font-weight: 600; letter-spacing: 1px; }
 QLabel#SubsectionLabel { color: $text_secondary; font-size: $font_caption; font-weight: 600; }
+QLabel#GuideLine { font-weight: 600; }
 QLabel#PlaceholderLabel { color: $text_muted; }
 QFrame#SectionHeader { background: transparent; border: none; border-bottom: 1px solid $border; }
 QFrame#SectionHeader:hover { background-color: $bg_hover; }
@@ -199,6 +202,9 @@ QFrame#NotificationBanner[kind="success"] { background-color: $success_subtle; b
 QFrame#NotificationBanner[kind="warning"] { background-color: $warning_subtle; border-color: $warning; }
 QFrame#NotificationBanner[kind="info"] { background-color: $accent_subtle; border-color: $accent; }
 QFrame#NotificationBanner QLabel { background: transparent; }
+QScrollArea#BannerText, QScrollArea#BannerText > QWidget,
+QScrollArea#BannerText > QWidget > QWidget { background: transparent; border: none; }
+QFrame#NotificationBanner QWidget#BannerButtons { background: transparent; }
 QLabel#AboutTitle { font-size: $font_max; font-weight: 600; }
 QLabel#StatusDot { min-width: 8px; max-width: 8px; min-height: 8px; max-height: 8px;
                    border-radius: 4px; background-color: $text_muted; }
@@ -242,7 +248,7 @@ QWidget#ParamsPage QProgressBar::chunk { background-color: $accent; }
 QWidget#ParamsPage QCheckBox::indicator, QWidget#ParamsPage QRadioButton::indicator {
     background-color: $bg_surface; }
 QWidget#ParamsPage QCheckBox::indicator:checked { background-color: $accent; }
-QLabel#CutoffValue { font-family: "$font_mono"; min-width: 36px; }
+QDoubleSpinBox#CutoffValue { font-family: "$font_mono"; }
 QPlainTextEdit#MethodEquation { font-family: "$font_mono"; }
 QWidget#ParamsFooter { background-color: $bg_base; border-top: 1px solid $border; }
 QWidget#DataBrowser { background-color: $bg_base; }

@@ -134,7 +134,9 @@ def test_zone_table_without_a_run(window, qtbot, run_result):
     make_well(window, run_result, with_run=False)
     tab = enable(window, qtbot)
     assert tab.zones_panel.zone_table.rowCount() == 0
-    assert "Run the analysis first" in tab.zones_panel.status_label.text()
+    text = tab.zones_panel.status_label.text()            # it names the switch, on this panel
+    assert "Diagnose the cause of each zone on Run" in text and "run the analysis" in text
+    assert tab.zones_panel.zone_table.isHidden()
     assert tab.validation_panel.status_label.text().startswith("Run the analysis first")
 
 
@@ -196,12 +198,18 @@ def test_ts_preview_uses_the_proposal_when_nothing_is_applied(window, qtbot, run
     assert "proposed end-points (not applied)" in ts.plot_note.text()
     assert ts.endpoint_table.item(0, 7).text().startswith("Not applied")
     assert ts.prepare_button.isEnabled()
-    ts.prepare_button.click()
-    form = tab.remediation_form
-    assert form.controls["phi_max"].value() == pytest.approx(prop.phi_max, abs=1e-3)
-    assert form.controls["phi_sh"].value() == pytest.approx(prop.phi_sh, abs=1e-3)
-    assert {"phi_max", "phi_sh"} <= form._dirty and tab.panels.currentIndex() == 2
+    tab.show_panel("diagnosis", "thomas_stieber")
+    ts.prepare_button.click()                              # stored for the zone of this well
+    stored = ds.lrlc["zones"]["UPPER"]
+    assert stored["phi_max"] == pytest.approx(prop.phi_max, abs=1e-3)
+    assert stored["phi_sh"] == pytest.approx(prop.phi_sh, abs=1e-3)
+    assert tab.panels.currentIndex() == 1                  # the page stays open
+    assert ts.endpoint_table.item(0, 7).text() == "Applied equals the proposal"
+    assert "End-points stored for UPPER" in ts.prepare_reason.text()
+    assert "applied end-points" in ts.plot_note.text()
     assert not window.model.project.lrlc["params"]["default"]
+    form = tab.remediation_form                            # the form shows what was stored
+    assert form.controls["phi_max"].value() == pytest.approx(prop.phi_max, abs=1e-3)
 
 
 # ---- remediation: Rt source ---------------------------------------------------------------
@@ -528,3 +536,167 @@ def test_new_sources_have_no_hex_emoji_or_phase_ids():
         assert not re.search("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️]", text), name
         assert "setStyleSheet" not in text, name
         assert not re.search(r"\b(L[1-4]|P[0-9])\b", text), name
+
+
+# ---- the work in four steps (guide line, status dots, the diagnosis switch) --------------------
+def _plain_run(window, run_result):
+    """The well as an ordinary run leaves it: screening only, no cause table, nothing switched on."""
+    ds = make_well(window, run_result, endpoints=False)
+    ds.summary["lrlc"] = {k: v for k, v in ds.summary["lrlc"].items()
+                          if k not in ("zones", "validation", "ts", "guard")}
+    rows = ds.summary["lrlc"].setdefault("screening", {}).setdefault("zones", [])
+    if not any((r.get("candidate_ft") or 0) > 0 for r in rows):
+        rows.append({"zone": "UPPER", "n": 10, "candidate_ft": 5.0})
+    return ds
+
+
+def test_steps_are_numbered_and_methods_is_not(window, qtbot, run_result):
+    from ui.tabs.lrlc_tab import STEP_PANELS
+
+    make_well(window, run_result, with_run=False)
+    tab = enable(window, qtbot)
+    assert STEP_PANELS == ("screening", "diagnosis", "remediation", "validation")
+    assert [tab.panels.tabText(i) for i in range(5)] == [
+        "1  Screening", "2  Diagnosis", "3  Remediation", "4  Validation", "Methods"]
+    assert set(tab.step_states().values()) == {"todo"}
+    assert tab.guide.text().startswith("Step 1: run the analysis")
+    assert tab.panels.tabIcon(4).isNull() and not tab.panels.tabIcon(0).isNull()
+
+
+def test_guide_leads_from_screening_to_the_diagnosis_switch(window, qtbot, run_result):
+    _plain_run(window, run_result)
+    tab = enable(window, qtbot)
+    assert tab.step_states() == {"screening": "done", "diagnosis": "todo",
+                                 "remediation": "todo", "validation": "todo"}
+    assert tab.guide.text().startswith("Step 2:") and "Diagnose the cause of each zone on Run" \
+        in tab.guide.text()
+    assert tab.guide.link_text() == "Go to step 2"
+    tab.guide.link.click()
+    assert tab.panels.currentIndex() == 1
+    assert tab.guide.link_text() == ""                     # no link to the step that is open
+    assert not tab.diagnose_check.isChecked()
+    assert tab.diagnose_reason.text().startswith("Off:")
+
+
+def test_the_diagnosis_switch_is_on_the_diagnosis_panel(window, qtbot, run_result, monkeypatch):
+    from modules.lrlc.thomas_stieber import Proposal
+
+    ds = _plain_run(window, run_result)
+    monkeypatch.setattr(LrlcService, "ts_proposals", staticmethod(lambda model, ds=None: {
+        "UPPER": Proposal(phi_max=0.31, phi_sh=0.09, source="well", ok=True),
+        "LOWER": Proposal(phi_max=0.31, phi_sh=0.09, source="well", ok=True)}))
+    tab = enable(window, qtbot)
+    lrlc = window.model.project.lrlc
+    assert not (lrlc.get("thomas_stieber") or {}).get("enabled")
+    with qtbot.waitSignal(tab.stale_requested):
+        tab.diagnose_check.setChecked(True)
+    assert lrlc["thomas_stieber"]["enabled"] is True
+    # the well had no end-points at any level: the proposed ones are written for it
+    stored = (ds.lrlc or {}).get("default") or {}
+    zones = (ds.lrlc or {}).get("zones") or {}
+    assert ("phi_max" in stored) or any("phi_max" in z for z in zones.values())
+    assert "End-points written from the proposals for A" in tab.diagnose_reason.text()
+    assert tab.step_states()["diagnosis"] == "attention"
+    assert tab.guide.text() == "Step 2: run the analysis to diagnose the zones."
+    assert tab.remediation_form.ts_check.isChecked()       # the same setting, shown there too
+    tab.diagnose_check.setChecked(False)
+    assert lrlc["thomas_stieber"]["enabled"] is False
+
+
+def test_a_well_without_a_usable_proposal_is_named(window, qtbot, run_result):
+    ds = _plain_run(window, run_result)                    # too few clean-sand samples
+    tab = enable(window, qtbot)
+    tab.diagnose_check.setChecked(True)
+    assert not ds.lrlc
+    text = tab.diagnose_reason.text()
+    assert "No end-points could be proposed for A" in text and "Thomas-Stieber sub-tab" in text
+
+
+def test_end_points_that_exist_are_not_overwritten(window, qtbot, run_result):
+    ds = _plain_run(window, run_result)
+    assert LrlcService.apply_endpoints(window.model, "project", None, 0.30, 0.08)
+    tab = enable(window, qtbot)
+    tab.diagnose_check.setChecked(True)
+    assert not ds.lrlc or "phi_max" not in ((ds.lrlc or {}).get("default") or {})
+    assert "End-points written" not in tab.diagnose_reason.text()
+
+
+def test_guide_after_the_diagnosis_and_after_the_corrections(window, qtbot, run_result):
+    ds = make_well(window, run_result)                     # diagnosed, corrections in UPPER
+    tab = enable(window, qtbot)
+    assert tab.step_states()["diagnosis"] == "done"
+    assert not tab.correction_active()                     # the ladder of this session is empty
+    assert tab.remediable_zones()
+    assert tab.guide.text().startswith("Step 2:") and "Apply remedy" in tab.guide.text()
+    LrlcService.apply_remediation(window.model, "well", "UPPER", {"rt_steps": ["laminated"]}, ds)
+    tab.update_display()
+    assert tab.correction_active()
+    states = tab.step_states()
+    assert states["remediation"] == "done" and states["validation"] == "done"
+    text = tab.guide.text()
+    assert text.startswith("Step 4:") and "Net pay" in text and "ft before" in text
+    tab.guide.link.click()
+    assert tab.panels.currentIndex() == 3
+
+
+def test_remedy_is_shown_above_the_evidence(window, qtbot, run_result):
+    make_well(window, run_result)
+    tab = enable(window, qtbot)
+    layout = tab.zones_panel.layout()
+    order = [layout.itemAt(i).widget() for i in range(layout.count())]
+    assert order.index(tab.zones_panel.remedy_group) < order.index(tab.zones_panel.detail_group)
+
+
+def test_header_names_the_well_by_its_name(window, qtbot, run_result):
+    make_well(window, run_result, with_run=False)
+    tab = enable(window, qtbot)
+    assert tab.well_label.text() == "Well: A"
+
+
+# ---- Thomas-Stieber for all zones, the Sw comparison, the Screening layout ---------------------
+def test_ts_crossplot_is_drawn_for_all_zones(window, qtbot, run_result):
+    make_well(window, run_result)
+    tab = enable(window, qtbot)
+    ts = tab.ts_panel
+    assert tab.selected_zone() is None
+    assert ts.plot.n_drawn > 0                             # it used to ask for a zone first
+    assert ts.plot_note.text().startswith("All zones")
+    assert not ts.prepare_button.isEnabled()
+    assert "click its row" in ts.prepare_reason.text()     # the button says why
+    with qtbot.waitSignal(ts.zone_selected) as sent:
+        ts.endpoint_table.cellClicked.emit(0, 0)
+    assert tab.selected_zone() == sent.args[0]
+    assert not ts.plot_note.text().startswith("All zones")
+    assert ts.endpoint_table.selectionModel().selectedRows()[0].row() == 0
+
+
+def test_sw_comparison_shows_the_interval_that_changed(window, qtbot, run_result):
+    ds = make_well(window, run_result)
+    tab = enable(window, qtbot)
+    panel = tab.validation_panel
+    res = ds.results
+    delta = (res["SW"] - res["SW_BASE"]).abs().to_numpy()
+    assert (delta >= 0.005).any()                          # the fixture corrects the upper zone
+    axes = panel.plot.figure.axes
+    assert len(axes) == 2 and axes[1].get_xlabel() == "Change of Sw"
+    labels = [line.get_label() for line in axes[0].get_lines()]
+    assert labels[:2] == ["Sw before", "Sw after"]
+    before, after = axes[0].get_lines()[:2]
+    assert before.get_color() != after.get_color() and before.get_linestyle() == "-"
+    top, bottom = panel.changed_interval
+    depth = res["DEPTH"].to_numpy()[delta >= 0.005]
+    assert top <= depth.min() and bottom >= depth.max()
+    assert bottom - top < res["DEPTH"].max() - res["DEPTH"].min()
+    assert axes[0].get_ylim() == (bottom, top)             # depth grows downward
+    assert panel.plot_note.text().startswith("Shown: ")
+    assert panel.plot.minimumHeight() >= 600
+
+
+def test_screening_shows_the_candidates_first_at_full_width(window, qtbot, run_result):
+    make_well(window, run_result)
+    tab = enable(window, qtbot)
+    root = tab.page_scroll_widget.layout()
+    assert root.itemAt(0).widget() is tab.candidates_block
+    lower = root.itemAt(1).layout()
+    assert lower is not None and lower.count() == 2        # settings, then the two overlays
+    assert tab.candidate_table.parentWidget().parentWidget() is tab.candidates_block

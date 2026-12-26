@@ -84,7 +84,7 @@ METRICS = {
     "panel_default_width": 300,
     "panel_max_width": 480,
     "params_window_width": 640,  # Parameters window (spec §2.5)
-    "params_window_height": 560,
+    "params_window_height": 680,     # the Cutoffs page is seen whole
     "params_window_min_width": 560,
     "params_window_min_height": 420,
     "params_page_list_width": 180,

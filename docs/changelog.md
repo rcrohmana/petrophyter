@@ -2,6 +2,44 @@
 
 # Version History
 
+## Unreleased (after v2.1.0)
+
+Not in an installer yet. The calculations are those of v2.1.0, with one change to when the free water
+level can be estimated.
+
+- **Notes as a card**: the notification banner is a small card at the bottom of the Data Browser instead of
+  a strip above the workspace, so the tools do not move when a note comes or goes. A success card leaves by
+  itself after ten seconds; a warning stays until it is closed.
+- **Parameters window** opens on its first page, **Analysis Scope**, every time, and every page opens at
+  its top.
+- **Cutoffs page**: a number box beside each slider, the distribution of the active well's Vsh, PHIE and Sw
+  with the cutoff drawn on it, the share of the samples that pass, and the gross sand, net reservoir and net
+  pay thickness the cutoffs on screen would give (a preview from the last run).
+- **Gas correction** is set on the **Porosity Method** page; the Corrections group of the Parameters menu is
+  gone.
+- **Crossplots** of the Log Display are open from the start, with no tick box; a click on the title folds
+  the section.
+- **Saturation-Height in four steps**: Data and fluids, Fit curves, Contacts, Run and check, each with its
+  own plot and table, a status dot, and one line that says what to do next.
+- **Diagnostics as tabs**: Issues, Shale, Porosity, Saturation, Permeability, Net pay and Core,
+  each a page of its own with a status dot. The Core page stays when the well has no core data and says how
+  to load it.
+- **Machine Learning** has its own icon (a robot); it shared the sigma of the Results node.
+- **LRLC Workbench in four steps**: Screening, Diagnosis, Remediation and Validation are numbered, each
+  with a status dot, under one line that says what to do next. **Diagnose the cause of each zone on Run**
+  is on the Diagnosis panel (the cause table used to stay empty until a box on a Remediation page was
+  ticked); ticking it writes the proposed Thomas-Stieber end-points for wells that have none. The remedy
+  of a zone is shown above its evidence, and the header names the well by its name.
+- **LRLC Screening** shows the candidates table first and at full width, with the settings under it.
+- **Thomas-Stieber crossplot** is drawn for all zones too (it used to ask for a zone first); a click on a
+  row of the end-point table selects the zone, and **Apply end-points** stores the proposal without
+  leaving the page.
+- **Sw before and after** (LRLC Validation) is taller, fills the gap between the two curves, adds a track
+  with the change of Sw, and opens on the interval the corrections changed.
+- **Estimate FWL** works after any run of the well. It used to need a run with saturation height on, which
+  itself needs a contact. The estimate after such a run is unchanged.
+- **Fix**: in the tabbed view, the tool that takes over a closed tab fills the workspace.
+
 ## v2.1.0 (Build 20261225) — Current Release
 
 See the [release notes](releases/v2.1.0.md) for details. The interface is reworked; the calculations are

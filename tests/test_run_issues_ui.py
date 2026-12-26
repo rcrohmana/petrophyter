@@ -169,7 +169,8 @@ def test_review_opens_diagnostics_with_the_list(window, qtbot):
     assert diag.run_issues_group.isVisibleTo(diag)
     assert len(diag._issue_rows) == 2
     assert not diag.run_issues_empty.isVisibleTo(diag)
-    assert diag._scroll.verticalScrollBar().value() == 0
+    assert diag.current_page() == "issues"
+    assert diag._page_scrolls["issues"].verticalScrollBar().value() == 0
 
 
 # ---- Diagnostics Run issues ------------------------------------------------------------

@@ -103,8 +103,8 @@ def test_zone_edit_leaves_the_project_value_alone(win, model):
 # ---- focus_field ------------------------------------------------------------------
 @pytest.mark.parametrize("field, page, attr", [
     ("dn_combination", "porosity", ("porosity_method_widget", "dn_combo")),
-    ("gas_crossover_min", "gas", ("gas_correction_widget", "crossover_spin")),
-    ("gas_vsh_max", "gas", ("gas_correction_widget", "gas_vsh_spin")),
+    ("gas_crossover_min", "porosity", ("gas_correction_widget", "crossover_spin")),
+    ("gas_vsh_max", "porosity", ("gas_correction_widget", "gas_vsh_spin")),
     ("vsh_primary_method", "vshale", ("vsh_params_widget", "primary_combo")),
 ])
 def test_focus_field_opens_the_page_and_focuses(win, qtbot, field, page, attr):

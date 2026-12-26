@@ -83,7 +83,8 @@ def test_five_panels(window, qtbot):
     _enable(window, qtbot)
     tab = window.lrlc_tab
     titles = [tab.panels.tabText(i) for i in range(tab.panels.count())]
-    assert titles == ["Screening", "Diagnosis", "Remediation", "Validation", "Methods"]
+    assert titles == ["1  Screening", "2  Diagnosis", "3  Remediation", "4  Validation",
+                      "Methods"]
     tab.show_panel("remediation")
     assert tab.panels.currentIndex() == 2
     tab.show_panel("screening", "rt_cutoff")

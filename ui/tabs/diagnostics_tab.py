@@ -8,16 +8,16 @@ from PyQt6.QtWidgets import (
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
-    QGridLayout,
     QLabel,
     QTableView,
     QScrollArea,
     QFrame,
     QComboBox,
     QPushButton,
+    QTabWidget,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont
+from PyQt6.QtGui import QBrush, QColor, QFont, QIcon
 import logging
 import pandas as pd
 import numpy as np
@@ -33,7 +33,9 @@ from services.issues import collect_issues, link_target
 from themes.colors import get_color, get_plot_chrome, get_plot_color, TITLE_SIZE, LABEL_SIZE
 from themes.helpers import set_status
 from themes.icon_loader import get_icon
+from ui.widgets.reason_line import ReasonLine
 from ui.widgets.section import SectionBox
+from ui.widgets.status_dot import dot_pixmap
 from ui.widgets.tables import style_table
 
 
@@ -151,6 +153,9 @@ class SwChecksTableModel(PandasTableModel):
         super().__init__(*args, **kwargs)
         self.warn_cells = set()
 
+    def has_warning(self) -> bool:
+        return bool(self.warn_cells)
+
     def set_checks(self, rows, warn_cells):
         self.warn_cells = set(warn_cells)
         self.set_dataframe(pd.DataFrame(rows, columns=SW_CHECK_COLUMNS))
@@ -223,8 +228,28 @@ class SelectedMethodTableModel(PandasTableModel):
         return super().data(index, role)
 
 
+# The pages of the tool, in the order of the work: what the run reported, then each result
+# from shale volume to pay, then the comparison with core. (key, tab text)
+PAGES = (
+    ("issues", "Issues"),
+    ("shale", "Shale"),
+    ("porosity", "Porosity"),
+    ("sw", "Saturation"),
+    ("perm", "Permeability"),
+    ("pay", "Net pay"),
+    ("core", "Core"),
+)
+PAGE_STATE_TIPS = {
+    "success": "Nothing to look at",
+    "warning": "Has a warning",
+    "error": "Has an error",
+    "off": "No verdict for this well",
+}
+NO_CORE = "This well has no core data. The comparison of the log results with core is shown here."
+
+
 class DiagnosticsTab(QWidget):
-    """Diagnostics Tab - cross-validation, statistics, and warnings."""
+    """Diagnostics Tab - cross-validation, statistics, and warnings, one page per subject."""
 
     # A Run issues "Go to" request for a target the main window handles
     # ("params.rw", "params.porosity", "tops").
@@ -236,23 +261,40 @@ class DiagnosticsTab(QWidget):
     def __init__(self, model, parent=None):
         super().__init__(parent)
         self.model = model
+        self._issues = []
+        self._has_run = False
         self._setup_ui()
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
 
-        # Scroll area
-        scroll = QScrollArea()
-        self._scroll = scroll
-        scroll.setWidgetResizable(True)
-        content = QWidget()
-        content_layout = QVBoxLayout(content)
+        self.placeholder = QLabel("Run analysis to view diagnostics")
+        self.placeholder.setObjectName("PlaceholderLabel")
+        self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.placeholder, 1)
 
+        self.pages = QTabWidget()
+        self.pages.setDocumentMode(True)
+        self.pages.tabBar().setObjectName("PageTabs")     # narrow tabs: seven of them fit
+        self._page_scrolls = {}
+        self._page_layouts = {}
+        for key, title in PAGES:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            content = QWidget()
+            self._page_layouts[key] = QVBoxLayout(content)
+            scroll.setWidget(content)
+            self._page_scrolls[key] = scroll
+            self.pages.addTab(scroll, title)
+        self.pages.setVisible(False)
+        layout.addWidget(self.pages, 1)
+
+        content_layout = self._page_layouts["issues"]
         # =====================================================================
         # RUN ISSUES (top of the tab, active well)
         # =====================================================================
         self.run_issues_group = SectionBox("Run issues")
-        self.run_issues_group.set_foldable("diag.run_issues")
         self.run_issues_layout = QVBoxLayout(self.run_issues_group)
         self.run_issues_empty = QLabel("No issues in the last run.")
         self.run_issues_empty.setObjectName("PlaceholderLabel")
@@ -264,8 +306,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # SHALE PARAMETERS CROSS-VALIDATION
         # =====================================================================
+        content_layout = self._page_layouts["shale"]
         shale_group = SectionBox("Shale Parameters Cross-Validation")
-        shale_group.set_foldable("diag.shale_parameters_cross_validation")
         shale_layout = QHBoxLayout(shale_group)
 
         # Current values
@@ -305,8 +347,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # POROSITY CROSS-VALIDATION
         # =====================================================================
+        content_layout = self._page_layouts["porosity"]
         por_group = SectionBox("Porosity (PHIE) Cross-Validation")
-        por_group.set_foldable("diag.porosity_phie_cross_validation")
         por_layout = QVBoxLayout(por_group)
 
         # Control row: dropdown + update button
@@ -321,7 +363,7 @@ class DiagnosticsTab(QWidget):
         control_layout.addWidget(self.phie_method_combo)
 
         self.phie_update_btn = QPushButton("Update Plot")
-        self.phie_update_btn.clicked.connect(self._update_phie_plot)
+        self.phie_update_btn.clicked.connect(self._on_phie_update)
         control_layout.addWidget(self.phie_update_btn)
 
         control_layout.addStretch()
@@ -353,8 +395,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # WATER SATURATION CROSS-VALIDATION
         # =====================================================================
+        content_layout = self._page_layouts["sw"]
         sw_group = SectionBox("Water Saturation (Sw) Cross-Validation")
-        sw_group.set_foldable("diag.water_saturation_sw_cross_validation")
         sw_layout = QHBoxLayout(sw_group)
 
         self.sw_hist = HistogramPlot()
@@ -377,7 +419,6 @@ class DiagnosticsTab(QWidget):
 
         # Sw solver and porosity checks per model and zone (C3, C6, C14), Swirr (C7, C15)
         self.sw_checks_group = SectionBox("Sw Solver and Porosity Checks")
-        self.sw_checks_group.set_foldable("diag.sw_solver_and_porosity_checks")
         sw_checks_layout = QVBoxLayout(self.sw_checks_group)
         self.sw_checks_empty = QLabel("No Sw model diagnostics in this run")
         set_status(self.sw_checks_empty, "muted")
@@ -405,8 +446,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # PERMEABILITY VALIDATION
         # =====================================================================
+        content_layout = self._page_layouts["perm"]
         perm_group = SectionBox("Permeability (k) Validation")
-        perm_group.set_foldable("diag.permeability_k_validation")
         perm_layout = QHBoxLayout(perm_group)
 
         self.perm_crossplot = CrossPlot()
@@ -430,8 +471,8 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # NET PAY VALIDATION
         # =====================================================================
+        content_layout = self._page_layouts["pay"]
         pay_group = SectionBox("Net Pay Validation")
-        pay_group.set_foldable("diag.net_pay_validation")
         pay_layout = QHBoxLayout(pay_group)
 
         self.pay_strip = InfoStrip()
@@ -452,8 +493,14 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # CORE DATA VALIDATION (conditional)
         # =====================================================================
+        content_layout = self._page_layouts["core"]
+        # Said on the page while there is no core: the page is where the comparison is looked
+        # for, so it does not disappear with the data.
+        self.core_reason = ReasonLine()
+        self.core_reason.link_activated.connect(self.goto_requested.emit)
+        self.core_reason.set_reason(NO_CORE, "Open Core Data…", "action.open_core")
+        content_layout.addWidget(self.core_reason)
         self.core_group = SectionBox("Core Data Validation")
-        self.core_group.set_foldable("diag.core_data_validation")
         core_layout = QVBoxLayout(self.core_group)
 
         # Core summary metrics
@@ -520,16 +567,63 @@ class DiagnosticsTab(QWidget):
         self.core_group.setVisible(False)
         content_layout.addWidget(self.core_group)
 
-        # Placeholder
-        self.placeholder = QLabel("Run analysis to view diagnostics")
-        self.placeholder.setObjectName("PlaceholderLabel")
-        self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        content_layout.addWidget(self.placeholder)
+        for page_layout in self._page_layouts.values():
+            page_layout.addStretch()
+        self._render_page_states()
 
-        content_layout.addStretch()
+    # ------------------------------------------------------------------ pages
+    def page_index(self, key: str) -> int:
+        return [k for k, _ in PAGES].index(key)
 
-        scroll.setWidget(content)
-        layout.addWidget(scroll)
+    def open_page(self, key: str):
+        """Show the page ``key`` (see ``PAGES``) from its top."""
+        self.pages.setCurrentIndex(self.page_index(key))
+        self._page_scrolls[key].verticalScrollBar().setValue(0)
+
+    def current_page(self) -> str:
+        return PAGES[self.pages.currentIndex()][0]
+
+    def _show_pages(self, show: bool):
+        self.pages.setVisible(show)
+        self.placeholder.setVisible(not show)
+
+    def page_states(self) -> dict:
+        """The verdict of each page: ``success``, ``warning``, ``error`` or ``off``."""
+        def of(*labels):
+            found = {str(label.property("status") or "") for label in labels if label.text()}
+            for status in ("error", "warning", "success"):
+                if status in found:
+                    return status
+            return "off"
+
+        severities = {issue.severity for issue in self._issues}
+        if "error" in severities:
+            issues = "error"
+        elif "warning" in severities:
+            issues = "warning"
+        else:
+            issues = "success" if self._has_run and not self._issues else "off"
+        sw = of(self.sw_warnings, self.swirr_summary)
+        if sw != "warning" and self.sw_checks_model.has_warning():
+            sw = "warning"
+        return {
+            "issues": issues,
+            "shale": of(self.shale_warnings),
+            "porosity": of(self.phie_warnings),
+            "sw": sw,
+            "perm": of(self.perm_warnings),
+            "pay": of(self.pay_warnings),
+            "core": of(self.core_warnings) if not self.core_group.isHidden() else "off",
+        }
+
+    def _render_page_states(self):
+        states = self.page_states()
+        for index, (key, title) in enumerate(PAGES):
+            if key == "issues" and self._issues:
+                title = f"{title} ({len(self._issues)})"
+            self.pages.setTabText(index, title)
+            self.pages.setTabIcon(index, QIcon(dot_pixmap(states[key])))
+            self.pages.setTabToolTip(index, PAGE_STATE_TIPS[states[key]])
 
     def refresh_theme(self):
         for plot in (
@@ -545,6 +639,10 @@ class DiagnosticsTab(QWidget):
 
     def update_display(self):
         """Update display with analysis results."""
+        self._fill()
+        self._render_page_states()
+
+    def _fill(self):
 
         ds = self.model.active_well
         issues = collect_issues(ds) if ds is not None else []
@@ -554,7 +652,7 @@ class DiagnosticsTab(QWidget):
             self._show_run_issues(issues, has_run=bool(issues))
             return
 
-        self.placeholder.setVisible(False)
+        self._show_pages(True)
         self._show_run_issues(issues, has_run=True)
 
         results = self.model.results
@@ -873,6 +971,7 @@ class DiagnosticsTab(QWidget):
         # =====================================================================
         # CORE DATA VALIDATION
         # =====================================================================
+        self.core_reason.setVisible(self.model.core_data is None)
         if self.model.core_data is not None:
             self.core_group.setVisible(True)
             core = self.model.core_data
@@ -1260,12 +1359,20 @@ class DiagnosticsTab(QWidget):
             self.phie_warnings.setText(f"No {selected_method} outliers detected")
             set_status(self.phie_warnings, "success")
 
+    def _on_phie_update(self):
+        self._update_phie_plot()
+        self._render_page_states()
+
     def _show_run_issues(self, issues, has_run: bool):
         """Fill the Run issues section; hidden before the well has run."""
         for row in self._issue_rows:
             self.run_issues_layout.removeWidget(row)
             row.deleteLater()
         self._issue_rows = []
+        self._issues = list(issues)
+        self._has_run = bool(has_run)
+        if has_run:
+            self._show_pages(True)
         self.run_issues_group.setVisible(has_run)
         self.run_issues_empty.setVisible(not issues)
         for issue in issues:
@@ -1290,10 +1397,11 @@ class DiagnosticsTab(QWidget):
                 row_layout.addWidget(go)
             self.run_issues_layout.addWidget(row)
             self._issue_rows.append(row)
+        self._render_page_states()
 
     def _on_goto(self, target: str):
-        if target == "diagnostics":
-            self._scroll.ensureWidgetVisible(self.sw_warnings)
+        if target == "diagnostics":                   # an Sw solver issue: its page here
+            self.open_page("sw")
         else:
             self.goto_requested.emit(target)
 
@@ -1303,7 +1411,7 @@ class DiagnosticsTab(QWidget):
         issues = collect_issues(ds) if ds is not None else []
         has_run = bool(issues) or (ds is not None and ds.summary is not None)
         self._show_run_issues(issues, has_run=has_run)
-        self._scroll.verticalScrollBar().setValue(0)
+        self.open_page("issues")
 
     def _update_shale_hint(self, *_):
         """Muted hint when the current settings differ from the last run."""
@@ -1375,6 +1483,8 @@ class DiagnosticsTab(QWidget):
         self.core_strip.set_value("props", "-")
         self._clear_core_validation()
         self.core_group.setVisible(False)
+        self.core_reason.setVisible(True)
 
-        # Show placeholder
-        self.placeholder.setVisible(True)
+        self._show_pages(False)
+        self.pages.setCurrentIndex(0)
+        self._render_page_states()

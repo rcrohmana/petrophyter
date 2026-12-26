@@ -17,6 +17,7 @@ ICONS = [
     "circle-stop",  # Stop analysis (v1.7.1)
     "panel-top", "app-window", "layout-grid",  # Window menu (workspace)
     "monitor", "wand-sparkles", "zap", "cpu",  # View > Rendering
+    "bot",  # Machine Learning (sigma is the Results node of the Data Browser)
 ]
 BASE = "https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/{}.svg"
 OUT = Path(__file__).resolve().parents[1] / "icons" / "lucide"

@@ -51,7 +51,6 @@ PAGES = (
     ("rock", "Rock Properties", "Parameters", "hexagon"),
     ("sat", "Saturation Models", "Parameters", "droplets"),
     ("perm", "Permeability", "Parameters", "waves-horizontal"),
-    ("gas", "Gas Correction", "Corrections", "flame"),
 )
 # Pages reached from the Parameters window only (not in the main menus).
 EXTRA_PAGES = (
@@ -161,7 +160,9 @@ class ParametersWindow(QDialog):
             "scope": self._page(self.analysis_mode_widget),
             "curves": self._page(self.curve_mapping_widget),
             "core": self._page(self.core_note, core),
-            "porosity": self._page(self.porosity_method_widget),
+            # Gas correction corrects PHIE, so it is set where the porosity method is chosen.
+            "porosity": self._page(("Porosity method", self.porosity_method_widget),
+                                   ("Gas correction", self.gas_correction_widget)),
             "vshale": self._page(self.vsh_params_widget),
             "cutoffs": self._page(self.cutoff_params_widget),
             "rock": self._page(("Matrix", self.matrix_params_widget),
@@ -173,7 +174,6 @@ class ParametersWindow(QDialog):
                               ("Temperature", self.temperature_widget)),
             "perm": self._page(("Coefficients", self.perm_params_widget),
                                ("Swirr estimation", self.swir_params_widget)),
-            "gas": self._page(self.gas_correction_widget),
             "uncertainty": self._page(self.uncertainty_page),
             "zones": self._page(self.zone_grid),
         }
@@ -240,8 +240,11 @@ class ParametersWindow(QDialog):
             self.stack.setCurrentIndex(self._rows[item.data(_KEY_ROLE)][1])
 
     def open_page(self, key: str, show: bool = True):
-        row, _index = self._rows[key]
+        row, index = self._rows[key]
         self.page_list.setCurrentRow(row)
+        self.page_list.scrollToItem(self.page_list.item(row))
+        # A page opens at its top, wherever it was left.
+        self.stack.widget(index).verticalScrollBar().setValue(0)
         if show:
             self.show()
             self.raise_()
@@ -315,6 +318,37 @@ class ParametersWindow(QDialog):
                        self.model.project.active_well_changed,
                        self.model.project.well_updated):
             signal.connect(self.refresh_change_summary)
+        for signal in (self.model.scope_changed, self.model.project.active_well_changed,
+                       self.model.project.well_updated, self.model.project.wells_changed):
+            signal.connect(self.refresh_cutoff_preview)
+
+    def refresh_cutoff_preview(self, *_args):
+        """Give the Cutoffs page the active well's last-run Vsh, PHIE and Sw, of the edited
+        zone when one is chosen. It previews; it never runs or writes."""
+        import numpy as np
+        import pandas as pd
+        from modules.param_scopes import normalize_zone
+
+        page, ds = self.cutoff_params_widget, self.model.active_well
+        res = getattr(ds, "results", None) if ds is not None else None
+        if res is None or any(c not in res.columns for c in ("DEPTH", "VSH", "PHIE", "SW")):
+            page.set_preview(None)
+            return
+        depth = pd.to_numeric(res["DEPTH"], errors="coerce").to_numpy(dtype=float)
+        keep = np.isfinite(depth)
+        zone, where = self.model.edit_zone, "all zones"
+        if zone:
+            where = f"zone {zone}"
+            inside = np.zeros(len(depth), dtype=bool)
+            for name, top, bottom in self.model.well_tops(ds):
+                if normalize_zone(name) == zone:
+                    inside |= (depth >= top) & (depth < bottom)
+            keep &= inside
+        steps = np.diff(depth[np.isfinite(depth)])
+        step = float(np.median(steps)) if len(steps) else 0.0
+        curves = {key: pd.to_numeric(res[col], errors="coerce").to_numpy(dtype=float)[keep]
+                  for key, col in (("vsh", "VSH"), ("phi", "PHIE"), ("sw", "SW"))}
+        page.set_preview(curves, abs(step), f"{ds.display_name or ds.key}, {where}")
 
     def _refresh_rock_type_choice(self):
         """The "Rock type" primary permeability follows the rock typing switch."""
@@ -445,8 +479,8 @@ class ParametersWindow(QDialog):
             "rsh_value": ("sat", res.rsh_spin, res.rsh_auto_cb),
             "rsh": ("sat", res.rsh_spin, res.rsh_auto_cb),
             "dn_combination": ("porosity", self.porosity_method_widget.dn_combo, None),
-            "gas_crossover_min": ("gas", gas.crossover_spin, gas.enable_check),
-            "gas_vsh_max": ("gas", gas.gas_vsh_spin, gas.enable_check),
+            "gas_crossover_min": ("porosity", gas.crossover_spin, gas.enable_check),
+            "gas_vsh_max": ("porosity", gas.gas_vsh_spin, gas.enable_check),
             "vsh_primary_method": ("vshale", self.vsh_params_widget.primary_combo, None),
         }
 
@@ -516,12 +550,13 @@ class ParametersWindow(QDialog):
         field["rt_log_perm"] = (perm.rt_log_combo, [perm.rt_log_combo],
                                 perm.rt_log_combo.currentData)
         spin("k_buckles", self.swir_params_widget.k_buckles_spin)
-        for name, slider, label, key in (
-                ("vsh_cutoff", cut.vsh_slider, cut.vsh_label, "vsh_cutoff"),
-                ("phi_cutoff", cut.phi_slider, cut.phi_label, "phi_cutoff"),
-                ("sw_cutoff", cut.sw_slider, cut.sw_label, "sw_cutoff")):
-            field[name] = (slider, [slider, label],
-                           lambda k=key: self.cutoff_params_widget.get_params()[k])
+        # The number box is the anchor: slider and box always hold the same value.
+        for name, slider, box in (
+                ("vsh_cutoff", cut.vsh_slider, cut.vsh_spin),
+                ("phi_cutoff", cut.phi_slider, cut.phi_spin),
+                ("sw_cutoff", cut.sw_slider, cut.sw_spin)):
+            field[name] = (box, [slider, box, cut.histograms[name.split("_")[0]]],
+                           lambda k=name: self.cutoff_params_widget.get_params()[k])
         field["temp_correction"] = (tmp.enable_check, [tmp.enable_check], tmp.enable_check.isChecked)
         spin("surface_temp", tmp.surface_spin), spin("rw_ref_temp", tmp.ref_spin)
         spin("temp_datum_depth", tmp.datum_spin)

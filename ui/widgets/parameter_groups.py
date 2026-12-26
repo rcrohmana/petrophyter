@@ -38,6 +38,7 @@ from themes.helpers import set_status
 from themes.icon_loader import get_icon
 from themes.tokens import SPACING as SP
 from ui.widgets.section import SectionBox
+from ui.widgets.cutoff_page import CutoffParamsGroup      # noqa: F401 (its home moved)
 from ui.widgets.tables import style_table
 
 
@@ -1314,73 +1315,6 @@ class SwirEstimationGroup(QWidget):
         self.method_combo.setCurrentText(method)
         self.buckles_combo.setCurrentText(buckles_preset)
         self.k_buckles_spin.setValue(k_buckles)
-
-
-class CutoffParamsGroup(QWidget):
-    """Cutoff parameters widget."""
-
-    params_changed = pyqtSignal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._setup_ui()
-
-    def _setup_ui(self):
-        # One grid: label | slider (stretch) | value (fixed width, right-aligned)
-        # so all three sliders start and end at the same x.
-        layout = QGridLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setColumnStretch(1, 1)
-
-        rows = (
-            ("Vsh:", "vsh", 100, 40, "0.40"),
-            ("PHIE:", "phi", 30, 8, "0.08"),
-            ("Sw:", "sw", 100, 60, "0.60"),
-        )
-        for row, (text, key, maximum, value, label_text) in enumerate(rows):
-            slider = QSlider(Qt.Orientation.Horizontal)
-            slider.setRange(0, maximum)
-            slider.setValue(value)
-            value_label = QLabel(label_text)
-            value_label.setObjectName("CutoffValue")
-            value_label.setAlignment(
-                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-            )
-            layout.addWidget(QLabel(text), row, 0)
-            layout.addWidget(slider, row, 1)
-            layout.addWidget(value_label, row, 2)
-            setattr(self, f"{key}_slider", slider)
-            setattr(self, f"{key}_label", value_label)
-
-        # Connect signals
-        self.vsh_slider.valueChanged.connect(self._on_vsh_changed)
-        self.phi_slider.valueChanged.connect(self._on_phi_changed)
-        self.sw_slider.valueChanged.connect(self._on_sw_changed)
-
-    def _on_vsh_changed(self, value: int):
-        self.vsh_label.setText(f"{value / 100:.2f}")
-        self.params_changed.emit()
-
-    def _on_phi_changed(self, value: int):
-        self.phi_label.setText(f"{value / 100:.2f}")
-        self.params_changed.emit()
-
-    def _on_sw_changed(self, value: int):
-        self.sw_label.setText(f"{value / 100:.2f}")
-        self.params_changed.emit()
-
-    def get_params(self) -> Dict:
-        return {
-            "vsh_cutoff": self.vsh_slider.value() / 100,
-            "phi_cutoff": self.phi_slider.value() / 100,
-            "sw_cutoff": self.sw_slider.value() / 100,
-        }
-
-    def set_params(self, vsh: float, phi: float, sw: float):
-        """Restore cutoff sliders."""
-        self.vsh_slider.setValue(round(vsh * 100))
-        self.phi_slider.setValue(round(phi * 100))
-        self.sw_slider.setValue(round(sw * 100))
 
 
 class GasCorrectionGroup(QWidget):

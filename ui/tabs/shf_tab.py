@@ -4,13 +4,25 @@ Fit Leverett J-Sw curves per rock type from core capillary pressure (or from the
 them to the project, set the fluid contacts of the active well and estimate its free water
 level. Fit shows results here only; Apply fit and Apply contacts are the explicit writes (they mark the
 affected wells stale).
+
+The work has an order, and the tab shows it as four numbered steps, one page each:
+
+1. Data and fluids: the Pc samples that are loaded, the fluid densities and the tensions.
+2. Fit curves: the fit settings, Fit, the J-Sw plot and the fits, Apply fit.
+3. Contacts: the free water level of the active well, Estimate FWL, Apply contacts.
+4. Run and check: the switch that computes SW_SHF in a run, then Sw against height and the
+   misfit.
+
+A dot on each step says whether it is done, and one line above the steps says what to do next
+with a link to that step. Every step can be opened at any time: the order is shown, not forced.
 """
 
 import logging
 
 import numpy as np
 import pandas as pd
-from PyQt6.QtCore import QEvent, Qt, QThreadPool, pyqtSignal
+from PyQt6.QtCore import QEvent, QSize, Qt, QThreadPool, pyqtSignal
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -18,6 +30,7 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QProgressBar,
@@ -35,13 +48,14 @@ from modules.shf import (
 from modules.shf_config import SHF_DEFAULTS
 from modules.shf_stage import describe_fluids, fits_in_use, pay_refused_for
 from services import shf_service as svc
-from themes.colors import get_plot_color, get_rock_type_color
+from themes.colors import get_color, get_plot_color, get_rock_type_color
 from themes.helpers import set_status
+from themes.tokens import SPACING as SP
 from ..widgets.plot_widget import PlotWidget
 from ..widgets.reason_line import ReasonLine
+from ..widgets.status_dot import dot_pixmap
 from .rock_typing_tab import fit_table_height
-from ui.widgets.fold_section import FoldSection
-from ui.widgets.section import SectionBox, section_label, subsection_label
+from ui.widgets.section import SectionBox, section_label
 from ui.widgets.tables import style_table
 
 logger = logging.getLogger(__name__)
@@ -66,7 +80,15 @@ FWL_TIP = ("The free water level (Pc = 0), not the oil-water or gas-water contac
            "the transition zone.")
 CONTROLS_MIN_WIDTH = 320
 CONTROLS_MAX_WIDTH = 380
+CONTACTS_MIN_WIDTH = 440
 PLOT_MIN_HEIGHT = 380
+# The steps of the work, in order (the pages of ``ShfTab.steps``).
+STEP_DATA, STEP_FIT, STEP_CONTACTS, STEP_RUN = range(4)
+STEP_TITLES = ("Data and fluids", "Fit curves", "Contacts", "Run and check")
+DATA_COLUMNS = ("Well", "Samples", "Points", "Lab system")
+NO_HEIGHT_PLOT = "Run the well with saturation-height Sw on\nto see Sw against height."
+NO_PROFILE_PLOT = "Press Estimate FWL to see how well\neach free water level fits the log Sw."
+NO_J_PLOT = "Load Pc data to see the samples as Leverett J."
 STATS_COLUMNS = ("Scope", "Samples", "Bias", "RMSE", "MAE", "R²", "Basis")
 FIT_COLUMNS = ("Rock type", "Model", "Parameters", "Samples", "Points", "RMSE", "Basis", "Status")
 CONTACT_COLUMNS = ("Zone", "FWL (ft)", "Fluid", "Water density (g/cc)")
@@ -126,8 +148,42 @@ def _param_text(fit: ShfFit) -> str:
 NO_WELL_CONTACT = "Open a LAS file to set the contacts of a well."
 
 
+class StepTabs(QTabWidget):
+    """Tabs as tall as the page that is open. A ``QTabWidget`` is as tall as its tallest page,
+    so a step that fits would get the scroll bar of a step with a plot."""
+
+    def _current_only(self, size, hint_of):
+        page = self.currentWidget()
+        if page is None or self.count() == 0:
+            return size
+        tallest = max(hint_of(self.widget(i)).height() for i in range(self.count()))
+        return QSize(size.width(), size.height() - tallest + hint_of(page).height())
+
+    def sizeHint(self):                                            # noqa: N802 (Qt name)
+        return self._current_only(super().sizeHint(), lambda w: w.sizeHint())
+
+    def minimumSizeHint(self):                                     # noqa: N802 (Qt name)
+        return self._current_only(super().minimumSizeHint(), lambda w: w.minimumSizeHint())
+
+    def hasHeightForWidth(self):                                   # noqa: N802 (Qt name)
+        page = self.currentWidget()
+        return page is not None and page.hasHeightForWidth()
+
+    def heightForWidth(self, width):                               # noqa: N802 (Qt name)
+        """The open page at ``width`` (its wrapped texts need more lines when it is narrow)."""
+        page = self.currentWidget()
+        if page is None:
+            return super().heightForWidth(width)
+        whole = super().sizeHint()
+        hints = [self.widget(i).sizeHint() for i in range(self.count())]
+        frame_w = whole.width() - max(h.width() for h in hints)
+        frame_h = whole.height() - max(h.height() for h in hints)
+        return frame_h + page.heightForWidth(max(0, width - frame_w))
+
+
 class ShfTab(QWidget):
-    """Saturation-Height tab: controls on the left, plots, fit table and contacts on the right."""
+    """Saturation-Height tab: four numbered steps (``steps``), each with what is set on the left
+    and what it gives on the right, under a line that says what to do next (``guide``)."""
 
     fit_finished = pyqtSignal()        # a Fit ended (completed, refused or cancelled)
     stale_requested = pyqtSignal(list)  # well keys to re-check for staleness (empty = every well)
@@ -143,6 +199,7 @@ class ShfTab(QWidget):
         self._estimate_text = ""
         self._updating = False
         self._batch_running = False
+        self._opened = False             # the first time it is shown it opens on the next step
         self._setup_ui()
         self.update_display()
         for signal in (model.analysis_complete, model.project.well_updated,
@@ -151,45 +208,151 @@ class ShfTab(QWidget):
 
     # ------------------------------------------------------------------ UI
     def _setup_ui(self):
+        """Four numbered steps in the order of the work, one page each. The line above them
+        says what to do next; the dot on a step says whether it is done."""
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.page_scroll = QScrollArea()
         self.page_scroll.setWidgetResizable(True)
         self.page_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         self.page = QWidget()
-        root = QHBoxLayout(self.page)
-        root.addWidget(self._build_controls(), 0, Qt.AlignmentFlag.AlignTop)
-        root.addWidget(self._build_content(), 1, Qt.AlignmentFlag.AlignTop)
+        root = QVBoxLayout(self.page)
+        self.guide = ReasonLine()
+        self.guide.label.setObjectName("GuideLine")
+        self.guide.link_activated.connect(self._on_guide_link)
+        root.addWidget(self.guide)
+        self.steps = StepTabs()
+        self.steps.setIconSize(QSize(8, 8))
+        for index, (build, title) in enumerate((
+                (self._build_data_step, STEP_TITLES[STEP_DATA]),
+                (self._build_fit_step, STEP_TITLES[STEP_FIT]),
+                (self._build_contact_step, STEP_TITLES[STEP_CONTACTS]),
+                (self._build_run_step, STEP_TITLES[STEP_RUN]))):
+            self.steps.addTab(build(), f"{index + 1}  {title}")
+        root.addWidget(self.steps)
+        root.addStretch(1)
         self.page_scroll.setWidget(self.page)
         outer.addWidget(self.page_scroll)
+        self._connect_ui()
+        self._on_step_changed(self.steps.currentIndex())
 
-    def _build_controls(self) -> QWidget:
+    @staticmethod
+    def _step_page(left: QWidget, right: QWidget, left_stretch: int = 0) -> QWidget:
+        """A step: what is set on the left, what it gives on the right."""
+        page = QWidget()
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, SP["md"], 0, 0)
+        row.setSpacing(SP["lg"])
+        row.addWidget(left, left_stretch, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(right, 1, Qt.AlignmentFlag.AlignTop)
+        return page
+
+    @staticmethod
+    def _controls_column():
         panel = QWidget()
         panel.setMinimumWidth(CONTROLS_MIN_WIDTH)
         panel.setMaximumWidth(CONTROLS_MAX_WIDTH)
         v = QVBoxLayout(panel)
         v.setContentsMargins(0, 0, 0, 0)
+        return panel, v
 
-        def section(text):
-            v.addWidget(section_label(text))
+    @staticmethod
+    def _content_column():
+        content = QWidget()
+        v = QVBoxLayout(content)
+        v.setContentsMargins(0, 0, 0, 0)
+        return content, v
 
-        section("Analysis")
-        self.enable_check = QCheckBox("Compute saturation-height Sw on Run")
-        self.enable_check.setToolTip(
-            "Adds SW_SHF, HAFWL and SW_SHF_RESID to the results. Needs a fit and a contact.")
-        v.addWidget(self.enable_check)
-        self.enable_hint = QLabel("")
-        self.enable_hint.setWordWrap(True)
-        set_status(self.enable_hint, "warning")
-        self.enable_hint.setVisible(False)
-        v.addWidget(self.enable_hint)
-        self.run_all_button = QPushButton("Run All Wells")
-        self.run_all_button.setToolTip("Run the analysis for every well with saturation height on.")
-        self.run_all_button.setVisible(False)
-        self.run_all_button.clicked.connect(self.run_all_requested.emit)
-        v.addWidget(self.run_all_button)
+    def _plot(self) -> PlotWidget:
+        widget = PlotWidget(figsize=(8, 4))
+        widget.setMinimumHeight(PLOT_MIN_HEIGHT)
+        widget.canvas.installEventFilter(self)       # wheel over a plot scrolls the page
+        return widget
 
-        section("Fit")
+    # ---- step 1: what the fit is made from
+    def _build_data_step(self) -> QWidget:
+        panel, v = self._controls_column()
+        v.addWidget(section_label("Fluids (g/cc)"))
+        self.fluid_spins = {}
+        grid = QGridLayout()
+        for i, (key, text) in enumerate(FLUID_ROWS):
+            grid.addWidget(QLabel(text), i, 0)
+            spin = _spin(0.01, 2.0, 3, 0.01)
+            self.fluid_spins[key] = spin
+            grid.addWidget(spin, i, 1)
+        v.addLayout(grid)
+        v.addWidget(section_label("Interfacial tension x cos(theta) (dyne/cm)"))
+        self.sigma_spins = {}
+        grid = QGridLayout()
+        for i, (key, text) in enumerate(LAB_SYSTEMS + RES_SYSTEMS):
+            grid.addWidget(QLabel(text + (" (lab)" if (key, text) in LAB_SYSTEMS else " (reservoir)")),
+                           i, 0)
+            spin = _spin(0.1, 1000.0, 1, 1.0)
+            self.sigma_spins[key] = spin
+            grid.addWidget(spin, i, 1)
+        v.addLayout(grid)
+        badge_row = QHBoxLayout()
+        self.defaults_badge = QLabel("Typical values: edit them or confirm them")
+        self.defaults_badge.setWordWrap(True)
+        self.defaults_badge.setToolTip(
+            "These are typical values. Edit them or confirm them for your reservoir fluids.")
+        set_status(self.defaults_badge, "warning")
+        badge_row.addWidget(self.defaults_badge, 1)
+        self.confirm_button = QPushButton("Confirm")
+        self.confirm_button.setToolTip("Keep the typical values for this project.")
+        badge_row.addWidget(self.confirm_button)
+        v.addLayout(badge_row)
+        self.fluids_note = QLabel(
+            "The lab tension turns each Pc sample into Leverett J; the reservoir tension and "
+            "the densities turn the height above the free water level into J.")
+        self.fluids_note.setWordWrap(True)
+        set_status(self.fluids_note, "muted")
+        v.addWidget(self.fluids_note)
+        v.addStretch(1)
+
+        content, cl = self._content_column()
+        self.data_group = SectionBox("Capillary pressure data")
+        dl = QVBoxLayout(self.data_group)
+        self.data_summary = QLabel("")
+        self.data_summary.setWordWrap(True)
+        dl.addWidget(self.data_summary)
+        self.data_reason = ReasonLine()
+        self.data_reason.link_activated.connect(self.navigate_requested.emit)
+        dl.addWidget(self.data_reason)
+        self.data_table = QTableWidget(0, len(DATA_COLUMNS))
+        style_table(self.data_table)
+        self.data_table.setHorizontalHeaderLabels(list(DATA_COLUMNS))
+        self.data_table.verticalHeader().setVisible(False)
+        self.data_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.data_table.horizontalHeader().setStretchLastSection(True)
+        dl.addWidget(self.data_table)
+        cl.addWidget(self.data_group)
+        cl.addStretch(1)
+        return self._step_page(panel, content)
+
+    # ---- step 2: fit, review, apply
+    def _build_fit_step(self) -> QWidget:
+        panel, v = self._controls_column()
+        v.addWidget(section_label("Fit settings"))
+        form = QGridLayout()
+        self.model_combo = QComboBox()
+        for key in MODELS:
+            self.model_combo.addItem(MODEL_LABELS[key], key)
+        self.weight_combo = QComboBox()
+        _combo_items(self.weight_combo, WEIGHT_LABELS)
+        self.min_pc_spin = _spin(0.0, 1000.0, 2, 0.5)
+        self.min_pc_spin.setToolTip("Points at or below this Pc (psi) are left out (closure).")
+        self.rt_source_combo = QComboBox()
+        _combo_items(self.rt_source_combo, ROCK_TYPE_LABELS)
+        for i, (text, widget) in enumerate((
+                ("Model", self.model_combo), ("Weighting", self.weight_combo),
+                ("Minimum Pc (psi)", self.min_pc_spin),
+                ("Rock type source", self.rt_source_combo))):
+            form.addWidget(QLabel(text), i, 0)
+            form.addWidget(widget, i, 1)
+        v.addLayout(form)
+
+        v.addWidget(section_label("Fit"))
         row = QHBoxLayout()
         self.fit_button = QPushButton("Fit")
         self.fit_button.setToolTip("Fit one curve per rock type to the core Pc data of all wells.")
@@ -211,6 +374,8 @@ class ShfTab(QWidget):
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setEnabled(False)
         self.apply_button = QPushButton("Apply fit")
+        self.apply_button.setToolTip(
+            "Store the proposed curves in the project. The wells are marked out of date.")
         self.apply_button.setEnabled(False)
         row.addWidget(self.cancel_button)
         row.addWidget(self.apply_button)
@@ -227,118 +392,16 @@ class ShfTab(QWidget):
         self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         set_status(self.status_label, "muted")
         v.addWidget(self.status_label)
-        self.pay_check = QCheckBox("Use SHF Sw for pay and HCPV")
-        self.pay_check.setToolTip(PAY_TIP)
-        v.addWidget(self.pay_check)
-
-        self.settings_fold = FoldSection("Fit settings")
-        form = QGridLayout()
-        self.model_combo = QComboBox()
-        for key in MODELS:
-            self.model_combo.addItem(MODEL_LABELS[key], key)
-        self.weight_combo = QComboBox()
-        _combo_items(self.weight_combo, WEIGHT_LABELS)
-        self.min_pc_spin = _spin(0.0, 1000.0, 2, 0.5)
-        self.min_pc_spin.setToolTip("Points at or below this Pc (psi) are left out (closure).")
-        self.rt_source_combo = QComboBox()
-        _combo_items(self.rt_source_combo, ROCK_TYPE_LABELS)
-        self.perm_combo = QComboBox()
-        _combo_items(self.perm_combo, PERM_SOURCES)
-        self.phie_combo = QComboBox()
-        _combo_items(self.phie_combo, PHIE_SOURCES)
-        self.fallback_combo = QComboBox()
-        _combo_items(self.fallback_combo, FALLBACK_LABELS)
-        self.fallback_combo.setToolTip(
-            "What a rock type without its own fitted curve uses in the run.")
-        for i, (text, widget) in enumerate((
-                ("Model", self.model_combo), ("Weighting", self.weight_combo),
-                ("Minimum Pc (psi)", self.min_pc_spin), ("Rock type source", self.rt_source_combo),
-                ("Permeability", self.perm_combo), ("Porosity", self.phie_combo),
-                ("Fallback", self.fallback_combo))):
-            form.addWidget(QLabel(text), i, 0)
-            form.addWidget(widget, i, 1)
-        self.settings_fold.body_layout.addLayout(form)
-        self.settings_fold.set_expanded(True)
-        v.addWidget(self.settings_fold)
-
-
-        # Below the action: the settings fold away, so Fit is seen without scrolling at the
-        # minimum size of the window. A section opens by itself while it needs attention.
-        self.fluids_fold = FoldSection("Fluids and interfacial tension")
-        fv = self.fluids_fold.body_layout
-        fv.addWidget(subsection_label("Fluids (g/cc)"))
-        self.fluid_spins = {}
-        grid = QGridLayout()
-        for i, (key, text) in enumerate(FLUID_ROWS):
-            grid.addWidget(QLabel(text), i, 0)
-            spin = _spin(0.01, 2.0, 3, 0.01)
-            self.fluid_spins[key] = spin
-            grid.addWidget(spin, i, 1)
-        fv.addLayout(grid)
-        fv.addWidget(subsection_label("Interfacial tension x cos(theta) (dyne/cm)"))
-        self.sigma_spins = {}
-        grid = QGridLayout()
-        for i, (key, text) in enumerate(LAB_SYSTEMS + RES_SYSTEMS):
-            grid.addWidget(QLabel(text + (" (lab)" if (key, text) in LAB_SYSTEMS else " (reservoir)")),
-                           i, 0)
-            spin = _spin(0.1, 1000.0, 1, 1.0)
-            self.sigma_spins[key] = spin
-            grid.addWidget(spin, i, 1)
-        fv.addLayout(grid)
-        badge_row = QHBoxLayout()
-        self.defaults_badge = QLabel("Defaults, confirm")
-        self.defaults_badge.setToolTip(
-            "These are typical values. Edit them or confirm them for your reservoir fluids.")
-        set_status(self.defaults_badge, "warning")
-        badge_row.addWidget(self.defaults_badge, 1)
-        self.confirm_button = QPushButton("Confirm")
-        badge_row.addWidget(self.confirm_button)
-        fv.addLayout(badge_row)
-        v.addWidget(self.fluids_fold)
-
         v.addStretch(1)
 
-        self.enable_check.toggled.connect(self._on_enable_toggled)
-        self.pay_check.toggled.connect(self._on_pay_toggled)
-        for key, spin in self.fluid_spins.items():
-            spin.editingFinished.connect(self._on_fluids_edited)
-        for key, spin in self.sigma_spins.items():
-            spin.editingFinished.connect(self._on_sigma_edited)
-        self.confirm_button.clicked.connect(self._on_confirm)
-        self.model_combo.currentIndexChanged.connect(self._on_fit_setting_changed)
-        self.weight_combo.currentIndexChanged.connect(self._on_fit_setting_changed)
-        self.min_pc_spin.editingFinished.connect(self._on_fit_setting_changed)
-        self.rt_source_combo.currentIndexChanged.connect(self._on_fit_setting_changed)
-        self.perm_combo.currentIndexChanged.connect(self._on_run_setting_changed)
-        self.phie_combo.currentIndexChanged.connect(self._on_run_setting_changed)
-        self.fallback_combo.currentIndexChanged.connect(self._on_run_setting_changed)
-        self.fit_button.clicked.connect(lambda: self._on_fit(svc.MODE_CORE))
-        self.fit_logs_button.clicked.connect(lambda: self._on_fit(svc.MODE_LOG))
-        self.cancel_button.clicked.connect(self._on_cancel)
-        self.apply_button.clicked.connect(self._on_apply)
-        return panel
-
-    def _build_content(self) -> QWidget:
-        content = QWidget()
-        cl = QVBoxLayout(content)
-        cl.setContentsMargins(0, 0, 0, 0)
+        content, cl = self._content_column()
         self.rt_note = QLabel("")
         self.rt_note.setWordWrap(True)
         set_status(self.rt_note, "muted")
         self.rt_note.setVisible(False)
         cl.addWidget(self.rt_note)
-
-        self.plot_tabs = QTabWidget()
-        self.plot_j = PlotWidget(figsize=(8, 4))
-        self.plot_height = PlotWidget(figsize=(8, 4))
-        self.plot_profile = PlotWidget(figsize=(8, 4))
-        for widget, title in ((self.plot_j, "J-Sw"), (self.plot_height, "Sw versus height"),
-                              (self.plot_profile, "FWL profile")):
-            widget.setMinimumHeight(PLOT_MIN_HEIGHT)
-            widget.canvas.installEventFilter(self)   # wheel over a plot scrolls the page
-            self.plot_tabs.addTab(widget, title)
-        cl.addWidget(self.plot_tabs)
-
+        self.plot_j = self._plot()
+        cl.addWidget(self.plot_j)
         self.fit_group = SectionBox("Fits per rock type")
         fl = QVBoxLayout(self.fit_group)
         self.fit_title = QLabel("")
@@ -356,8 +419,13 @@ class ShfTab(QWidget):
         set_status(self.fit_notes, "muted")
         fl.addWidget(self.fit_notes)
         cl.addWidget(self.fit_group)
+        cl.addStretch(1)
+        return self._step_page(panel, content)
 
-        self.contact_group = SectionBox("Contacts (active well)")
+    # ---- step 3: where the free water level of the active well is
+    def _build_contact_step(self) -> QWidget:
+        self.contact_group = SectionBox("Contacts")
+        self.contact_group.setMinimumWidth(CONTACTS_MIN_WIDTH)
         kl = QVBoxLayout(self.contact_group)
         top = QHBoxLayout()
         top.addWidget(QLabel("Datum"))
@@ -384,6 +452,12 @@ class ShfTab(QWidget):
         self.contact_table.setToolTip(FWL_TIP + " A blank water density uses the project value "
                                       "(0.95 to 1.25 g/cc).")
         kl.addWidget(self.contact_table)
+        self.contact_note = QLabel(
+            "Default is used by every zone without its own row. Type a free water level, or "
+            "select a row and press Estimate FWL (needs an applied fit and a run of this well).")
+        self.contact_note.setWordWrap(True)
+        set_status(self.contact_note, "muted")
+        kl.addWidget(self.contact_note)
         row = QHBoxLayout()
         self.estimate_button = QPushButton("Estimate FWL")
         self.estimate_button.setToolTip(
@@ -399,9 +473,57 @@ class ShfTab(QWidget):
         self.contact_status.setWordWrap(True)
         set_status(self.contact_status, "muted")
         kl.addWidget(self.contact_status)
-        cl.addWidget(self.contact_group)
 
-        self.stats_group = SectionBox("Misfit (active well, last run)")
+        content, cl = self._content_column()
+        self.plot_profile = self._plot()
+        cl.addWidget(self.plot_profile)
+        cl.addStretch(1)
+        return self._step_page(self.contact_group, content, left_stretch=1)
+
+    # ---- step 4: compute it in the run, then look at the misfit
+    def _build_run_step(self) -> QWidget:
+        panel, v = self._controls_column()
+        v.addWidget(section_label("Analysis"))
+        self.enable_check = QCheckBox("Compute saturation-height Sw on Run")
+        self.enable_check.setToolTip(
+            "Adds SW_SHF, HAFWL and SW_SHF_RESID to the results. Needs a fit and a contact.")
+        v.addWidget(self.enable_check)
+        self.pay_check = QCheckBox("Use SHF Sw for pay and HCPV")
+        self.pay_check.setToolTip(PAY_TIP)
+        v.addWidget(self.pay_check)
+        self.enable_hint = QLabel("")
+        self.enable_hint.setWordWrap(True)
+        set_status(self.enable_hint, "warning")
+        self.enable_hint.setVisible(False)
+        v.addWidget(self.enable_hint)
+        self.run_all_button = QPushButton("Run All Wells")
+        self.run_all_button.setToolTip("Run the analysis for every well with saturation height on.")
+        self.run_all_button.setVisible(False)
+        self.run_all_button.clicked.connect(self.run_all_requested.emit)
+        v.addWidget(self.run_all_button)
+
+        v.addWidget(section_label("Inputs of the run"))
+        form = QGridLayout()
+        self.perm_combo = QComboBox()
+        _combo_items(self.perm_combo, PERM_SOURCES)
+        self.phie_combo = QComboBox()
+        _combo_items(self.phie_combo, PHIE_SOURCES)
+        self.fallback_combo = QComboBox()
+        _combo_items(self.fallback_combo, FALLBACK_LABELS)
+        self.fallback_combo.setToolTip(
+            "What a rock type without its own fitted curve uses in the run.")
+        for i, (text, widget) in enumerate((
+                ("Permeability", self.perm_combo), ("Porosity", self.phie_combo),
+                ("Fallback", self.fallback_combo))):
+            form.addWidget(QLabel(text), i, 0)
+            form.addWidget(widget, i, 1)
+        v.addLayout(form)
+        v.addStretch(1)
+
+        content, cl = self._content_column()
+        self.plot_height = self._plot()
+        cl.addWidget(self.plot_height)
+        self.stats_group = SectionBox("Misfit")
         sl = QVBoxLayout(self.stats_group)
         self.stats_table = QTableWidget(0, len(STATS_COLUMNS))
         style_table(self.stats_table)
@@ -415,16 +537,173 @@ class ShfTab(QWidget):
         sl.addWidget(self.stats_notes)
         cl.addWidget(self.stats_group)
         cl.addStretch(1)
+        return self._step_page(panel, content)
 
+    def _connect_ui(self):
+        self.enable_check.toggled.connect(self._on_enable_toggled)
+        self.pay_check.toggled.connect(self._on_pay_toggled)
+        for key, spin in self.fluid_spins.items():
+            spin.editingFinished.connect(self._on_fluids_edited)
+        for key, spin in self.sigma_spins.items():
+            spin.editingFinished.connect(self._on_sigma_edited)
+        self.confirm_button.clicked.connect(self._on_confirm)
+        self.model_combo.currentIndexChanged.connect(self._on_fit_setting_changed)
+        self.weight_combo.currentIndexChanged.connect(self._on_fit_setting_changed)
+        self.min_pc_spin.editingFinished.connect(self._on_fit_setting_changed)
+        self.rt_source_combo.currentIndexChanged.connect(self._on_fit_setting_changed)
+        self.perm_combo.currentIndexChanged.connect(self._on_run_setting_changed)
+        self.phie_combo.currentIndexChanged.connect(self._on_run_setting_changed)
+        self.fallback_combo.currentIndexChanged.connect(self._on_run_setting_changed)
+        self.fit_button.clicked.connect(lambda: self._on_fit(svc.MODE_CORE))
+        self.fit_logs_button.clicked.connect(lambda: self._on_fit(svc.MODE_LOG))
+        self.cancel_button.clicked.connect(self._on_cancel)
+        self.apply_button.clicked.connect(self._on_apply)
         self.datum_combo.currentIndexChanged.connect(self._on_datum_changed)
         self.kb_edit.textChanged.connect(self._on_datum_changed)
         self.estimate_button.clicked.connect(self._on_estimate)
         self.accept_button.clicked.connect(self._on_accept)
-        return content
+        self.steps.currentChanged.connect(self._on_step_changed)
+        # Names are read whole: the first column of each table is as wide as its text.
+        for table, column in ((self.contact_table, 0), (self.stats_table, 0),
+                              (self.fit_table, 2), (self.data_table, 0)):
+            table.horizontalHeader().setSectionResizeMode(
+                column, QHeaderView.ResizeMode.ResizeToContents)
+
+    def _on_step_changed(self, _index):
+        self.steps.updateGeometry()   # the page is as tall as the step that is open
+        self._fit_tables()
+        self._render_steps()          # the link to a step is not shown on that step
+
+    # ------------------------------------------------------------------ steps
+    def current_step(self) -> int:
+        return self.steps.currentIndex()
+
+    def go_to_step(self, step: int):
+        self.steps.setCurrentIndex(int(step))
+
+    def _has_pc(self) -> bool:
+        return any(getattr(ds, "pc_data", None) is not None for ds in self.model.project.wells)
+
+    def _well_has_contact(self, ds) -> bool:
+        contacts = (getattr(ds, "shf_contacts", None) or {}) if ds is not None else {}
+        return bool(contacts.get("default") or contacts.get("zones"))
+
+    def _fluids_checked(self) -> bool:
+        shf = self._shf
+        defaults = (shf.get("fluids") == SHF_DEFAULTS["fluids"]
+                    and shf.get("sigma_cos") == SHF_DEFAULTS["sigma_cos"])
+        return self._confirmed or not defaults
+
+    def step_states(self) -> list:
+        """One of ``done``, ``todo`` or ``attention`` for each step, in order."""
+        shf, ds = self._shf, self._ds()
+        fits = bool(shf.get("fits"))
+        data = "done" if (self._has_pc() or fits) and self._fluids_checked() else "todo"
+        fit = "attention" if self._proposal is not None else ("done" if fits else "todo")
+        contact = "done" if self._well_has_contact(ds) else "todo"
+        computed = bool(ds is not None and ((getattr(ds, "summary", None) or {}).get("shf")))
+        if shf.get("enabled") and computed and not ds.stale:
+            run = "done"
+        elif shf.get("enabled") and ds is not None and ds.calculated and ds.stale:
+            run = "attention"
+        else:
+            run = "todo"
+        return [data, fit, contact, run]
+
+    def next_step(self) -> tuple:
+        """``(step, text, link text, link target)`` of what to do next; the step is None when
+        every step is done. A ``step.<n>`` target opens that step."""
+        shf, ds = self._shf, self._ds()
+        fits = bool(shf.get("fits"))
+        name = (ds.display_name or ds.key) if ds is not None else ""
+
+        def at(step, text):
+            return step, f"Step {step + 1}: {text}", f"Go to step {step + 1}", f"step.{step}"
+
+        if not self._has_pc() and not fits and self._proposal is None:
+            return (STEP_DATA, "Step 1: import capillary pressure (Pc) data.", "Open Pc Data…",
+                    "action.open_pc")
+        if not self._fluids_checked():
+            return at(STEP_DATA, "check the fluid densities and the interfacial tensions, "
+                                 "then edit or confirm them.")
+        if self._proposal is not None:
+            return at(STEP_FIT, "review the proposed fit, then press Apply fit.")
+        if not fits:
+            return at(STEP_FIT, "press Fit, review the curves, then press Apply fit.")
+        if ds is None:
+            return STEP_CONTACTS, "Step 3: open a LAS file to set the contacts of a well.", "", ""
+        if not self._well_has_contact(ds):
+            return at(STEP_CONTACTS, f"set the free water level of {name}, then press "
+                                     "Apply contacts.")
+        if not shf.get("enabled"):
+            return at(STEP_RUN, "turn on Compute saturation-height Sw on Run, then run the "
+                                "analysis.")
+        if not (getattr(ds, "summary", None) or {}).get("shf") or ds.stale:
+            return at(STEP_RUN, f"run the analysis to compute SW_SHF of {name}.")
+        return None, f"SW_SHF of {name} is up to date. Its misfit is in step 4.", "", ""
+
+    def _render_steps(self):
+        marks = {"done": "success", "attention": "warning", "todo": "off"}
+        words = {"done": "done", "attention": "needs attention", "todo": "to do"}
+        for index, state in enumerate(self.step_states()):
+            self.steps.setTabIcon(index, QIcon(dot_pixmap(marks[state])))
+            self.steps.setTabToolTip(index, f"{STEP_TITLES[index]}: {words[state]}")
+        step, text, link, target = self.next_step()
+        if step is not None and step == self.current_step() and target.startswith("step."):
+            link = target = ""                        # already there
+        self.guide.set_reason(text, link, target, "success" if step is None else None)
+
+    def _on_guide_link(self, target: str):
+        if target.startswith("step."):
+            self.go_to_step(int(target.split(".")[1]))
+        else:
+            self.navigate_requested.emit(target)
+
+    def _render_data(self):
+        """Step 1: the Pc samples the fit will use, per well and lab system."""
+        rows, samples = [], 0
+        for ds in self.model.project.wells:
+            pc = getattr(ds, "pc_data", None)
+            if pc is None or getattr(pc, "data", None) is None:
+                continue
+            by_system = {}
+            for _name, frame in pc.curves().items():
+                system = str(frame["SYSTEM"].iloc[0] or "") if "SYSTEM" in frame else ""
+                n, points = by_system.get(system, (0, 0))
+                by_system[system] = (n + 1, points + len(frame))
+            for system, (n, points) in sorted(by_system.items()):
+                rows.append((ds.display_name or ds.key, str(n), str(points),
+                             dict(LAB_SYSTEMS).get(system, system or "not given")))
+                samples += n
+        t = self.data_table
+        t.setRowCount(0)
+        for cells in rows:
+            r = t.rowCount()
+            t.insertRow(r)
+            for c, text in enumerate(cells):
+                t.setItem(r, c, QTableWidgetItem(text))
+        t.setVisible(bool(rows))
+        wells = len({r[0] for r in rows})
+        self.data_summary.setText(
+            f"{samples} samples in {wells} well" + ("" if wells == 1 else "s")
+            + ". The fit uses all of them." if rows else "")
+        self.data_summary.setVisible(bool(rows))
+        self.data_reason.set_reason(
+            "" if rows else "No capillary pressure (Pc) data is loaded. The fit is made from it.",
+            "Open Pc Data…", "action.open_pc")
+        fit_table_height(t)
 
     def showEvent(self, event):
         super().showEvent(event)
+        if not self._opened:
+            self._opened = True
+            self.open_next_step()
         self._fit_tables()
+
+    def open_next_step(self):
+        """Open the step where the work continues (the last one when all are done)."""
+        step = self.next_step()[0]
+        self.go_to_step(STEP_RUN if step is None else step)
 
     def eventFilter(self, obj, event):
         """The matplotlib canvas swallows wheel events; hand them to the page scroll area."""
@@ -434,7 +713,7 @@ class ShfTab(QWidget):
         return super().eventFilter(obj, event)
 
     def _fit_tables(self):
-        for t in (self.fit_table, self.contact_table, self.stats_table):
+        for t in (self.data_table, self.fit_table, self.contact_table, self.stats_table):
             fit_table_height(t)
 
     # ------------------------------------------------------------ model access
@@ -528,12 +807,7 @@ class ShfTab(QWidget):
                     and shf.get("sigma_cos") == SHF_DEFAULTS["sigma_cos"])
         self.defaults_badge.setVisible(defaults and not self._confirmed)
         self.confirm_button.setVisible(defaults and not self._confirmed)
-        fluids, sigma = shf.get("fluids") or {}, shf.get("sigma_cos") or {}
-        self.fluids_fold.set_changed_count(
-            sum(1 for k, v in SHF_DEFAULTS["fluids"].items() if fluids.get(k, v) != v)
-            + sum(1 for k, v in SHF_DEFAULTS["sigma_cos"].items() if sigma.get(k, v) != v))
-        if defaults and not self._confirmed:
-            self.fluids_fold.set_expanded(True)      # typical values wait to be confirmed
+        self._render_steps()
 
     def _fill_controls(self):
         shf = self._shf
@@ -570,6 +844,7 @@ class ShfTab(QWidget):
         self._render_guidance()
 
     def _render_all(self):
+        self._render_data()
         self._render_fits()
         self._render_well()
         self._render_plots()
@@ -586,7 +861,7 @@ class ShfTab(QWidget):
         return fits_in_use(self._shf, all_only)
 
     def _render_buttons(self):
-        has_pc = any(getattr(ds, "pc_data", None) is not None for ds in self.model.project.wells)
+        has_pc = self._has_pc()
         running = self._worker is not None
         self.fit_button.setEnabled(has_pc and not running)
         self.fit_button.setToolTip(
@@ -611,6 +886,7 @@ class ShfTab(QWidget):
         refused = pay_refused_for(self._shf, all_only)
         self.pay_check.setEnabled(not refused)
         self.pay_check.setToolTip(PAY_LOG_TIP if refused else PAY_TIP)
+        self._render_steps()
 
     def _render_guidance(self, *_):
         shf = self._shf
@@ -630,6 +906,7 @@ class ShfTab(QWidget):
         self.enable_hint.setVisible(bool(msg))
         self.run_all_button.setVisible(run_all)
         self.run_all_button.setEnabled(not self._batch_running)
+        self._render_steps()
 
     def set_batch_running(self, running: bool):
         """Run All Wells is unavailable while a batch is running."""
@@ -691,6 +968,9 @@ class ShfTab(QWidget):
     def _render_contacts(self):
         ds = self._ds()
         self.contact_group.setEnabled(ds is not None)
+        # The contacts belong to one well: the title says which.
+        self.contact_group.setTitle("Contacts", (ds.display_name or ds.key) if ds is not None
+                                    else "")
         t = self.contact_table
         was = self._updating
         self._updating = True
@@ -789,16 +1069,22 @@ class ShfTab(QWidget):
             self.contact_status.setText(message)
             set_status(self.contact_status, "error")
             return
+        status = "success"
         if svc.store_contacts(ds, contacts):
             self.model.mark_dirty()
             self._request_stale([ds.key])
-            text = "Contacts stored for this well. Run Analysis to use them."
+            text = "Contacts stored for this well. Next: run the analysis (step 4)."
         else:
             text = "Contacts are unchanged."
+        if not (contacts.get("default") or contacts.get("zones")):
+            # Datum and KB alone are stored, but they are not a contact.
+            text = ("No free water level is set. Type one in the FWL column of Default or of "
+                    "a zone, or select a row and press Estimate FWL.")
+            status = "warning"
         self._estimate = None
         self._estimate_text = ""
         self.contact_status.setText(text)
-        set_status(self.contact_status, "success")
+        set_status(self.contact_status, status)
         self._render_guidance()
         self._render_plots()
 
@@ -846,6 +1132,8 @@ class ShfTab(QWidget):
     def _render_stats(self):
         ds = self._ds()
         info = ((getattr(ds, "summary", None) or {}).get("shf") if ds is not None else None)
+        self.stats_group.setTitle(
+            "Misfit", f"{ds.display_name or ds.key}, last run" if ds is not None else "")
         t = self.stats_table
         t.setRowCount(0)
         if not info:
@@ -888,6 +1176,14 @@ class ShfTab(QWidget):
         self._plot_sw_height()
         self._plot_fwl_profile()
 
+    @staticmethod
+    def _plot_note(pw, text):
+        """An empty plot says what fills it."""
+        pw.figure.clear()
+        pw.figure.text(0.5, 0.5, text, ha="center", va="center",
+                       color=get_color("text_muted"), fontsize=10)
+        pw.canvas.draw()
+
     def _type_color(self, key, keys):
         if key == ALL:
             return get_plot_color("SW")
@@ -913,7 +1209,7 @@ class ShfTab(QWidget):
         except Exception:
             logger.exception("Could not collect the Pc curves for the plot")
         if not groups and not fits:
-            pw.clear()
+            self._plot_note(pw, NO_J_PLOT)
             return
         ax = pw.get_axes()
         keys = sorted(set(groups) | set(fits), key=lambda s: (len(s), s))
@@ -949,7 +1245,7 @@ class ShfTab(QWidget):
         res = getattr(ds, "results", None) if ds is not None else None
         info = ((getattr(ds, "summary", None) or {}).get("shf") if ds is not None else None)
         if res is None or not info or "HAFWL" not in res.columns:
-            pw.clear()
+            self._plot_note(pw, NO_HEIGHT_PLOT)
             return
         h = pd.to_numeric(res["HAFWL"], errors="coerce").to_numpy(dtype=float)
         ax = pw.get_axes()
@@ -972,7 +1268,7 @@ class ShfTab(QWidget):
         pw = self.plot_profile
         est = self._estimate
         if est is None or not est.grid_ft:
-            pw.clear()
+            self._plot_note(pw, NO_PROFILE_PLOT)
             return
         ax = pw.get_axes()
         prof = np.asarray([np.nan if v is None else v for v in est.rmse_profile], dtype=float)
@@ -1064,8 +1360,8 @@ class ShfTab(QWidget):
         self._render_plots()
         self._render_buttons()
         self._render_guidance()
-        self._set_status(f"Applied {len(stored)} fit(s) to the project. Run Analysis to use them.",
-                         "success")
+        self._set_status(f"Applied {len(stored)} fit(s) to the project. Next: the contacts "
+                         "(step 3).", "success")
 
     def _set_status(self, text, status):
         self.status_label.setText(text)
@@ -1077,6 +1373,7 @@ class ShfTab(QWidget):
         for plot in (self.plot_j, self.plot_height, self.plot_profile):
             plot.refresh_theme()
         self._render_plots()
+        self._render_steps()
 
     def reset_ui(self):
         """Reset for New Project: drop the proposal and show the empty state."""
@@ -1087,3 +1384,4 @@ class ShfTab(QWidget):
         self.status_label.setToolTip("")
         self.contact_status.setText("")
         self.update_display()
+        self.open_next_step()

@@ -11,7 +11,7 @@ import numpy as np
 from PyQt6.QtCore import QEvent
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
-from themes.colors import get_plot_chrome, get_plot_color
+from themes.colors import get_color, get_plot_chrome, get_plot_color
 
 from ..tabs.rock_typing_tab import fit_table_height
 from .lrlc_common import fmt, item, make_table, note, zone_title
@@ -23,7 +23,8 @@ from ui.widgets.section import SectionBox
 PAY_COLUMNS = ("Zone", "Net pay before (ft)", "Net pay after (ft)", "Change (ft)",
                "Avg Sw before", "Avg Sw after", "HCPV before (ft)", "HCPV after (ft)")
 SHF_COLUMNS = ("Zone", "Samples", "Bias before", "Bias after", "RMSE before", "RMSE after")
-PLOT_MIN_HEIGHT = 420
+PLOT_MIN_HEIGHT = 620         # a depth track: tall enough to follow a curve over a zone
+SW_CHANGE_MIN = 0.005         # a change of Sw smaller than this is not counted as one
 EMPTY_TEXT = ("Run the analysis with a correction step, a Qv estimate or the sand basis switched "
               "on to compare pay before and after.")
 
@@ -65,7 +66,10 @@ class ValidationPanel(QWidget):
 
         self.plot_group = SectionBox("Sw before and after")
         gl = QVBoxLayout(self.plot_group)
-        self.plot = PlotWidget(figsize=(6, 6))
+        self.plot_note = note("")
+        gl.addWidget(self.plot_note)
+        self.changed_interval = None      # (top, bottom) the plot shows, None: the whole range
+        self.plot = PlotWidget(figsize=(6, 8))
         self.plot.setMinimumHeight(PLOT_MIN_HEIGHT)
         self.plot.canvas.installEventFilter(self)
         gl.addWidget(self.plot)
@@ -160,20 +164,61 @@ class ValidationPanel(QWidget):
             return
         mask = np.ones(len(res), dtype=bool)
         if self.zone is not None and "ZONE" in res.columns:
-            mask = zone_labels(res) == self.zone
+            mask = np.asarray(zone_labels(res) == self.zone, dtype=bool)
         depth = (res["DEPTH"].to_numpy(dtype=float) if "DEPTH" in res.columns
                  else np.arange(len(res), dtype=float))[mask]
-        for column, key, label, style in (
-                ("SW_BASE", "SW_BASE", "Sw before", "--"), ("SW", "SW", "Sw after", "-"),
-                ("SW_SHF", "SW_SHF", "Sw saturation height", "-")):
-            if column in res.columns:
-                ax.plot(res[column].to_numpy(dtype=float)[mask], depth,
-                        color=get_plot_color(key), ls=style, lw=1.2, label=label)
+        before = res["SW_BASE"].to_numpy(dtype=float)[mask]
+        after = (res["SW"].to_numpy(dtype=float)[mask] if "SW" in res.columns
+                 else np.full(len(before), np.nan))
+        delta = after - before
+        changed = np.isfinite(delta) & (np.abs(delta) >= SW_CHANGE_MIN)
+        self.changed_interval = None
+        # Two tracks on one depth axis: the two curves with the gap between them filled, and
+        # the change by itself, which shows where to look when the curves lie on each other.
+        ax, ax_d = self.plot.get_axes(1, 2, sharey=True, gridspec_kw={"width_ratios": [3, 1]})
+        lower, higher = get_color("success"), get_color("warning")
+        ax.fill_betweenx(depth, before, after, where=changed & (delta < 0), color=lower,
+                         alpha=0.30, lw=0, label="Sw lower after")
+        ax.fill_betweenx(depth, before, after, where=changed & (delta > 0), color=higher,
+                         alpha=0.30, lw=0, label="Sw higher after")
+        ax.plot(before, depth, color=get_color("text_secondary"), lw=1.0, label="Sw before")
+        ax.plot(after, depth, color=get_plot_color("SW"), lw=1.6, label="Sw after")
+        if "SW_SHF" in res.columns:
+            ax.plot(res["SW_SHF"].to_numpy(dtype=float)[mask], depth,
+                    color=get_plot_color("SW_SHF"), ls="--", lw=1.1, label="Sw saturation height")
         ax.set_xlim(0.0, 1.0)
-        if len(depth):
-            ax.set_ylim(np.nanmax(depth), np.nanmin(depth))
         ax.set_xlabel("Sw (v/v)")
         ax.set_ylabel("Depth")
         ax.grid(True, alpha=0.3)
         ax.legend(loc="lower right", fontsize=8)
+        zero = np.zeros(len(depth))
+        shown = np.where(changed, delta, 0.0)
+        ax_d.fill_betweenx(depth, zero, shown, where=shown < 0, color=lower, alpha=0.6, lw=0)
+        ax_d.fill_betweenx(depth, zero, shown, where=shown > 0, color=higher, alpha=0.6, lw=0)
+        ax_d.axvline(0.0, color=chrome["spine"], lw=0.8)
+        span = float(np.nanmax(np.abs(shown))) if changed.any() else 0.0
+        span = max(0.1, np.ceil(span * 10.0) / 10.0)
+        ax_d.set_xlim(-span, span)
+        ax_d.set_xlabel("Change of Sw")
+        ax_d.grid(True, alpha=0.3)
+        where = "this zone" if self.zone is not None else "this well"
+        if len(depth) and changed.any():
+            # The interval the corrections changed fills the plot: the rest has one curve.
+            top, bottom = float(np.nanmin(depth[changed])), float(np.nanmax(depth[changed]))
+            pad = max(5.0, 0.08 * (bottom - top))
+            top = max(top - pad, float(np.nanmin(depth)))
+            bottom = min(bottom + pad, float(np.nanmax(depth)))
+            self.changed_interval = (top, bottom)
+            ax.set_ylim(bottom, top)
+            self.plot_note.setText(
+                f"Shown: {top:,.0f} to {bottom:,.0f}, the interval of {where} where the "
+                "corrections changed Sw; outside it the two curves are the same. Green: Sw is "
+                "lower after the corrections, amber: higher. Use the toolbar to move or zoom.")
+        else:
+            if len(depth):
+                ax.set_ylim(np.nanmax(depth), np.nanmin(depth))
+            self.plot_note.setText(f"The corrections change no Sw in {where}: the two curves "
+                                   "are the same.")
+        self.plot.figure.subplots_adjust(left=0.10, right=0.98, top=0.98, bottom=0.07,
+                                         wspace=0.06)
         self.plot.canvas.draw_idle()

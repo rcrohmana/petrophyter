@@ -112,12 +112,23 @@ def test_classic_zoom_does_not_redraw_or_drift(tab):
     assert tab.classic_log.figure is figure and list(figure.axes) == axes
 
 
-def test_crossplot_title_shows_the_synced_range(tab):
+def test_crossplot_title_shows_the_synced_range(tab, qtbot):
     lo, hi = _depths(tab)
-    tab.xplot_group.setChecked(True)
+    assert tab.crossplots_open()                 # open from the start, no tick box
+    assert not tab.xplot_group.isCheckable()
     tab._sync_crossplot(lo, lo + (hi - lo) / 2)
-    title = tab.nd_crossplot.figure.axes[0].get_title()
-    assert f"{lo:.0f}-{lo + (hi - lo) / 2:.0f} ft" in title
+    wanted = f"{lo:.0f}-{lo + (hi - lo) / 2:.0f} ft"
+    # the crossplots follow a depth change after a short pause (many arrive while zooming)
+    qtbot.waitUntil(lambda: wanted in tab.nd_crossplot.figure.axes[0].get_title(), timeout=3000)
+
+
+def test_folded_crossplots_are_not_redrawn_until_opened(tab, qtbot):
+    lo, hi = _depths(tab)
+    tab.xplot_group.set_folded(True)
+    tab._sync_crossplot(lo, lo + (hi - lo) / 4)
+    assert not tab._xplot_timer.isActive()
+    tab.xplot_group.set_folded(False)
+    assert f"{lo:.0f}-{lo + (hi - lo) / 4:.0f} ft" in tab.nd_crossplot.figure.axes[0].get_title()
 
 
 def test_interactive_zoom_and_region_update_the_crossplots(qtbot):
