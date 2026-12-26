@@ -268,8 +268,14 @@ class LrlcMethodsPanel(QWidget):
         return citation_text(METHOD_TEXT[key].refs)
 
     def refresh_theme(self) -> None:
+        """Equations repaint by themselves; rich-text links keep the colour they were set
+        with, so the references are set again (the reading position is kept)."""
         self.equation_view.refresh_theme()
-        self._fill(self._key) if self._key else None
+        if self._key:
+            position = self.scroll.verticalScrollBar().value()
+            self.references.clear()                      # the same text again is a no-op
+            self.references.setText(self._references_html(METHOD_TEXT[self._key].refs))
+            self.scroll.verticalScrollBar().setValue(position)
 
 
 def _criteria_table() -> QTableWidget:

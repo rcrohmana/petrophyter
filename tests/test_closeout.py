@@ -59,11 +59,13 @@ def test_a_drop_without_las_files_is_refused(window, monkeypatch, tmp_path):
     assert opened == []
 
 
-def test_no_drop_while_opening_is_unavailable(window, monkeypatch, tmp_path):
+def test_no_drop_while_an_analysis_runs(window, monkeypatch, tmp_path):
     opened = []
     monkeypatch.setattr(window, "_on_las_files_selected", opened.append)
-    window.actions_["open_las"].setEnabled(False)               # as while an analysis runs
     mime = _mime(str(tmp_path / "a.las"))
-    assert not _drop(window, mime, QDragEnterEvent).isAccepted()
-    assert not _drop(window, mime).isAccepted()
+    with monkeypatch.context() as running:          # undone before the window is closed
+        running.setattr(window.batch_runner, "_running", True)
+        assert window.batch_runner.is_running()
+        assert not _drop(window, mime, QDragEnterEvent).isAccepted()
+        assert not _drop(window, mime).isAccepted()
     assert opened == []

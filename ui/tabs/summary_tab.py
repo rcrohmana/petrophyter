@@ -350,6 +350,13 @@ class SummaryTab(QWidget):
 
     def refresh_theme(self):
         self.bar_chart.refresh_theme()
+        # The value labels and bar edges were coloured when the chart was drawn
+        chrome = get_plot_chrome()
+        for ax in self.bar_chart.figure.axes:
+            for label in ax.texts:
+                label.set_color(chrome["text"])
+            for bar in ax.patches:
+                bar.set_edgecolor(chrome["figure"])
 
     # ---- zones and multi-well tables ----
     def _refresh_multi(self):

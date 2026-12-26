@@ -106,7 +106,7 @@ def test_banner_keeps_the_messages_it_replaced(qtbot):
     actions[0].trigger()                             # read an earlier message again
     assert banner.message_label.text() == "Analysis complete"
     banner.clear()                                   # closing keeps the history
-    assert len(banner.history()) == 3
+    assert len(banner.history()) == 2                # reading one again adds nothing
 
 
 def test_banner_history_is_limited(qtbot):

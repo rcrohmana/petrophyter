@@ -225,7 +225,8 @@ rejects other kinds. Non-modal. Two shapes of the one widget:
   and in no layout, so nothing moves when it comes or goes; `MainWindow._place_banner`
   puts it there on `shown`, on a resize, when the divider moves and when the panel is
   shown or hidden. A text taller than 132 px scrolls inside the card. The buttons
-  (**Earlier (n)**, the action) are on a second row, shown only when there is one. A
+  (**Earlier (n)**, the action) are on a second row, shown only when there is one, and go
+  one under the other when the card is too narrow for both. A
   success card with no action leaves after 10 s, not while the pointer is on it; a
   warning or info card stays until it is closed or replaced. No shadow: the 1px border of
   its kind is what lifts it from the list.

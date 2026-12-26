@@ -60,7 +60,10 @@ class LogDisplayTab(QWidget):
         # =====================================================================
         # CONTROLS BAR
         # =====================================================================
+        # Two rows, so that all of it fits the smallest log window: what the log shows,
+        # then the HCPV track and the advanced options.
         controls_layout = QHBoxLayout()
+        track_layout = QHBoxLayout()
 
         # Engine selector: an advanced option, in a row the Advanced button shows (U13)
         self.advanced_row = QWidget()
@@ -115,15 +118,16 @@ class LogDisplayTab(QWidget):
         self.show_zones_check.toggled.connect(lambda _on: self._update_plot())
         controls_layout.addWidget(self.show_zones_check)
 
+        controls_layout.addStretch()
+
         # HCPV Display Options
-        controls_layout.addSpacing(SP["lg"])
-        controls_layout.addWidget(QLabel("HCPV:"))
+        track_layout.addWidget(QLabel("HCPV:"))
 
         # Checkbox for show/hide HCPV track
         self.show_hcpv_check = QCheckBox("Show")
         self.show_hcpv_check.setChecked(True)
         self.show_hcpv_check.stateChanged.connect(self._on_show_hcpv_changed)
-        controls_layout.addWidget(self.show_hcpv_check)
+        track_layout.addWidget(self.show_hcpv_check)
 
         # ComboBox for HCPV mode
         self.hcpv_mode_combo = QComboBox()
@@ -137,17 +141,18 @@ class LogDisplayTab(QWidget):
         )
         self.hcpv_mode_combo.setToolTip("Select HCPV display mode")
         self.hcpv_mode_combo.currentIndexChanged.connect(self._on_hcpv_mode_changed)
-        controls_layout.addWidget(self.hcpv_mode_combo)
+        track_layout.addWidget(self.hcpv_mode_combo)
 
-        controls_layout.addStretch()
+        track_layout.addStretch()
         self.advanced_btn = QToolButton()
         self.advanced_btn.setText("Advanced")
         self.advanced_btn.setCheckable(True)
         self.advanced_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.advanced_btn.setArrowType(Qt.ArrowType.RightArrow)
         self.advanced_btn.toggled.connect(self._on_advanced_toggled)
-        controls_layout.addWidget(self.advanced_btn)
+        track_layout.addWidget(self.advanced_btn)
         layout.addLayout(controls_layout)
+        layout.addLayout(track_layout)
         layout.addWidget(self.advanced_row)
         self._update_advanced_tip()
 
@@ -210,18 +215,22 @@ class LogDisplayTab(QWidget):
         self.xplot_bottom_spin.setMinimumWidth(100)
         xplot_controls.addWidget(self.xplot_bottom_spin)
 
+        xplot_controls.addStretch()
+        xplot_actions = QHBoxLayout()          # a second row, for the narrowest window
+
         self.xplot_update_btn = QPushButton("Update Crossplots")
         self.xplot_update_btn.clicked.connect(self._update_crossplots)
-        xplot_controls.addWidget(self.xplot_update_btn)
+        xplot_actions.addWidget(self.xplot_update_btn)
 
         # Sync with log depth checkbox
         self.xplot_sync_check = QCheckBox("Sync with Log Depth")
         self.xplot_sync_check.setChecked(True)
         self.xplot_sync_check.stateChanged.connect(self._on_xplot_sync_changed)
-        xplot_controls.addWidget(self.xplot_sync_check)
+        xplot_actions.addWidget(self.xplot_sync_check)
 
-        xplot_controls.addStretch()
+        xplot_actions.addStretch()
         xplot_main_layout.addLayout(xplot_controls)
+        xplot_main_layout.addLayout(xplot_actions)
 
         # Crossplot widgets
         xplot_layout = QHBoxLayout()
@@ -266,6 +275,8 @@ class LogDisplayTab(QWidget):
         ):
             if hasattr(plot, "refresh_theme"):
                 plot.refresh_theme()
+        if self.is_interactive_mode():
+            self._apply_zone_shading()      # its fill and names take the theme's text colour
 
     def crossplots_open(self) -> bool:
         return not self.xplot_group.is_folded()
@@ -850,8 +861,9 @@ class LogDisplayTab(QWidget):
         if hasattr(self, "pk_crossplot"):
             self.pk_crossplot.clear()
 
-        # Collapse crossplot group
-        self.xplot_group.setChecked(False)
+        # Nothing of the old well is redrawn later or remembered
+        self._xplot_timer.stop()            # setting the boxes above may have started it
+        self._clear_zone_items()
 
         # Show placeholder
         self.placeholder.setVisible(True)

@@ -1,5 +1,5 @@
 """Read-only Data Browser tree (spec §2.4, §6.13): one root per well of the project."""
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import (
     QAbstractItemView, QHeaderView, QLabel, QMenu, QStackedWidget, QTreeView,
@@ -50,6 +50,7 @@ class DataBrowserPanel(QWidget):
         self._merged = False
         self._pending = False
         self._last_active = None
+        self._click_activated = None
         self.setObjectName("DataBrowser")
         self.setMinimumWidth(METRICS["panel_min_width"])
         self.setMaximumWidth(METRICS["panel_max_width"])
@@ -204,6 +205,44 @@ class DataBrowserPanel(QWidget):
         # A read-only count: the first five texts are in the tooltip, no widget.
         info_item.setToolTip("\n".join(warnings[:5]) if warnings else text)
 
+    @staticmethod
+    def _shape(item):
+        return (item.data(_KIND_ROLE), item.text(),
+                tuple(DataBrowserPanel._shape(item.child(r, 0)) for r in range(item.rowCount())))
+
+    @staticmethod
+    def _copy_cells(old, new):
+        """Give the items of one row (and below) the data of a freshly built row."""
+        for target, source in zip(old, new):
+            for role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.DecorationRole,
+                         Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.FontRole,
+                         Qt.ItemDataRole.TextAlignmentRole, Qt.ItemDataRole.ForegroundRole,
+                         _KIND_ROLE, _WELL_ROLE, _ZONE_ROLE):
+                target.setData(source.data(role), role)
+        for row in range(old[0].rowCount()):
+            DataBrowserPanel._copy_cells(
+                [old[0].child(row, c) for c in range(2)],
+                [new[0].child(row, c) for c in range(2)])
+
+    def _sync_roots(self, roots):
+        """Show ``roots``. A row that only changed its looks keeps its items: removing them
+        would drop the pressed index, and the second click of a double-click would be lost
+        (the first one makes the clicked well active, which rebuilds the tree)."""
+        model = self.tree_model
+        old_keys = [model.item(r, 0).data(_WELL_ROLE) for r in range(model.rowCount())]
+        if old_keys != [root[0].data(_WELL_ROLE) for root in roots]:
+            model.removeRows(0, model.rowCount())
+            for root in roots:
+                model.appendRow(root)
+            return
+        for row, root in enumerate(roots):
+            old = [model.item(row, 0), model.item(row, 1)]
+            if self._shape(old[0]) == self._shape(root[0]):
+                self._copy_cells(old, root)
+            else:
+                model.removeRow(row)
+                model.insertRow(row, root)
+
     def rebuild(self):
         old_known, old_expanded = set(), set()
 
@@ -218,20 +257,20 @@ class DataBrowserPanel(QWidget):
             collect(root_old)
             self._walk(root_old, collect)
 
-        self.tree_model.removeRows(0, self.tree_model.rowCount())
         project = self.model.project
         wells = project.wells
         if not wells:
+            self.tree_model.removeRows(0, self.tree_model.rowCount())
             self.stack.setCurrentWidget(self.empty_label)
             return
         self.stack.setCurrentWidget(self.tree)
 
         newly_active = project.active_key != self._last_active
         self._last_active = project.active_key
-        for ds in wells:
+        self._sync_roots([self._build_root(ds, ds.key == project.active_key) for ds in wells])
+        for row, ds in enumerate(wells):
             active = ds.key == project.active_key
-            root = self._build_root(ds, active)
-            self.tree_model.appendRow(root)
+            root = self.tree_model.item(row, 0)
 
             def restore(item, active=active):
                 path = self._path(item)
@@ -245,8 +284,8 @@ class DataBrowserPanel(QWidget):
                     expand = active and item.data(_KIND_ROLE) in _DEFAULT_EXPANDED
                 self.tree.setExpanded(item.index(), expand)
 
-            restore(root[0])
-            self._walk(root[0], restore)
+            restore(root)
+            self._walk(root, restore)
 
     def _zone_param_names(self, ds) -> dict:
         """{NORMALIZED ZONE: set of parameter names} overridden for this well or project-wide."""
@@ -375,6 +414,8 @@ class DataBrowserPanel(QWidget):
 
     def _on_clicked(self, index):
         key = self._well_key_of(index)
+        # The well this click made active, for a double-click that follows (see there).
+        self._click_activated = key if key != self.model.project.active_key else None
         if key:
             self.well_selected.emit(key)
 
@@ -419,6 +460,12 @@ class DataBrowserPanel(QWidget):
         if not index.isValid():
             return
         menu = self._build_menu(index)
+        # The entries of a child node act on the active well, so its well becomes active
+        # first, as with a left click. A well's own row keeps "Set as Active Well".
+        kind = index.sibling(index.row(), 0).data(_KIND_ROLE)
+        key = self._well_key_of(index)
+        if key and kind != "well" and key != self.model.project.active_key:
+            self.well_selected.emit(key)
         if not menu.isEmpty():
             menu.exec(self.tree.viewport().mapToGlobal(pos))
 
@@ -426,6 +473,12 @@ class DataBrowserPanel(QWidget):
         name_index = index.sibling(index.row(), 0)
         kind = name_index.data(_KIND_ROLE)
         info = index.sibling(index.row(), 1).data(Qt.ItemDataRole.DisplayRole)
+        key = self._well_key_of(index)
+        if kind == "well" and key == self._click_activated:
+            # The first click opened the well it activated; do not let the second close it.
+            row = name_index.row()
+            QTimer.singleShot(0, lambda: self.tree.setExpanded(
+                self.tree_model.index(row, 0), True))
         if kind == "tops" and info == "Not loaded":
             self.action_requested.emit("open_tops")
         elif kind == "core" and info == "Not loaded":

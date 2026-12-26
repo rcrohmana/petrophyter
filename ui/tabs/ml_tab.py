@@ -72,6 +72,8 @@ MAIN_SETTING = {"hgb": ("Maximum iterations", "max_iter", 5, 2000, 0),
                 "ridge": ("Alpha", "alpha", 0.0, 1000.0, 3)}
 FEATURE_GROUPS = (("curves", MAPPED_TYPES), ("extra", tuple(t for t in EXTRA_TYPES if t not in MAPPED_TYPES)),
                   ("derived", DERIVED_TYPES))
+DEFAULT_MATCH_FT = 2.0          # core to log distance
+DEFAULT_SEED = 42
 RETRAIN_SECONDS = 15
 SELECTED = Qt.CheckState.Checked
 
@@ -238,7 +240,7 @@ class MLTab(QWidget):
         adv.addRow("Gap between blocks", self.gap_spin)
         self.match_spin = QDoubleSpinBox()
         self.match_spin.setRange(0.1, 20.0)
-        self.match_spin.setValue(2.0)
+        self.match_spin.setValue(DEFAULT_MATCH_FT)
         self.match_spin.setSuffix(" ft")
         self.match_label = QLabel("Core to log distance")
         adv.addRow(self.match_label, self.match_spin)
@@ -247,7 +249,7 @@ class MLTab(QWidget):
         adv.addRow(self.setting_label, self.setting_spin)
         self.seed_spin = QSpinBox()
         self.seed_spin.setRange(0, 99999)
-        self.seed_spin.setValue(42)
+        self.seed_spin.setValue(DEFAULT_SEED)
         adv.addRow("Random seed", self.seed_spin)
         self.advanced.body_layout.addLayout(adv)
         v.addWidget(self.advanced)
@@ -284,6 +286,10 @@ class MLTab(QWidget):
                        self.seed_spin.valueChanged):
             signal.connect(self._schedule_gates)
         self.target_combo.currentIndexChanged.connect(self._refresh_features)
+        for signal in (self.scheme_combo.currentIndexChanged, self.blocks_spin.valueChanged,
+                       self.gap_spin.valueChanged, self.match_spin.valueChanged,
+                       self.setting_spin.valueChanged, self.seed_spin.valueChanged):
+            signal.connect(self._count_advanced)
         self.train_button.clicked.connect(self.start_training)
         self.cancel_button.clicked.connect(self.cancel_task)
         self._fill_families()
@@ -306,7 +312,9 @@ class MLTab(QWidget):
         self.model_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.model_table.setMaximumHeight(150)
         bv.addWidget(self.model_table)
+        # Two rows: five buttons in one are cut at the smallest window width
         row = QHBoxLayout()
+        second_row = QHBoxLayout()
         self.register_button = QPushButton("Register model")
         self.register_button.setProperty("variant", "primary")
         self.apply_button = QPushButton("Apply to wells...")
@@ -314,11 +322,13 @@ class MLTab(QWidget):
         self.retrain_all_button = QPushButton("Retrain all")
         self.discard_button = QPushButton("Discard")
         self.discard_button.setProperty("variant", "ghost")
-        for b in (self.register_button, self.apply_button, self.retrain_button,
-                  self.retrain_all_button, self.discard_button):
+        for b in (self.register_button, self.apply_button):
             row.addWidget(b)
-        row.addStretch(1)
-        bv.addLayout(row)
+        for b in (self.retrain_button, self.retrain_all_button, self.discard_button):
+            second_row.addWidget(b)
+        for buttons_row in (row, second_row):
+            buttons_row.addStretch(1)
+            bv.addLayout(buttons_row)
         # Why the buttons above cannot be used now, read without hovering.
         self.action_reason = ReasonLine()
         bv.addWidget(self.action_reason)
@@ -509,6 +519,21 @@ class MLTab(QWidget):
             self.setting_spin.setValue(float(DEFAULT_PARAMS[self.family()][key]))
         finally:
             self._updating = False
+        self._count_advanced()
+
+    def _count_advanced(self, *_):
+        """Show in the header of Advanced how many values differ from the defaults."""
+        _label, key, _lo, _hi, decimals = MAIN_SETTING[self.family()]
+        changed = sum((
+            self.scheme_combo.currentIndex() != 0,
+            self.blocks_spin.value() != DEFAULT_BLOCKS,
+            abs(self.gap_spin.value() - DEFAULT_GAP_FT) > 1e-9,
+            self.task() not in TARGET_TASKS
+            and abs(self.match_spin.value() - DEFAULT_MATCH_FT) > 1e-9,
+            abs(self.setting_spin.value()
+                - round(float(DEFAULT_PARAMS[self.family()][key]), decimals)) > 1e-9,
+            self.seed_spin.value() != DEFAULT_SEED))
+        self.advanced.set_changed_count(changed)
 
     def _refresh_features(self, *_):
         """Feature checklist: curves ticked by default, resistivity and derived ones opt-in."""
@@ -1033,6 +1058,8 @@ class MLTab(QWidget):
         self.target_label.setVisible(impute)
         self.match_spin.setVisible(not impute)
         self.match_label.setVisible(not impute)
+        if self.family_combo.count():
+            self._count_advanced()
 
     def _show_card(self, spec):
         mid = spec.model_id if spec is not None else None

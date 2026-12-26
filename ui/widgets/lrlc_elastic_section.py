@@ -42,6 +42,7 @@ from .lrlc_pickett import forward_wheel_to_scroll, zone_labels
 from .method_box import MethodReferenceBox
 from .plot_widget import PlotWidget
 from themes.tokens import SPACING as SP
+from ui.widgets.reason_line import ReasonLine
 from ui.widgets.section import section_label
 
 logger = logging.getLogger(__name__)
@@ -186,6 +187,9 @@ class ElasticSection(QWidget):
         v.addWidget(self.advanced)
         adv = self.advanced.body_layout
         adv.setSpacing(SP["xs"])
+        self.scope_reason = ReasonLine()          # why Set here / Inherit are disabled
+        self.scope_reason.link_activated.connect(self.navigate_requested.emit)
+        adv.addWidget(self.scope_reason)
         self.rows: Dict[str, dict] = {}
         for key, text, kind, decimals, step in ELASTIC_ROWS:
             adv.addWidget(QLabel(text))
@@ -284,9 +288,12 @@ class ElasticSection(QWidget):
         return super().eventFilter(obj, event)
 
     # ------------------------------------------------------------------ display
-    def set_resolved(self, sources, writable: bool, zone_scope: bool):
+    def set_resolved(self, sources, writable: bool, zone_scope: bool,
+                     reason: tuple = ("", "", "")):
         """Show the resolved value and its source of every ``el_*`` key; ``zone_scope`` marks
-        that the selected scope is a zone (well-wide keys are then written to the default)."""
+        that the selected scope is a zone (well-wide keys are then written to the default).
+        ``reason`` is ``(text, link, target)`` of why nothing can be written."""
+        self.scope_reason.set_reason(*reason)
         changed, set_somewhere = 0, False
         for key, row in self.rows.items():
             value, src = sources[key]

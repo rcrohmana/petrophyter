@@ -1309,10 +1309,15 @@ class RockTypingTab(QWidget):
         worker = svc.RockTypingWorker.from_model(
             self.model, self.settings(), method, n_rt, self.scope_combo.currentData())
         worker.setAutoDelete(False)          # the tab owns it until a result signal arrives
-        worker.signals.progress.connect(self._on_progress)
-        worker.signals.completed.connect(self._on_completed)
-        worker.signals.error.connect(self._on_error)
-        worker.signals.cancelled.connect(self._on_cancelled)
+        # A signal can already be queued when a fit is dropped, so each one checks its worker.
+        worker.signals.progress.connect(
+            lambda m, p, w=worker: w is self._worker and self._on_progress(m, p))
+        worker.signals.completed.connect(
+            lambda result, w=worker: w is self._worker and self._on_completed(result))
+        worker.signals.error.connect(
+            lambda message, w=worker: w is self._worker and self._on_error(message))
+        worker.signals.cancelled.connect(
+            lambda w=worker: w is self._worker and self._on_cancelled())
         self._worker = worker
         self.fit_button.setEnabled(False)
         self.apply_button.setEnabled(False)
@@ -1328,6 +1333,17 @@ class RockTypingTab(QWidget):
             self._worker.cancel()
             self.cancel_button.setEnabled(False)
             self._set_status_text("Cancelling...", "muted")
+
+    _abandoned = ()      # dropped fits, kept alive while their threads end
+
+    def abandon_fit(self):
+        """Drop a running fit (New Project, session swap, close): its result is never shown."""
+        worker = self._worker
+        if worker is None:
+            return
+        worker.cancel()
+        self._abandoned = (*self._abandoned, worker)[-8:]
+        self._finish_run()
 
     def _on_progress(self, message: str, percent: int):
         self.progress.setValue(int(percent))
@@ -1404,6 +1420,7 @@ class RockTypingTab(QWidget):
 
     def reset_ui(self):
         """Reset for New Project: drop the proposal and show the empty state."""
+        self.abandon_fit()
         self._proposal = None
         self._suggested = None
         self._last_stored = None

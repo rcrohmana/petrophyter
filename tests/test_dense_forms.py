@@ -95,7 +95,7 @@ def test_a_section_folds_to_its_title_and_remembers_it(qtbot):
         qtbot.mouseClick(box, Qt.MouseButton.LeftButton, pos=QPoint(20, 6))    # on the title
     assert box.is_folded() and box.height() < open_height
     assert box.title().startswith("\u25B8")
-    assert not box.findChild(QLabel).isHidden()            # clipped, not hidden
+    assert box.findChild(QLabel).isHidden()                # no focus or keys inside
     again = make()                                          # the next start
     assert again.is_folded()
     again.set_folded(False)

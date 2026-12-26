@@ -281,8 +281,8 @@ def test_apply_writes_the_zone_keys_to_the_zone_and_the_tool_keys_to_the_well(pa
 def test_apply_at_the_well_and_project_scope(page, qtbot):
     window, _tab, form, ds = page
     assert not hasattr(form, "apply_button") and not hasattr(form, "discard_button")
-    form.controls["dec_fwhm_ft"].setValue(2.5)
     form.scope_combo.setCurrentIndex(form.scope_combo.findData("project"))
+    form.controls["dec_fwhm_ft"].setValue(2.5)
     with qtbot.waitSignal(form.stale_requested, timeout=500):
         form._on_apply()
     assert window.model.project.lrlc["params"]["default"]["dec_fwhm_ft"] == 2.5

@@ -12,9 +12,10 @@ the settings and the session file. With no well loaded a *start page* covers the
 The former ``QTabWidget`` is kept as the *classic* presentation, for support and the tests
 (environment variable PETROPHYTER_WORKSPACE=tabs); it has no menu entry.
 
-Whenever the set of windows or their kind changes, the sub-windows are built again from the
-tool widgets (``_rebuild``): a ``QMdiArea`` keeps the tab of a hidden sub-window and cannot
-change a sub-window's frame in place.
+When the kind of the windows changes, the sub-windows are built again from the tool widgets
+(``_rebuild``): a ``QMdiArea`` keeps the tab of a hidden sub-window and cannot change a
+sub-window's frame in place. In sub-window view there are no tabs, so a tool that is opened or
+closed there only adds or removes its own window; the others keep their scroll position.
 """
 import math
 from dataclasses import dataclass
@@ -227,6 +228,7 @@ class Workspace(QWidget):
         self._start: Optional[QWidget] = None      # the start page, and whether it is shown
         self._covered = False
         self._restoring = False
+        self._arrange_pending = False     # windows to arrange when the start page goes
         self._dirty = set()
         self._current: Optional[str] = None
         self._moving = False
@@ -319,8 +321,23 @@ class Workspace(QWidget):
         finally:
             self._restoring = False
         # Windows go back where they were; the first time, they are tiled.
-        if self._windowed() and not any(t in self._geometry for t in self._windows):
+        self._arrange_unplaced()
+
+    def _arrange_unplaced(self):
+        """Arrange the windows that have no place yet: tile when none has one, else give
+        each of the others a free cascade place and leave the placed ones where they are.
+        While the start page covers the tools this waits until it goes."""
+        self._arrange_pending = self._windowed() and self._covered
+        if not self.can_arrange():
+            return
+        unplaced = [t for t in self._widgets if t in self._windows and t not in self._geometry]
+        if len(unplaced) == len(self._windows):
             self.tile()
+            return
+        for tool_id in unplaced:
+            window = self._windows[tool_id]
+            if not (window.isMaximized() or window.isMinimized()):
+                self._cascade_place(tool_id)
 
     def _windowed(self) -> bool:
         return not self._classic and self._view == VIEW_WINDOWS
@@ -419,6 +436,8 @@ class Workspace(QWidget):
         self._show_stack_page()
         self.layout_changed.emit()
         if not shown:
+            if self._arrange_pending:
+                self._arrange_unplaced()
             self._timer.start()                 # tools that changed while covered catch up
 
     def start_page_shown(self) -> bool:
@@ -450,6 +469,7 @@ class Workspace(QWidget):
             self._closed = {t for t in self._widgets if t not in opened}
         geometry = state.get("geometry")
         if isinstance(geometry, dict):
+            self._geometry.clear()          # a tool without a box must not keep an earlier one
             for tool_id, box in geometry.items():
                 rect = self._valid_rect(tool_id, box)
                 if rect is not None:
@@ -468,14 +488,17 @@ class Workspace(QWidget):
         finally:
             self._restoring = False
         if current is not None:
-            self.open(current)
+            if covered:                     # open() would take the start page away
+                self._show(current)
+                self._set_current(current)
+            else:
+                self.open(current)
         elif self._current is not None:
             before, self._current = self._current, None
             self.visibility_changed.emit(before, False)
             self.layout_changed.emit()
-        if self._windowed() and not any(t in self._geometry for t in self._windows):
-            self.tile()
         self.show_start_page(covered)
+        self._arrange_unplaced()
         return True
 
     def _valid_rect(self, tool_id, box) -> Optional[QRect]:
@@ -515,6 +538,7 @@ class Workspace(QWidget):
             window.setWidget(holder)
             window.setStyle(self._frame_style)
             window.setMinimumSize(*tool.min_size)
+            window.windowStateChanged.connect(self._on_window_state)
         window.setWindowTitle(title)
         window.setWindowIcon(icon)
         window.close_requested.connect(lambda t=tool_id: QTimer.singleShot(
@@ -548,12 +572,30 @@ class Workspace(QWidget):
         opened = not self._classic and tool_id in self._closed
         if opened:
             self._closed.discard(tool_id)
-            self._rebuild()
+            if self._windowed():
+                self._add_window(tool_id)
+            else:
+                self._rebuild()
         self.show_start_page(False)              # a tool that is asked for is shown
         self._show(tool_id)
         self._set_current(tool_id)
         self._bring_into_view(tool_id, opened)
         return widget
+
+    def _add_window(self, tool_id: str):
+        """Sub-window view: the window of one tool, without rebuilding the others."""
+        self._remember_geometry()
+        self._moving = True
+        try:
+            self._place(tool_id)
+            # Registry order, as after a rebuild: tiling and the loops over windows follow it.
+            self._windows = {t: self._windows[t] for t in self._widgets if t in self._windows}
+            if tool_id in self._geometry:
+                self._windows[tool_id].setGeometry(self._geometry[tool_id])
+        finally:
+            self._moving = False
+        self.layout_changed.emit()
+        self._timer.start()
 
     def _bring_into_view(self, tool_id: str, opened: bool = False):
         """A tool that is asked for is seen: in sub-window view, a window that lies outside
@@ -572,6 +614,16 @@ class Workspace(QWidget):
         alone = opened and len(self._windows) == 1
         if area.contains(box) and not (alone and (box.x() or box.y())):
             return
+        self._cascade_place(tool_id)
+        self._geometry[tool_id] = window.geometry()
+
+    def _cascade_place(self, tool_id: str):
+        """Move a tool's window to a free cascade place inside the visible workspace."""
+        window = self._windows[tool_id]
+        area = self._mdi.viewport().rect()
+        if area.width() < 50 or area.height() < 50:
+            return
+        box = window.geometry()
         min_w, min_h = TOOL_BY_ID[tool_id].min_size
         width = max(min_w, min(box.width(), area.width()))
         height = max(min_h, min(box.height(), area.height()))
@@ -583,7 +635,6 @@ class Workspace(QWidget):
             x += step
             y += step
         window.setGeometry(QRect(x, y, width, height))
-        self._geometry[tool_id] = window.geometry()
         window.raise_()
 
     def is_open(self, tool_id: str) -> bool:
@@ -620,7 +671,8 @@ class Workspace(QWidget):
         window = self._windows.get(tool_id)
         if window is None:
             return
-        if not self._restoring and self._windowed() and not window.isMaximized():
+        if (not self._restoring and self._windowed()
+                and not (window.isMaximized() or window.isMinimized())):
             self._geometry[tool_id] = window.geometry()
         self._moving = True
         try:
@@ -758,6 +810,11 @@ class Workspace(QWidget):
         self._widgets[tool_id].update_display()
         if len(waiting) > 1:
             self._timer.start()
+
+    def _on_window_state(self, *_):
+        # A minimised tool that is restored is on the screen again: redraw it if its data
+        # changed. Restoring the active window activates nothing, so no other signal comes.
+        self._timer.start()
 
     # ---- the presentation reports which tool is open ----
     def _on_tab_changed(self, *_):

@@ -359,8 +359,8 @@ def test_apply_writes_the_scope_and_asks_for_a_recheck(window, qtbot, run_result
     assert not form._dirty and "Written" in form.result_label.text()
     assert window.model.dirty
     # project default
-    form.controls["pyr_f"].setValue(0.5)
     form.scope_combo.setCurrentIndex(form.scope_combo.findData("project"))
+    form.controls["pyr_f"].setValue(0.5)
     with qtbot.waitSignal(tab.stale_requested, timeout=500):
         form._on_apply()
     assert window.model.project.lrlc["params"]["default"]["pyr_f"] == 0.5

@@ -60,7 +60,7 @@ class QCTab(QWidget):
         self.available_label = QLabel("-")
         self.available_label.setWordWrap(True)
         available_layout.addWidget(self.available_label)
-        curves_layout.addWidget(available_group)
+        curves_layout.addWidget(available_group, alignment=Qt.AlignmentFlag.AlignTop)
 
         missing_group = SectionBox("Missing Required Curves")
         missing_group.set_foldable("qc.missing_required_curves")
@@ -68,7 +68,7 @@ class QCTab(QWidget):
         self.missing_label = QLabel("-")
         self.missing_label.setWordWrap(True)
         missing_layout.addWidget(self.missing_label)
-        curves_layout.addWidget(missing_group)
+        curves_layout.addWidget(missing_group, alignment=Qt.AlignmentFlag.AlignTop)
 
         content_layout.addLayout(curves_layout)
 
@@ -92,7 +92,7 @@ class QCTab(QWidget):
         )
         table_layout.addWidget(self.qc_table)
 
-        tables_layout.addWidget(table_group, stretch=2)
+        tables_layout.addWidget(table_group, 2, Qt.AlignmentFlag.AlignTop)
 
         # Formation Tops (right)
         self.tops_group = SectionBox("Formation Tops")
@@ -110,7 +110,7 @@ class QCTab(QWidget):
         tops_layout.addWidget(self.tops_table)
 
         self.tops_group.setVisible(False)
-        tables_layout.addWidget(self.tops_group, stretch=1)
+        tables_layout.addWidget(self.tops_group, 1, Qt.AlignmentFlag.AlignTop)
 
         content_layout.addLayout(tables_layout)
 

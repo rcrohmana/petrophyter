@@ -272,6 +272,7 @@ class ParametersWindow(QDialog):
         for control in self._controls.values():
             control.refresh_theme()
         self.zone_grid.refresh_theme()
+        self.banner.refresh_theme()
 
     def refresh_uncertainty(self):
         """Show the project's Monte Carlo setup (session load, New Project)."""
@@ -1148,6 +1149,8 @@ class ParametersWindow(QDialog):
 
     def reset_ui(self):
         """Reset the parameter pages to their fresh/initial state."""
+        self.banner.clear()
+        self.banner.clear_history()     # notes of the closed project
         self.curve_mapping_widget.set_available_curves([], None)
         self.curve_mapping_widget.set_details([])
         self.analysis_mode_widget.set_formations([])

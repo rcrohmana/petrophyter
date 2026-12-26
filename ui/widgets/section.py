@@ -9,8 +9,8 @@ are two carriers of it and they are drawn the same:
 Write the title in sentence case; the capitals are added here (QSS has no ``text-transform``).
 """
 
-from PyQt6.QtCore import QSettings, Qt, pyqtSignal
-from PyQt6.QtWidgets import QGroupBox, QLabel, QStyle, QStyleOptionGroupBox
+from PyQt6.QtCore import QEvent, QSettings, Qt, pyqtSignal
+from PyQt6.QtWidgets import QGroupBox, QLabel, QStyle, QStyleOptionGroupBox, QWidget
 
 from themes.tokens import SPACING as SP
 
@@ -34,10 +34,19 @@ def subsection_label(text: str = "") -> QLabel:
 
 FOLDED, OPEN = "\u25B8 ", "\u25BE "         # the mark before the title of a foldable section
 
+# Set by Qt once somebody shows or hides a widget; cleared on the widgets a fold hides, so that
+# a later hide() by their owner can be told apart from the fold.
+_OWNER_SPOKE = Qt.WidgetAttribute.WA_WState_ExplicitShowHide
+
 
 def _settings() -> QSettings:
     return QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
                      "Petrophyter")
+
+
+class _TitleArea(QWidget):
+    """Lies over a foldable title to carry the hand cursor. A class of its own, because the
+    style sheet paints the background of a plain QWidget, which would cover the title."""
 
 
 class SectionBox(QGroupBox):
@@ -50,8 +59,9 @@ class SectionBox(QGroupBox):
     ``set_foldable(key)`` makes the title a switch: a click on it folds the section to its
     title line and a second click opens it. The state is remembered under ``key`` (settings
     ``ui/folded/<key>``), so a section the user does not read stays out of the way. A folded
-    section keeps its widgets (they are clipped, not hidden), so code that fills them is
-    not affected.
+    section keeps its widgets, so code that fills them is not affected, but hides them, so
+    that none can take the focus or a key. They come back when it opens, except those their
+    owner hid.
     """
 
     folded_changed = pyqtSignal(bool)
@@ -61,6 +71,9 @@ class SectionBox(QGroupBox):
         self._plain = self._detail = ""
         self._fold_key = None
         self._folded = False
+        self._min_height, self._max_height = 0, QWIDGETSIZE_MAX     # as the owner asked
+        self._hidden = {}          # child hidden by the fold -> its own "keeps its room" flag
+        self._title_area = None    # carries the hand cursor over a foldable title
         self.setTitle(title)
 
     # ------------------------------------------------------------------ title
@@ -82,6 +95,17 @@ class SectionBox(QGroupBox):
     def detail(self) -> str:
         return self._detail
 
+    # ----------------------------------------------------------------- height
+    def setMinimumHeight(self, height: int) -> None:               # noqa: N802 (Qt name)
+        self._min_height = int(height)
+        if not self._folded:
+            super().setMinimumHeight(self._min_height)
+
+    def setMaximumHeight(self, height: int) -> None:               # noqa: N802 (Qt name)
+        self._max_height = int(height)
+        if not self._folded:
+            super().setMaximumHeight(self._max_height)
+
     # ------------------------------------------------------------------- fold
     def set_foldable(self, key: str, folded: bool = False) -> None:
         """Let the user fold this section; ``folded`` is the state before any choice."""
@@ -91,6 +115,10 @@ class SectionBox(QGroupBox):
             folded = str(stored).lower() in ("true", "1")
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.setToolTip("")
+        if self._title_area is None:
+            # No handler of its own: a click passes on to the section.
+            self._title_area = _TitleArea(self)
+            self._title_area.setCursor(Qt.CursorShape.PointingHandCursor)
         self._apply_fold(bool(folded))
 
     def is_foldable(self) -> bool:
@@ -120,10 +148,68 @@ class SectionBox(QGroupBox):
         self._show_title()
         if folded:
             self.setFixedHeight(self._title_bottom())
+            for child in self.children():
+                self._hide_child(child)
         else:
-            self.setMinimumHeight(0)
-            self.setMaximumHeight(QWIDGETSIZE_MAX)
+            super().setMinimumHeight(self._min_height)
+            super().setMaximumHeight(self._max_height)
+            self._show_children()
+        self._place_title_area()
         self.updateGeometry()
+
+    # -------------------------------------------------------- hidden content
+    def _hide_child(self, child):
+        if not isinstance(child, QWidget) or child is self._title_area or child.isWindow():
+            return                                  # not content
+        child.installEventFilter(self)              # to hide it again if its owner shows it
+        if child.isHidden() and child.testAttribute(_OWNER_SPOKE):
+            return                                  # hidden by its owner
+        if child not in self._hidden:
+            policy = child.sizePolicy()
+            self._hidden[child] = policy.retainSizeWhenHidden()
+            policy.setRetainSizeWhenHidden(True)    # the section keeps its width
+            child.setSizePolicy(policy)
+        child.hide()
+        child.setAttribute(_OWNER_SPOKE, False)
+
+    def _show_children(self):
+        hidden, self._hidden = self._hidden, {}
+        for child in self.children():
+            if isinstance(child, QWidget):
+                child.removeEventFilter(self)
+        for child, retained in hidden.items():
+            try:
+                policy = child.sizePolicy()
+                policy.setRetainSizeWhenHidden(retained)
+                child.setSizePolicy(policy)
+                if not child.testAttribute(_OWNER_SPOKE):
+                    child.show()
+            except RuntimeError:                    # deleted while the section was folded
+                pass
+
+    def eventFilter(self, obj, event):                             # noqa: N802 (Qt name)
+        # The owner shows a child of a folded section: it stays hidden until the section opens.
+        if event.type() == QEvent.Type.ShowToParent and self._folded and obj.parent() is self:
+            self._hide_child(obj)
+        return super().eventFilter(obj, event)
+
+    def _place_title_area(self):
+        if self._title_area is not None:
+            self._title_area.setGeometry(0, 0, self.width(), self._title_bottom())
+            self._title_area.raise_()
+
+    def event(self, event):
+        handled = super().event(event)
+        kind = event.type()
+        if kind == QEvent.Type.ChildPolished and self._folded:
+            self._hide_child(event.child())         # added to a section that is folded
+        elif kind in (QEvent.Type.Polish, QEvent.Type.StyleChange, QEvent.Type.FontChange,
+                      QEvent.Type.Resize) and self._fold_key:
+            # The title has its real height only once the style sheet is applied.
+            if self._folded and self.maximumHeight() != self._title_bottom():
+                self.setFixedHeight(self._title_bottom())
+            self._place_title_area()
+        return handled
 
     def mousePressEvent(self, event):                              # noqa: N802 (Qt name)
         if (self._fold_key and event.button() == Qt.MouseButton.LeftButton

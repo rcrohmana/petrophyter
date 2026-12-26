@@ -136,13 +136,40 @@ def modelled_plugs(core, log_depth, results, values, kind: str) -> pd.DataFrame:
     return full.loc[left_out, [core_col, log_col]].reset_index(drop=True)
 
 
+# Artists drawn in the plot text colour carry this gid, so a theme switch can recolour them.
+CHROME_GID = "chrome-text"
+ONE_TO_ONE_LABEL = "1:1"
+
+
+def recolor_chrome_artists(figure) -> None:
+    """Give the 1:1 line, the modelled-plug markers and the bar counts the current colour."""
+    color = get_plot_chrome()["text"]
+    for ax in figure.axes:
+        for line in ax.lines:
+            if line.get_gid() == CHROME_GID:
+                line.set_color(color)
+        for markers in ax.collections:
+            if markers.get_gid() == CHROME_GID:
+                markers.set_edgecolor(color)
+        for text in ax.texts:
+            if text.get_gid() == CHROME_GID:
+                text.set_color(color)
+        legend = ax.get_legend()
+        if legend is None:
+            continue
+        for handle, text in zip(legend.legend_handles, legend.get_texts()):
+            if text.get_text() == ONE_TO_ONE_LABEL:
+                handle.set_color(color)
+            elif text.get_text() == MODELLED_PLUG_LABEL:
+                handle.set_edgecolor(color)
+
+
 def draw_modelled_plugs(ax, x, y) -> None:
     """Hollow markers and a legend entry for the plugs ``modelled_plugs`` returned."""
     if len(x) == 0:
         return
-    from themes.colors import get_plot_chrome
     ax.scatter(x, y, s=36, facecolors="none", edgecolors=get_plot_chrome()["text"],
-               linewidths=1.0, label=MODELLED_PLUG_LABEL, zorder=3)
+               linewidths=1.0, label=MODELLED_PLUG_LABEL, zorder=3, gid=CHROME_GID)
     ax.legend(fontsize=8, loc="best")
 
 
@@ -606,6 +633,8 @@ class DiagnosticsTab(QWidget):
         sw = of(self.sw_warnings, self.swirr_summary)
         if sw != "warning" and self.sw_checks_model.has_warning():
             sw = "warning"
+        elif sw == "off" and self.sw_stats_model.rowCount():
+            sw = "success"             # saturations computed and nothing to flag
         return {
             "issues": issues,
             "shale": of(self.shale_warnings),
@@ -636,6 +665,8 @@ class DiagnosticsTab(QWidget):
             self.core_perm_depth_plot,
         ):
             plot.refresh_theme()
+            recolor_chrome_artists(plot.figure)
+        self._render_page_states()                  # the status dots on the page tabs
 
     def update_display(self):
         """Update display with analysis results."""
@@ -796,7 +827,7 @@ class DiagnosticsTab(QWidget):
             # Histogram - overlay all available Sw methods (density mode)
             self.sw_hist.figure.clear()
             ax = self.sw_hist.figure.add_subplot(111)
-            ax.set_facecolor(self.sw_hist._axes_color)
+            self.sw_hist._style_axes(ax)
 
             # Resolve colors only for methods present in this result set.
             method_labels = {
@@ -859,6 +890,7 @@ class DiagnosticsTab(QWidget):
                             va="bottom",
                             fontsize=6,
                             color=get_plot_chrome()["text"],
+                            gid=CHROME_GID,
                         )
 
             # Styling
@@ -919,6 +951,8 @@ class DiagnosticsTab(QWidget):
                     y_label="log10(k) [mD]",
                     title="Permeability vs Porosity",
                 )
+            else:
+                self.perm_crossplot.clear()      # nothing of the previous well stays
 
             # Warnings
             warnings = []
@@ -1048,7 +1082,8 @@ class DiagnosticsTab(QWidget):
                                     )
                                     * 1.1,
                                 ]
-                                ax.plot(lims, lims, "k--", alpha=0.5, label="1:1")
+                                ax.plot(lims, lims, "--", color=get_plot_chrome()["text"], alpha=0.5,
+                                        label=ONE_TO_ONE_LABEL, gid=CHROME_GID)
                                 left = modelled_plugs(core, log_depth, results,
                                                       results["PHIE"].values, "phie")
                                 draw_modelled_plugs(ax, left["CORE_POROSITY"], left["LOG_PHIE"])
@@ -1117,7 +1152,8 @@ class DiagnosticsTab(QWidget):
                                         min(core_log.min(), log_log.min()),
                                         max(core_log.max(), log_log.max()),
                                     ]
-                                    ax.plot(lims, lims, "k--", alpha=0.5, label="1:1")
+                                    ax.plot(lims, lims, "--", color=get_plot_chrome()["text"],
+                                            alpha=0.5, label=ONE_TO_ONE_LABEL, gid=CHROME_GID)
                                     left = modelled_plugs(core, log_depth, results,
                                                           results["PERM_TIMUR"].values, "perm")
                                     draw_modelled_plugs(
@@ -1191,7 +1227,7 @@ class DiagnosticsTab(QWidget):
         # ===================================================================
         self.core_phie_depth_plot.figure.clear()
         ax1 = self.core_phie_depth_plot.figure.add_subplot(111)
-        ax1.set_facecolor(self.core_phie_depth_plot._axes_color)
+        self.core_phie_depth_plot._style_axes(ax1)
 
         # Plot log PHIE
         if "PHIE" in results.columns:
@@ -1239,7 +1275,7 @@ class DiagnosticsTab(QWidget):
         # ===================================================================
         self.core_perm_depth_plot.figure.clear()
         ax2 = self.core_perm_depth_plot.figure.add_subplot(111)
-        ax2.set_facecolor(self.core_perm_depth_plot._axes_color)
+        self.core_perm_depth_plot._style_axes(ax2)
 
         # Plot log permeability
         if "PERM_TIMUR" in results.columns:

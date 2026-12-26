@@ -13,6 +13,7 @@ from themes.icon_loader import get_icon
 from themes.helpers import set_status
 
 from .recent_files import recent_files
+from .widgets.section import section_label
 from themes.tokens import SPACING as SP
 
 STEPS = (
@@ -45,10 +46,7 @@ class StartPage(QWidget):
         v.setSpacing(SP["md"])
 
         heading = QLabel("Start a project")
-        font = heading.font()
-        font.setPointSizeF(font.pointSizeF() * 1.4)
-        font.setBold(True)
-        heading.setFont(font)
+        heading.setObjectName("AboutTitle")        # the page title style: 11 pt, 600
         v.addWidget(heading)
         intro = QLabel("No well is loaded. Open LAS files to begin, or load a saved session.")
         intro.setWordWrap(True)
@@ -70,7 +68,7 @@ class StartPage(QWidget):
         v.addLayout(buttons)
 
         v.addSpacing(SP["sm"])
-        self.recent_heading = self._subheading("Recent")
+        self.recent_heading = section_label("Recent")
         v.addWidget(self.recent_heading)
         self._recent_box = QVBoxLayout()
         self._recent_box.setSpacing(SP["xxs"])
@@ -82,7 +80,7 @@ class StartPage(QWidget):
         v.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignLeft)
 
         v.addSpacing(SP["sm"])
-        v.addWidget(self._subheading("Next steps"))
+        v.addWidget(section_label("Next steps"))
         for number, text in enumerate(STEPS, 1):
             step = QLabel(f"{number}.  {text}")
             step.setWordWrap(True)
@@ -95,14 +93,6 @@ class StartPage(QWidget):
         outer.addStretch(2)
         self.refresh()
 
-    @staticmethod
-    def _subheading(text: str) -> QLabel:
-        label = QLabel(text)
-        font = label.font()
-        font.setBold(True)
-        label.setFont(font)
-        return label
-
     def refresh(self):
         """Read the recent files again."""
         for button in self.recent_buttons:
@@ -114,7 +104,9 @@ class StartPage(QWidget):
             found = os.path.isfile(path)
             folder = os.path.basename(os.path.dirname(path)) or os.path.dirname(path)
             label = f"{os.path.basename(path)}  ·  {folder}"
-            button = QPushButton(label if found else f"{label}  (not found)")
+            if not found:
+                label = f"{label}  (not found)"
+            button = QPushButton(label.replace("&", "&&"))     # not a keyboard mnemonic
             button.setProperty("variant", "ghost")
             button.setProperty("icon_name", _KIND_ICON[kind])
             button.setIcon(get_icon(_KIND_ICON[kind]))

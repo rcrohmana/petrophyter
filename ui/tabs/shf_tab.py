@@ -464,7 +464,7 @@ class ShfTab(QWidget):
             "Find the free water level that best reproduces the log Sw with the applied fits, "
             "for the selected row. Nothing is written until Apply contacts.")
         self.accept_button = QPushButton("Apply contacts")
-        self.accept_button.setToolTip("Store these contacts for the well and mark it stale.")
+        self.accept_button.setToolTip("Store these contacts for the well and mark it out of date.")
         row.addWidget(self.estimate_button)
         row.addWidget(self.accept_button)
         row.addStretch(1)
@@ -631,7 +631,8 @@ class ShfTab(QWidget):
         if not fits:
             return at(STEP_FIT, "press Fit, review the curves, then press Apply fit.")
         if ds is None:
-            return STEP_CONTACTS, "Step 3: open a LAS file to set the contacts of a well.", "", ""
+            return (STEP_CONTACTS, "Step 3: open a LAS file to set the contacts of a well.",
+                    "Open LAS File(s)…", "action.open_las")
         if not self._well_has_contact(ds):
             return at(STEP_CONTACTS, f"set the free water level of {name}, then press "
                                      "Apply contacts.")
@@ -1291,10 +1292,15 @@ class ShfTab(QWidget):
             return
         worker = svc.ShfWorker.from_model(self.model, mode, self.model_combo.currentData())
         worker.setAutoDelete(False)          # the tab owns it until a result signal arrives
-        worker.signals.progress.connect(self._on_progress)
-        worker.signals.completed.connect(self._on_completed)
-        worker.signals.error.connect(self._on_error)
-        worker.signals.cancelled.connect(self._on_cancelled)
+        # A signal can already be queued when a fit is dropped, so each one checks its worker.
+        worker.signals.progress.connect(
+            lambda m, p, w=worker: w is self._worker and self._on_progress(m, p))
+        worker.signals.completed.connect(
+            lambda result, w=worker: w is self._worker and self._on_completed(result))
+        worker.signals.error.connect(
+            lambda message, w=worker: w is self._worker and self._on_error(message))
+        worker.signals.cancelled.connect(
+            lambda w=worker: w is self._worker and self._on_cancelled())
         self._worker = worker
         self.progress.setValue(0)
         self.progress.setVisible(True)
@@ -1307,6 +1313,17 @@ class ShfTab(QWidget):
             self._worker.cancel()
             self.cancel_button.setEnabled(False)
             self._set_status("Cancelling...", "muted")
+
+    _abandoned = ()      # dropped fits, kept alive while their threads end
+
+    def abandon_fit(self):
+        """Drop a running fit (New Project, session swap, close): its result is never shown."""
+        worker = self._worker
+        if worker is None:
+            return
+        worker.cancel()
+        self._abandoned = (*self._abandoned, worker)[-8:]
+        self._finish_run()
 
     def _on_progress(self, message, percent):
         self.progress.setValue(int(percent))
@@ -1377,6 +1394,7 @@ class ShfTab(QWidget):
 
     def reset_ui(self):
         """Reset for New Project: drop the proposal and show the empty state."""
+        self.abandon_fit()
         self._proposal = None
         self._estimate = None
         self._estimate_text = ""

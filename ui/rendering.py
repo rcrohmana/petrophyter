@@ -31,6 +31,7 @@ class Probe:
     renderer: str = ""
     version: str = ""
     detail: str = ""          # why, when the kind is not "gpu"
+    usable: bool = True       # False: the log view cannot draw with it, whatever is chosen
 
     def describe(self) -> str:
         if self.kind == "none":
@@ -43,17 +44,20 @@ def classify(renderer: str, version: str) -> Probe:
     """Decide from the renderer name and the version string what kind of OpenGL answered."""
     renderer, version = (renderer or "").strip(), (version or "").strip()
     name = renderer.lower()
-    if any(word in name for word in SOFTWARE_RENDERERS):
-        return Probe("software", renderer, version, "software renderer")
+    if version.startswith("OpenGL ES"):
+        return Probe("software", renderer, version, "OpenGL ES", usable=False)
     numbers = []
     for part in version.split(" ")[0].split(".")[:2]:
         if not part.isdigit():
             break
         numbers.append(int(part))
+    old = len(numbers) == 2 and tuple(numbers) < MIN_VERSION
+    if any(word in name for word in SOFTWARE_RENDERERS):
+        return Probe("software", renderer, version, "software renderer", usable=not old)
     if len(numbers) < 2:
         return Probe("software", renderer, version, "version not recognised")
-    if tuple(numbers) < MIN_VERSION:
-        return Probe("software", renderer, version, "OpenGL older than 2.0")
+    if old:
+        return Probe("software", renderer, version, "OpenGL older than 2.0", usable=False)
     return Probe("gpu", renderer, version)
 
 
@@ -87,8 +91,8 @@ def run_probe() -> Probe:
         import OpenGL.GL as gl
 
         probe = classify(_text(gl.glGetString(gl.GL_RENDERER)), _text(gl.glGetString(gl.GL_VERSION)))
-        if probe.kind == "gpu" and context.isOpenGLES():
-            return Probe("software", probe.renderer, probe.version, "OpenGL ES")
+        if context.isOpenGLES():
+            return Probe("software", probe.renderer, probe.version, "OpenGL ES", usable=False)
         return probe
     except Exception as error:                      # a driver or binding problem
         return Probe("none", detail=type(error).__name__)
@@ -100,9 +104,15 @@ def run_probe() -> Probe:
             pass
 
 
+def forced_choice() -> str:
+    """The choice the environment fixes, or "" (not set, or not a known value)."""
+    value = os.environ.get(ENV, "").strip().lower()
+    return value if value in CHOICES else ""
+
+
 def saved_choice() -> str:
-    forced = os.environ.get(ENV, "").strip().lower()
-    if forced in CHOICES:
+    forced = forced_choice()
+    if forced:
         return forced
     settings = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
                          "Petrophyter")
@@ -129,12 +139,19 @@ class Rendering(QObject):
     def choice(self) -> str:
         return saved_choice()
 
+    def fixed_note(self) -> str:
+        """The sentence to show when the environment fixes the choice, else ""."""
+        forced = forced_choice()
+        return (f"Rendering is set by {ENV}={forced}; the menu choice has no effect."
+                if forced else "")
+
     def set_choice(self, choice: str):
         if choice not in CHOICES:
             raise ValueError(choice)
         before = self.use_gpu()
-        QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
-                  "Petrophyter").setValue(KEY, choice)
+        if not forced_choice():         # else it would only take effect on a later start
+            QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
+                      "Petrophyter").setValue(KEY, choice)
         if choice != SOFTWARE:
             self._failed = ""           # asking again gives the GPU another try
         if self.use_gpu() != before:
@@ -142,13 +159,14 @@ class Rendering(QObject):
 
     def use_gpu(self) -> bool:
         """Automatic uses the GPU when a real one answers. GPU also accepts an OpenGL that
-        runs on the processor. Nothing uses OpenGL when none answers or drawing failed."""
+        runs on the processor. Nothing uses OpenGL when none answers, the one found cannot
+        be used (ES, older than 2.0) or drawing failed."""
         if self._failed:
             return False
-        choice, kind = self.choice(), self.probe().kind
-        if choice == SOFTWARE or kind == "none":
+        choice, probe = self.choice(), self.probe()
+        if choice == SOFTWARE or probe.kind == "none" or not probe.usable:
             return False
-        return kind == "gpu" or choice == GPU
+        return probe.kind == "gpu" or choice == GPU
 
     def fall_back(self, reason: str):
         """An OpenGL error occurred while drawing: software for the rest of the session."""
@@ -161,14 +179,17 @@ class Rendering(QObject):
     def describe(self) -> str:
         """One line for the About dialog and the self-test."""
         probe = self.probe()
+        fixed = f"; set by {ENV}" if forced_choice() else ""
         if self.use_gpu():
-            return f"GPU ({probe.describe()})"
+            return f"GPU ({probe.describe()}{fixed})"
         if self._failed:
-            why = f"after an OpenGL error: {self._failed}"
+            why = f"after an OpenGL error: {self._failed}{fixed}"
         elif self.choice() == SOFTWARE:
-            why = "chosen in View > Rendering" if not os.environ.get(ENV) else f"set by {ENV}"
+            why = f"set by {ENV}" if fixed else "chosen in View > Rendering"
+        elif self.choice() == GPU and not probe.usable:
+            why = f"GPU chosen, but this OpenGL cannot be used: {probe.describe()}{fixed}"
         else:
-            why = probe.describe()
+            why = f"{probe.describe()}{fixed}"
         return f"Software ({why})"
 
 

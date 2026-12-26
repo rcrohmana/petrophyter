@@ -283,6 +283,12 @@ class DeconMixin:
         row.addWidget(self.dec_propose_button)
         self.dec_status_label = note(PROPOSE_HINT)
         row.addWidget(self.dec_status_label, 1)
+        self.dec_mapping_button = QPushButton("Open Curve Mapping")
+        set_variant(self.dec_mapping_button, "link")
+        self.dec_mapping_button.clicked.connect(
+            lambda: self.navigate_requested.emit("params.curves"))
+        self.dec_mapping_button.setVisible(False)
+        row.addWidget(self.dec_mapping_button)
         v.addLayout(row)
         self.dec_sensitivity_intro = note(SENSITIVITY_INTRO)
         self.dec_sensitivity_intro.setToolTip(SENSITIVITY_TIP)
@@ -745,9 +751,12 @@ class DeconMixin:
         self.dec_propose_button.setEnabled(bool(self.model is not None and self.ds is not None
                                                 and reference and mapped
                                                 and not self._dec_running))
-        if self.ds is not None and reference and not mapped and not self._dec_running:
+        no_rt = bool(self.ds is not None and reference and not mapped and not self._dec_running)
+        self.dec_mapping_button.setVisible(no_rt)
+        if no_rt:
             self.dec_status_label.setText(
-                "Propose needs the deep resistivity (RT): map it under Screening > Curves.")
+                "Propose needs the deep resistivity (RT): map it under Parameters > "
+                "Curve Mapping.")
 
     def _dec_has_rt(self) -> bool:
         log = getattr(self.ds, "las_data", None)

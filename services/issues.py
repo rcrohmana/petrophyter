@@ -43,7 +43,8 @@ class Issue:
 
 
 # Where the "Go to" of an issue leads when the run stored no place, or only "diagnostics",
-# for an issue that belongs to a tool or a Parameters page. Read by code, so runs stored by
+# for an issue that belongs to a tool or a Parameters page (the table wins over that coarse
+# target). Read by code, so runs stored by
 # earlier versions get the same links; the stored target is not changed.
 _LINK_BY_CODE = (
     ("SHF_", "tool.shf"),
@@ -71,7 +72,7 @@ def link_target(issue) -> Optional[str]:
     """The place the "Go to" of ``issue`` opens, or None when there is none."""
     code = issue.code or ""
     stored = issue.target
-    if stored and not (stored == "diagnostics" and code.startswith("SHF_")):
+    if stored and stored != "diagnostics":
         return stored
     for prefix, target in _LINK_BY_CODE:
         if code.startswith(prefix):

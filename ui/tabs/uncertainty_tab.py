@@ -26,7 +26,7 @@ from modules.uncertainty import (
     NOT_VARIED, RSH_LAMINATED_NOTE, format_offset, not_varied_text, rw_quality_text,
 )
 from services.uncertainty_service import result_is_stale
-from themes.colors import get_plot_color
+from themes.colors import get_plot_chrome, get_plot_color
 from themes.helpers import set_status
 from ..widgets.plot_widget import PlotWidget
 from ..widgets.reason_line import ReasonLine
@@ -420,7 +420,7 @@ class UncertaintyTab(QWidget):
         vals = vals[np.isfinite(vals)]
         if vals.size == 0:
             ax.text(0.5, 0.5, "No finite values", ha="center", va="center",
-                    transform=ax.transAxes)
+                    transform=ax.transAxes, color=get_plot_chrome()["text"])
             self.plot_hist.refresh()
             return
         ax.hist(vals, bins=30, color=get_plot_color("HCPV"), alpha=0.6)
@@ -438,6 +438,8 @@ class UncertaintyTab(QWidget):
             ax.axvline(det, color=get_plot_color("RT"), ls="--", lw=1.5, label="Deterministic")
             ax.legend(loc="upper right", fontsize=8)
         ax2 = ax.twinx()
+        self.plot_hist._style_axes(ax2)      # the second axis needs the chrome too
+        ax2.grid(False)                      # one grid, the left axis's
         xs = np.sort(vals)
         ax2.step(xs, 100.0 * (xs.size - np.arange(xs.size)) / xs.size, where="post",
                  color=get_plot_color("GROSS_SAND"), lw=1.2)
@@ -457,7 +459,7 @@ class UncertaintyTab(QWidget):
         ax = self.plot_tornado.get_axes()
         if not entries:
             ax.text(0.5, 0.5, "No tornado for this scope", ha="center", va="center",
-                    transform=ax.transAxes)
+                    transform=ax.transAxes, color=get_plot_chrome()["text"])
             self.plot_tornado.refresh()
             self.tornado_view.model().set_dataframe(pd.DataFrame(columns=list(TORNADO_COLUMNS)))
             return

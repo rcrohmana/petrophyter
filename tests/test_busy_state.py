@@ -116,8 +116,9 @@ def test_switching_busy_kind_restores_the_original_tips(window):
 
 def test_multi_file_load_is_busy_until_it_finishes(window, monkeypatch):
     started = []
-    monkeypatch.setattr(window, "_load_pool", type("P", (), {"start": started.append})(),
-                        raising=False)
+    pool = type("P", (), {"start": started.append, "clear": lambda self: None,
+                          "waitForDone": lambda self, ms=-1: True})()   # closing waits for it
+    monkeypatch.setattr(window, "_load_pool", pool, raising=False)
     window._start_multi_load(["a.las", "b.las"])
     assert window._busy == "load"
     assert not window.actions_["open_las"].isEnabled()

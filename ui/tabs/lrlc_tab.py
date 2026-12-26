@@ -129,7 +129,7 @@ class LrlcTab(QWidget):
         self._setup_ui()
         self.pickett_panel = PickettPanel()
         self.buckles_panel = BucklesPanel()
-        self.set_diagnosis_pages(self.pickett_panel, self.buckles_panel)
+        self.set_diagnosis_pages(_scroll(self.pickett_panel), _scroll(self.buckles_panel))
         self.pickett_panel.stale_requested.connect(self.stale_requested.emit)
         self.zones_panel.zone_selected.connect(self.select_zone)
         self.zones_panel.prepare_requested.connect(self._on_prepare_remedy)
@@ -240,6 +240,9 @@ class LrlcTab(QWidget):
         self.scope_zone_combo = QComboBox()
         self.scope_zone_combo.currentIndexChanged.connect(self._on_scope_zone_changed)
         v.addWidget(self.scope_zone_combo)
+        self.scope_reason = ReasonLine()          # why Set here / Inherit are disabled
+        self.scope_reason.link_activated.connect(self._on_guide_link)
+        v.addWidget(self.scope_reason)
 
         section("Screening parameters")
         self.param_widgets = {}
@@ -496,6 +499,16 @@ class LrlcTab(QWidget):
                 return None, None
         return level, zone
 
+    def _scope_reason(self) -> tuple:
+        """``(text, link, target)`` of why the selected scope cannot be written, or blanks."""
+        if self._scope_target()[0] is not None:
+            return "", "", ""
+        if self._ds() is None:
+            return ("Open a LAS file to set values for a well or a zone.",
+                    "Open LAS File(s)…", "action.open_las")
+        return ("No zones yet. Load formation tops to set values for a zone.",
+                "Open Formation Tops…", "action.open_tops")
+
     def _on_set_here(self, key):
         level, zone = self._scope_target()
         if level is None:
@@ -563,6 +576,7 @@ class LrlcTab(QWidget):
         if self._updating:
             return
         if svc.set_setting(self.model, block, key, value):
+            self._count_indicators()
             self._request_stale("project")
 
     # ------------------------------------------------------------ the diagnosis switch
@@ -772,6 +786,7 @@ class LrlcTab(QWidget):
         else:
             changed = svc.set_curve(self.model, ds, role, data)
         if changed:
+            self.curves_group.set_changed_count(len(ds.lrlc_curves or {}))
             self._request_stale("well")
             self._render_elastic()
 
@@ -932,9 +947,11 @@ class LrlcTab(QWidget):
                 w["source"].setText(f"Resolved: {shown} ({src})")
                 w["set"].setEnabled(level is not None)
                 w["inherit"].setEnabled(level is not None)
+            reason = self._scope_reason()
+            self.scope_reason.set_reason(*reason)
             self._render_cutoffs(zone if needs_zone else None)
             self.elastic_section.set_resolved(sources, level is not None,
-                                              bool(needs_zone and zone))
+                                              bool(needs_zone and zone), reason)
         finally:
             self._updating = was
 
@@ -968,17 +985,21 @@ class LrlcTab(QWidget):
             i = self.swirr_combo.findData((lrlc.get("movable") or {}).get("swirr_column"))
             if i >= 0:
                 self.swirr_combo.setCurrentIndex(i)
-            screening, movable = lrlc.get("screening") or {}, lrlc.get("movable") or {}
-            base = LRLC_DEFAULTS
-            changed = sum((
-                screening.get("use_gas_flag") != base["screening"]["use_gas_flag"],
-                screening.get("use_rs") != base["screening"]["use_rs"],
-                movable.get("swirr_column") != base["movable"]["swirr_column"]))
-            self.indicators_fold.set_changed_count(changed)
-            if changed:
+            if self._count_indicators():
                 self.indicators_fold.set_expanded(True)
         finally:
             self._updating = was
+
+    def _count_indicators(self) -> int:
+        """Show in the header of Indicators how many values differ from the defaults."""
+        screening = self._lrlc.get("screening") or {}
+        movable = self._lrlc.get("movable") or {}
+        changed = sum((
+            screening.get("use_gas_flag") != LRLC_DEFAULTS["screening"]["use_gas_flag"],
+            screening.get("use_rs") != LRLC_DEFAULTS["screening"]["use_rs"],
+            movable.get("swirr_column") != LRLC_DEFAULTS["movable"]["swirr_column"]))
+        self.indicators_fold.set_changed_count(changed)
+        return changed
 
     def _auto_curve(self, ds, role):
         try:
@@ -1198,6 +1219,7 @@ class LrlcTab(QWidget):
         self.ts_panel.refresh_theme()
         self.remediation_form.refresh_theme()
         self.validation_panel.refresh_theme()
+        self.methods_panel.refresh_theme()
 
     def reset_ui(self):
         """Reset for New Project: empty selections."""

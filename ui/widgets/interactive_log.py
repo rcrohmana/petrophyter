@@ -226,6 +226,10 @@ class InteractiveLogPlot(QWidget):
         self._depth_span = 0.0
         self._depth_rises = False
         self._lod_state = None  # (buckets, covered low, covered high, span) of what is drawn
+        self._home_x = []  # per track, the X range as drawn (None: it follows the data)
+        self._color_keys = {}  # curve name -> theme colour it is drawn in
+        self._fills = {}  # shaded flag -> (curve item, fill, zero line under the fill)
+        self._resid_zero = None
 
         self._setup_ui()
         self.refresh_theme()
@@ -360,8 +364,12 @@ class InteractiveLogPlot(QWidget):
         self._lod_state = (buckets, covered_low, covered_high, high - low)
         for name, (values, depth) in self._full.items():
             item = self.curve_items.get(name)
-            if item is not None:
-                item.setData(*envelope(values[start:stop], depth[start:stop], buckets))
+            if item is None:
+                continue
+            drawn_values, drawn_depth = envelope(values[start:stop], depth[start:stop], buckets)
+            item.setData(drawn_values, drawn_depth)
+            if name in self._fills:            # the fill's other edge has the same depths
+                self._fills[name][2].setData(np.zeros_like(drawn_depth), drawn_depth)
 
     def refresh_theme(self):
         """Apply theme-aware plot chrome while keeping curve colors stable."""
@@ -401,9 +409,19 @@ class InteractiveLogPlot(QWidget):
             )
         if self.depth_region is not None:
             self.depth_region.setBrush(_selection_brush())
-        for curve_name, curve_item in self.curve_items.items():
-            if curve_name in CURVE_COLORS or curve_name == "RT":
-                curve_item.setPen(_curve_pen(curve_name, curve_name in self._dashed))
+        for curve_name, key in self._color_keys.items():
+            curve_item = self.curve_items.get(curve_name)
+            if curve_item is None:
+                continue
+            color = pg.mkColor(get_plot_color(key))
+            pen = pg.mkPen(curve_item.opts["pen"])         # keeps its width and dashes
+            pen.setColor(color)
+            curve_item.setPen(pen)
+            if curve_name in self._fills:
+                color.setAlpha(90)
+                self._fills[curve_name][1].setBrush(pg.mkBrush(color))
+        if self._resid_zero is not None:
+            self._resid_zero.setPen(pg.mkPen(self._chrome["crosshair"], width=1))
         self._fit_pens()
 
     def _create_tracks(self):
@@ -605,12 +623,16 @@ class InteractiveLogPlot(QWidget):
             pen=pg.mkPen(self._chrome["crosshair"], width=1),
         )
         plot.addItem(zero, ignoreBounds=True)
+        self._resid_zero = zero
         raw = data["SW_SHF_RESID"].values
         label = "Sw − Sw SHF (v/v)"
         pen = _curve_pen("SW_SHF_RESID")
         self.curve_items["SW_SHF_RESID"] = plot.plot(
             raw.astype(float), depth, pen=pen, name=label
         )
+        self._color_keys["SW_SHF_RESID"] = "SW_SHF_RESID"
+        self._full["SW_SHF_RESID"] = (raw.astype(float), np.asarray(depth, dtype=float))
+        self._widths["SW_SHF_RESID"] = pen.widthF()
         plot.setXRange(lo, hi, padding=0)
         self.curves_data["SW_SHF_RESID"] = (depth, raw)
         self.curve_units["SW_SHF_RESID"] = "v/v"
@@ -636,6 +658,9 @@ class InteractiveLogPlot(QWidget):
         # searchsorted-based cursor lookup requires monotonically increasing depth.
         data = data.sort_values("DEPTH", kind="stable")
         self.clear()
+        # A zoom of the last plot is not carried over to the tracks without a fixed X range.
+        for plot in self.plot_widgets:
+            plot.enableAutoRange(axis="x")
 
         depth = data["DEPTH"].values
         self._rt_source = None
@@ -682,6 +707,10 @@ class InteractiveLogPlot(QWidget):
                     ):
                         continue
 
+                key = self._theme_key(curve_name, color)
+                if key is not None:
+                    self._color_keys[curve_name] = key
+
                 raw = data[curve_name].values
                 curve_data = raw.astype(float).copy()
                 dashed = bool(opts.get("dashed"))
@@ -723,11 +752,13 @@ class InteractiveLogPlot(QWidget):
                         shade_vals, depth, pen=pg.mkPen(color, width=1.0)
                     )
                     base_item = pg.PlotCurveItem(np.zeros_like(shade_vals), depth)
+                    fill = pg.FillBetweenItem(curve_item, base_item, brush=pg.mkBrush(qcol))
                     plot.addItem(curve_item)
-                    plot.addItem(
-                        pg.FillBetweenItem(curve_item, base_item, brush=pg.mkBrush(qcol))
-                    )
+                    plot.addItem(fill)
                     self.curve_items[curve_name] = curve_item
+                    self._fills[curve_name] = (curve_item, fill, base_item)
+                    self._full[curve_name] = (shade_vals, np.asarray(depth, dtype=float))
+                    self._widths[curve_name] = 1.0
                     continue
 
                 style = Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine
@@ -780,11 +811,21 @@ class InteractiveLogPlot(QWidget):
                          if self.curve_items[name].getViewBox() is plot.getViewBox()]
                 reach = np.concatenate(reach) if reach else np.array([])
                 reach = reach[np.isfinite(reach)]
+                if track_idx == 0 and not len(reach):
+                    # The first track's auto-range sets the depths of all: frame the well
+                    # even when this track has nothing to draw.
+                    reach = np.array([0.0, 1.0])
                 if len(reach):
                     plot.addItem(_Extent(float(reach.min()), float(reach.max()),
                                          float(finite.min()), float(finite.max())))
         self._fit_pens()
         self._lod_timer.start()
+
+        self._home_x = [
+            None if plot.getViewBox().autoRangeEnabled()[0] is not False
+            else tuple(plot.getViewBox().viewRange()[0])
+            for plot in self.plot_widgets
+        ]
 
         # Auto-range Y only on first track (others are linked)
         if self.plot_widgets:
@@ -792,6 +833,14 @@ class InteractiveLogPlot(QWidget):
             # Disable Y auto-range on linked tracks to prevent conflicts
             for plot in self.plot_widgets[1:]:
                 plot.disableAutoRange(axis="y")
+
+    @staticmethod
+    def _theme_key(name: str, color) -> str:
+        """The theme colour ``color`` is, for a curve ``name``; None for any other colour."""
+        for key in (name, name.removesuffix("_ML"), "SW", "SW_DEFAULT"):
+            if key in PLOT_COLORS and get_plot_color(key) == color:
+                return key
+        return None
 
     def _apply_track_axes(self, plot, axes_used: dict):
         """Give a track's axes real-value ticks and labels (or reset them)."""
@@ -1003,6 +1052,9 @@ class InteractiveLogPlot(QWidget):
             plot.hideAxis("top")
         self.curves_data.clear()
         self.curve_items.clear()
+        self._color_keys.clear()
+        self._fills.clear()
+        self._resid_zero = None
         self._full.clear()
         self._widths.clear()
         self._lod_state = None
@@ -1014,12 +1066,17 @@ class InteractiveLogPlot(QWidget):
         self.clear_formation_tops()
 
     def reset_view(self):
-        """Reset all plots to auto-range."""
-        if not HAS_PYQTGRAPH:
+        """Return every track to its X range as drawn and to the full depth range."""
+        if not HAS_PYQTGRAPH or not self.plot_widgets:
             return
 
-        for plot in self.plot_widgets:
-            plot.enableAutoRange()
+        for plot, x_range in zip(self.plot_widgets, self._home_x):
+            if x_range is None:
+                plot.enableAutoRange(axis="x")
+            else:
+                plot.setXRange(*x_range, padding=0)
+        # Y only on the first track: the others are linked to it.
+        self.plot_widgets[0].enableAutoRange(axis="y")
 
     def set_depth_range(self, top: float, bottom: float):
         """Set the visible depth range."""

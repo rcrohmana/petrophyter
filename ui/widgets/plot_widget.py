@@ -1033,6 +1033,12 @@ class TripleComboPlot(PlotWidget):
         self._last_triple_data = None
         self._last_curve_mapping = None
 
+    def clear(self):
+        """Clear the figure and forget the data, so a theme switch cannot redraw it."""
+        self._last_triple_data = None
+        self._last_curve_mapping = None
+        super().clear()
+
     def refresh_theme(self):
         """Refresh chrome and redraw the active triple-combo curves."""
         self.update_theme_colors()

@@ -8,7 +8,7 @@ hidden; it never closes it again by itself.
 
 from typing import Optional
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from themes.icon_loader import get_icon
@@ -65,6 +65,19 @@ class FoldSection(QWidget):
 
     def refresh_theme(self):
         self._sync()
+
+    def showEvent(self, event):
+        # A section never shown before is not restyled by a theme switch, so look again.
+        super().showEvent(event)
+        self._sync()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        # A theme switch restyles every widget; the chevron is fetched again in the new
+        # colour, so no owner has to remember to call refresh_theme().
+        if (event.type() in (QEvent.Type.StyleChange, QEvent.Type.PaletteChange)
+                and hasattr(self, "body")):
+            self._sync()
 
     # --------------------------------------------------------------- internals
     def _on_toggled(self, on: bool):

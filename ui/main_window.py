@@ -17,8 +17,9 @@ from PyQt6.QtWidgets import (
     QMenu,
     QProgressBar,
     QDialog,
+    QToolButton,
 )
-from PyQt6.QtCore import QEvent, Qt, QSettings, QElapsedTimer, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, QSettings, QElapsedTimer, QThreadPool, QTimer, pyqtSignal
 from datetime import datetime, timezone
 from contextlib import contextmanager
 import functools
@@ -118,6 +119,29 @@ def _failure_message(generic: str, detail=None) -> str:
     """Build a concise user-facing failure message with optional detail."""
     safe_detail = _sanitize_error_detail(detail)
     return f"{generic}:\n{safe_detail}" if safe_detail else generic
+
+
+class _PrimaryToolButton(QToolButton):
+    """A toolbar button on the accent colour: its icon takes the button's text colour, while
+    the menu entry of the same action keeps the usual icon."""
+
+    def __init__(self, icon_name: str, parent=None):
+        super().__init__(parent)
+        self._icon_name = icon_name
+        self.setProperty("variant", "primary")
+
+    def setDefaultAction(self, action):              # noqa: N802 (Qt name)
+        super().setDefaultAction(action)
+        self._recolor()
+
+    def actionEvent(self, event):                    # noqa: N802 (Qt name)
+        super().actionEvent(event)                   # copies the action's icon on a change
+        self._recolor()
+
+    def _recolor(self):
+        from themes.icon_loader import get_icon
+
+        self.setIcon(get_icon(self._icon_name, "text_on_accent"))
 
 
 class _WellIndicator(QWidget):
@@ -451,7 +475,7 @@ class MainWindow(QMainWindow):
         self.export_tab.run_wells_requested.connect(self._on_export_run_wells)
         self.batch_runner.finished.connect(self._return_to_export_tab)
         self.export_service.export_complete.connect(self.export_tab.show_export_success)
-        self.export_service.export_error.connect(self.export_tab.show_export_error)
+        self.export_service.export_error.connect(self._on_export_error)
 
         # Wells
         project = self.model.project
@@ -505,7 +529,11 @@ class MainWindow(QMainWindow):
 
     def _can_open_dropped(self) -> bool:
         action = self.actions_.get("open_las")
-        return action is not None and action.isEnabled()
+        if action is None or not action.isEnabled():    # disabled while loading or restoring
+            return False
+        # The menu stays available during a run, so a drop checks the runners itself.
+        return not (self.batch_runner.is_running() or self.uncertainty_runner.is_running()
+                    or self.ml_tab.service.is_busy())
 
     def dragEnterEvent(self, event):                     # noqa: N802 (Qt name)
         if self._dropped_las_files(event.mimeData()) and self._can_open_dropped():
@@ -540,6 +568,9 @@ class MainWindow(QMainWindow):
         """Open formation tops file dialog."""
         from PyQt6.QtWidgets import QFileDialog
 
+        if not self._require_active_well("formation tops"):
+            return
+
         file, _ = QFileDialog.getOpenFileName(
             self, "Open Formation Tops", "", "Tables (*.txt *.csv *.tsv *.xlsx);;All Files (*)"
         )
@@ -550,6 +581,9 @@ class MainWindow(QMainWindow):
         """Open core data file dialog."""
         from PyQt6.QtWidgets import QFileDialog
 
+        if not self._require_active_well("core data"):
+            return
+
         file, _ = QFileDialog.getOpenFileName(
             self, "Open Core Data", "", "Tables (*.txt *.csv *.tsv *.xlsx);;All Files (*)"
         )
@@ -559,6 +593,9 @@ class MainWindow(QMainWindow):
     def _open_pc_dialog(self):
         """Open capillary pressure data file dialog."""
         from PyQt6.QtWidgets import QFileDialog
+
+        if not self._require_active_well("Pc data"):
+            return
 
         file, _ = QFileDialog.getOpenFileName(
             self, "Open Pc Data", "", "Tables (*.txt *.csv *.tsv *.xlsx);;All Files (*)"
@@ -579,20 +616,8 @@ class MainWindow(QMainWindow):
             if not self._confirm_quit(busy):
                 event.ignore()
                 return
-            # Late results are dropped and queued runnables are discarded. The wells
-            # already running are waited for, up to QUIT_WAIT_MS: a pool destroyed
-            # under a live worker can crash or hang the process on exit.
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            try:
-                self.batch_runner.shutdown(QUIT_WAIT_MS)
-            finally:
-                QApplication.restoreOverrideCursor()
-            self.uncertainty_runner.cancel()
-            self.ml_tab.cancel_task()
-            self.merge_service.thread_pool.clear()
-            if hasattr(self, "_load_pool"):
-                self._load_pool.clear()
-        self._cancel_restore()
+        # Not only when busy: a cancelled run or a fit can still hold a thread.
+        self._stop_workers()
         settings = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team", "Petrophyter")
         settings.setValue("ui/geometry", self.saveGeometry())
         settings.setValue("ui/windowState", self.saveState())
@@ -605,6 +630,42 @@ class MainWindow(QMainWindow):
         settings.setValue("ui/paramsWindowGeometry", self.params_window.saveGeometry())
         self.params_window.close()
         super().closeEvent(event)
+
+    def _stop_workers(self):
+        """Cancel every background task, then wait for the threads that are still running.
+
+        Late results are dropped and queued runnables are discarded. A pool destroyed under a
+        live worker can crash or hang the process on exit. All pools share one limit of
+        QUIT_WAIT_MS, so closing never waits forever.
+        """
+        # The analysis is cancelled by batch_runner.shutdown() below, the first to be waited for.
+        self.uncertainty_runner.cancel()
+        self.ml_tab.cancel_task()
+        self._cancel_restore()
+        self.rock_tab.abandon_fit()
+        self.shf_tab.abandon_fit()
+        # The Rock Typing, Saturation-Height and deconvolution workers use the global pool.
+        pools = [self.merge_service.thread_pool, getattr(self, "_load_pool", None),
+                 self._restore_pool, QThreadPool.globalInstance()]
+        pools = [pool for pool in pools if pool is not None]
+        for pool in pools[:-1]:
+            pool.clear()
+        timer = QElapsedTimer()
+        timer.start()
+
+        def left() -> int:
+            return max(0, QUIT_WAIT_MS - int(timer.elapsed()))
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            ended = [self.batch_runner.shutdown(left()), self.ml_tab.service.wait(left()),
+                     self.uncertainty_runner._pool.waitForDone(left())]
+            ended += [pool.waitForDone(left()) for pool in pools]
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not all(ended):
+            logger.warning("A background task was still running after %s ms at close",
+                           QUIT_WAIT_MS)
 
     def _restore_ui_state(self):
         settings = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team", "Petrophyter")
@@ -674,7 +735,12 @@ class MainWindow(QMainWindow):
         """View > Rendering. The status bar says what is in use, which can differ from what
         was asked (GPU chosen on a PC without OpenGL)."""
         rendering().set_choice(choice)
-        self.statusBar.showMessage(f"Rendering: {rendering().describe()}")
+        # With PETROPHYTER_RENDERING set the choice does not change: the tick goes back to it
+        # and the status bar says why.
+        key = {AUTO: "render_auto", GPU: "render_gpu", SOFTWARE: "render_software"}
+        self.actions_[key[rendering().choice()]].setChecked(True)
+        self.statusBar.showMessage(
+            rendering().fixed_note() or f"Rendering: {rendering().describe()}")
 
     def _on_rendering_fell_back(self, reason: str):
         self.show_banner(
@@ -712,7 +778,8 @@ class MainWindow(QMainWindow):
         self._window_list_actions = []
         ws = self.workspace
         for tool in TOOLS:
-            if not ws.is_open(tool.id):
+            # Behind the start page there is nothing to go to.
+            if ws.start_page_shown() or not ws.is_open(tool.id):
                 continue
             action = QAction(get_icon(tool.icon), tool.title, menu)
             action.setCheckable(True)
@@ -731,12 +798,20 @@ class MainWindow(QMainWindow):
         from PyQt6.QtCore import QUrl
         from PyQt6.QtGui import QDesktopServices
 
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "docs",
-            "user-guide.md",
-        )
-        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        path = self._user_guide_path()
+        if not os.path.isfile(path):
+            self.show_banner("warning", f"User guide not found: {path}")
+        elif not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+            self.show_banner("warning", f"The user guide did not open. Open this file: {path}")
+
+    @staticmethod
+    def _user_guide_path() -> str:
+        """docs/user-guide.md in the source tree, or among the files of a packaged build."""
+        if getattr(sys, "frozen", False):
+            root = sys._MEIPASS        # where the .spec puts its datas
+        else:
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        return os.path.join(root, "docs", "user-guide.md")
 
     def _refresh_window_title(self):
         name = None
@@ -964,7 +1039,7 @@ class MainWindow(QMainWindow):
 
     def _build_toolbar(self):
         from PyQt6.QtCore import QSize
-        from PyQt6.QtWidgets import QToolBar, QToolButton
+        from PyQt6.QtWidgets import QToolBar
 
         toolbar = QToolBar("Main")
         toolbar.setObjectName("MainToolbar")
@@ -982,10 +1057,9 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(params_button)
         self.params_button = params_button
         toolbar.addSeparator()
-        self.run_button = QToolButton()
+        self.run_button = _PrimaryToolButton("play")
         self.run_button.setDefaultAction(self.actions_["run_analysis"])
         self.run_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.run_button.setProperty("variant", "primary")
         toolbar.addWidget(self.run_button)
         self.run_all_button = QToolButton()
         self.run_all_button.setDefaultAction(self.actions_["run_all"])
@@ -1588,7 +1662,8 @@ class MainWindow(QMainWindow):
         self._refresh_import_actions()
         self._refresh_run_action()
         self._note_loaded_las()
-        if hasattr(self, "start_page"):
+        # A session swap empties and refills the project; the start page is set once, after it.
+        if hasattr(self, "start_page") and not self._session_swap:
             self._refresh_start_page()
         run_all = getattr(self, "_run_all_action", None)
         if run_all is not None:
@@ -2240,6 +2315,7 @@ class MainWindow(QMainWindow):
             self.show_banner("warning", "Wait for the machine-learning task to finish before "
                                         "running Monte Carlo.")
             return
+        self.lrlc_tab.remediation_form.flush()     # a change still waiting counts for this run
         self._sync_model_from_ui()
         error = self.uncertainty_runner.start(self.model)
         if error:
@@ -2793,6 +2869,18 @@ class MainWindow(QMainWindow):
         if not report.get("cancelled"):
             self.workspace.open("export")
 
+    def _on_export_error(self, message: str):
+        """The service reports a failure while the write still holds the wait cursor; the
+        cursor is lifted for the dialog and put back for its owner to restore."""
+        waiting = QApplication.overrideCursor() is not None
+        if waiting:
+            QApplication.restoreOverrideCursor()
+        try:
+            self.export_tab.show_export_error(message)
+        finally:
+            if waiting:
+                QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+
     def _on_export_csv(self, file_path: str):
         """Handle CSV export."""
         if self.model.calculated and self.model.results is not None:
@@ -2860,6 +2948,7 @@ class MainWindow(QMainWindow):
         True when the action may go on (saved or discarded); False on Cancel, or when
         the Save was cancelled in its file dialog or failed.
         """
+        self.lrlc_tab.remediation_form.flush()     # a change still waiting is unsaved too
         if not self.model.dirty:
             return True
         verb = {"close": "closing", "load": "loading a session",
@@ -3026,6 +3115,7 @@ class MainWindow(QMainWindow):
         self._session_swap = True
         try:
             self.model.reset()
+            self.banner.clear_history()      # notes of the replaced project
             self.model.set_edit_scope("project")
             self.session_service.apply_session_to_model(self.model, session_data)
             notes = session_level_notes(session_data) + list(notes)
@@ -3044,9 +3134,9 @@ class MainWindow(QMainWindow):
             self._session_swap = False
         self._mark_session_loaded(self._restore_path)
         self._note_recent(self._restore_path, "session")
+        self._refresh_start_page()
         # A project reopens with its windows (a session of v2.0.0 has none: nothing changes).
         self.workspace.apply_layout(session_data.get("workspace_layout"))
-        self._refresh_start_page()
         # Restored wells have no results and need a run.
         self._recompute_stale()
         self.ml_tab.reset_ui()
@@ -3061,6 +3151,7 @@ class MainWindow(QMainWindow):
 
     def _on_new_project(self):
         """Handle new project button click - clear all data and reset to fresh state."""
+        self.lrlc_tab.remediation_form.flush()     # before the dirty check
         if self.model.dirty:
             # The save prompt also carries the "all data will be cleared" sentence.
             if not self._confirm_discard("new"):
@@ -3083,6 +3174,8 @@ class MainWindow(QMainWindow):
         self._discard_uncertainty()
         self.ml_tab.cancel_task()
         self.model.reset()
+        self.banner.clear()
+        self.banner.clear_history()     # notes of the closed project
         self._sync_lrlc_guard_action()
         self._refresh_uncertainty_page()
         self.model.session_path = None
@@ -3099,9 +3192,10 @@ class MainWindow(QMainWindow):
 
         def restore_analysis_mode():
             per_formation = self.model.analysis_mode == "Per-Formation"
-            self.params_window.analysis_mode_widget.per_formation_radio.setChecked(
-                per_formation
-            )
+            mode_widget = self.params_window.analysis_mode_widget
+            # Check the wanted button: unchecking one of an exclusive pair does nothing.
+            (mode_widget.per_formation_radio if per_formation
+             else mode_widget.whole_well_radio).setChecked(True)
             formation_list = self.params_window.analysis_mode_widget.formation_list
             existing = {
                 formation_list.item(index).text()
@@ -3135,6 +3229,7 @@ class MainWindow(QMainWindow):
             self.params_window.sw_models_widget,
             self.params_window.res_params_widget,
             self.params_window.perm_params_widget,
+            self.params_window.temperature_widget,
             self.params_window.swir_params_widget,
             self.params_window.cutoff_params_widget,
             self.params_window.gas_correction_widget,
@@ -3224,8 +3319,30 @@ class MainWindow(QMainWindow):
             ),
             (
                 "permeability",
-                lambda: self.params_window.perm_params_widget.set_params(
-                    self.model.perm_C, self.model.perm_P, self.model.perm_Q
+                lambda: (
+                    self.params_window.perm_params_widget.set_params(
+                        self.model.perm_C, self.model.perm_P, self.model.perm_Q
+                    ),
+                    self.params_window.perm_params_widget.set_perm_choices(
+                        self.model.perm_primary, self.model.rt_log_perm
+                    ),
+                ),
+            ),
+            (
+                "temperature",
+                lambda: (
+                    self.params_window.temperature_widget.set_params(
+                        self.model.temp_correction,
+                        self.model.surface_temp,
+                        self.model.temp_gradient,
+                        self.model.rw_ref_temp,
+                        datum=self.model.temp_datum_depth,
+                        rsh_ref_temp=self.model.rsh_ref_temp,
+                        ws_b_auto=self.model.ws_b_auto,
+                    ),
+                    self.params_window.temperature_widget.set_rsh_manual(
+                        self.model.rsh_mode != "auto"
+                    ),
                 ),
             ),
             (

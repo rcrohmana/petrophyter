@@ -9,6 +9,7 @@ ladder values and the Rt steps) and the service calls of the project and well sw
 asks the owner to mark the wells stale (``stale_requested``). The form never runs the analysis.
 """
 
+import copy
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -39,6 +40,7 @@ from modules.lrlc.guard import blocked_text, resolved_note
 from modules.lrlc.l2 import resolve_basis
 from modules.lrlc.methods import METHOD_TEXT
 from modules.lrlc.thomas_stieber import check_endpoints
+from modules.param_scopes import normalize_zone
 from services.lrlc_service import LrlcService
 from themes.helpers import set_status
 
@@ -264,6 +266,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         self._zones: List[str] = []
         self._loading = False
         self._loaded_for = None
+        self._shown_scope = None        # the "Apply to" a waiting change was made under
         # One write model for the workbench: a change is written a moment after it is made,
         # as on Screening and in the Parameters window. The short wait gathers the changes of
         # one action (a typed number, a proposal that sets several fields) into one write.
@@ -342,7 +345,6 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
                 lay.addStretch(1)
                 self.groups[key] = page
                 area = scroll_area(page)
-                area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
                 self._page_index[key] = self.section_stack.addWidget(area)
         self._building = None
         self.section_list.currentItemChanged.connect(self._on_list_changed)
@@ -580,14 +582,14 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
 
     # ---------------------------------------------------------------- context
     def set_context(self, model, ds, zone: Optional[str] = None, zones=()):
-        self.model = model
-        self.ds = ds
-        self._zones = list(zones)
         new_zone = zone or None
         target = (getattr(ds, "key", None), new_zone)
         moved = self._loaded_for != target
         if moved:
-            self.flush()        # a change still waiting belongs to the well and zone it was made in
+            self.flush()        # before the context changes: the write reads it
+        self.model = model
+        self.ds = ds
+        self._zones = list(zones)
         reload = moved or not self._has_pending()
         dropped = moved and self._loaded_for is not None and self._has_pending()
         old_zone = self.zone
@@ -626,6 +628,8 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
                 values: Optional[dict] = None):
         """Fill the form from a remedy or from values; nothing is written."""
         remedy = remedy or {}
+        if zone != self.zone:
+            self.flush()        # a change still waiting belongs to the zone it was made in
         self._loading = True
         try:
             if zone != self.zone:
@@ -864,7 +868,18 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
 
     # ------------------------------------------------------------------- state
     def _on_scope_changed(self):
+        if self._write_timer.isActive():
+            # The waiting change belongs to the choice it was made under: write it there.
+            chosen = self.scope_combo.currentIndex()
+            self._show_scope(self.scope_combo.findData(self._shown_scope))
+            self.flush()
+            self._show_scope(chosen)
         self._update_state()
+
+    def _show_scope(self, index: int):
+        was = self.scope_combo.blockSignals(True)
+        self.scope_combo.setCurrentIndex(index)
+        self.scope_combo.blockSignals(was)
 
     def _scope_where(self) -> str:
         scope = self.scope_combo.currentData()
@@ -897,7 +912,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
         pending += [SETTING_LABELS[k] for k in sorted(self._settings)]
         if self._dec_edits is not None:
             pending.append(KEY_LABELS["dec_edits"])
-        scope = self.scope_combo.currentData()
+        scope = self._shown_scope = self.scope_combo.currentData()
         self.pending_label.setText(
             ("Not written yet: " + ", ".join(pending) + ". " + SCOPE_NOTE[scope]) if pending
             else "Changes are written as you make them. " + SCOPE_NOTE[scope])
@@ -992,8 +1007,34 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
                 return written + well_written, bool(well_written)
         return LrlcService.apply_remediation(self.model, level, zone, values, self.ds), False
 
+    def _blocked_keys(self, level, zone, values) -> set:
+        """The keys of ``values`` that are invalid on their own, or are part of a pair that
+        breaks a rule of ``LrlcService.apply_remediation`` with the stored values around it."""
+        blocked = {k for k, v in values.items() if not clean_param(k, v)[1]}
+        project, well = copy.deepcopy(self._ladder())
+        trial = project if level == "project" else well
+        for key, value in values.items():
+            if key in blocked:
+                continue
+            where = None if key in WELL_ONLY_KEYS else zone
+            node = (trial.setdefault("zones", {}).setdefault(normalize_zone(where), {})
+                    if where else trial.setdefault("default", {}))
+            node[key] = clean_param(key, value)[0]
+        r = resolve_lrlc(project, well, zone)
+        if not r["s_warn"] < r["s_invalid"]:
+            blocked |= values.keys() & {"s_warn", "s_invalid"}
+        if (r["phi_max"] is not None and r["phi_sh"] is not None
+                and not r["phi_sh"] < r["phi_max"] - 0.02):
+            blocked |= values.keys() & {"phi_max", "phi_sh"}
+        return blocked
+
+    def _is_stored(self, level, zone, key, value) -> bool:
+        where = None if level == "well" and key in WELL_ONLY_KEYS else zone
+        stored = LrlcService._stored_value(self.model, level, where, key, self.ds)
+        return stored == (True, clean_param(key, value)[0])
+
     def _on_apply(self):
-        """Write the waiting changes at the chosen scope. A set that breaks a rule is not
+        """Write the waiting changes at the chosen scope. A value that breaks a rule is not
         written and stays shown, with the rule, until it is corrected."""
         self._write_timer.stop()
         if self.model is None or not self._has_pending() or self._writing:
@@ -1017,34 +1058,42 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
                                    "remove": list(self._dec_edits["remove"])}
         if self._step_toggles:
             values["rt_steps"] = self._target_steps(level, zone)
-        # The ladder values first: a refused set stays pending; the switches are written anyway.
+        # The ladder values first: a refused value stays pending; the rest and the switches are
+        # written anyway. A value that is stored already is neither written nor refused.
         written: List[str] = []
-        refused = False
+        refused = set()
         well_default = False
         if values:
-            written, well_default = self._apply_values(level, zone, values)
-            refused = not written
+            blocked = self._blocked_keys(level, zone, values)
+            allowed = {k: v for k, v in values.items() if k not in blocked}
+            if allowed:
+                written, well_default = self._apply_values(level, zone, allowed)
+            refused = blocked | {k for k, v in allowed.items()
+                                 if not self._is_stored(level, zone, k, v)}
         changed_settings = []
         for name, value in list(self._settings.items()):
             if self._write_setting(name, value, level):
                 changed_settings.append(name)
         self._settings = {}
-        if not refused:
-            self._dirty = set()
+        self._dirty &= refused
+        if "rt_steps" not in refused:
             self._step_toggles = {}
+        if "m_coef" not in refused:
             self._fit_coef = None
+        if "dec_edits" not in refused:
             self._dec_edits = None
-        self._load_values(keep=self._dirty if refused else None)
+        self._load_values(keep=self._dirty)
         self._refresh_info()
         self._update_state()
         wrote = [KEY_LABELS.get(k, k) for k in written] + [SETTING_LABELS[n]
                                                           for n in changed_settings]
-        rule = ("the values are already stored at this scope, or they break a rule (the shale "
-                "porosity must be at least 0.02 below the clean-sand porosity, and the "
-                "sensitivity warning limit below the invalid limit)")
+        rule = ("a value is out of range or breaks a rule (the shale porosity must be at least "
+                "0.02 below the clean-sand porosity, and the sensitivity warning limit below the "
+                "invalid limit)")
         if not wrote:
-            self.result_label.setText(f"Nothing was written: {rule}.")
-            set_status(self.result_label, "warning")
+            self.result_label.setText(f"Nothing was written: {rule}." if refused else "")
+            if refused:
+                set_status(self.result_label, "warning")
             return
         if refused:
             self.result_label.setText(

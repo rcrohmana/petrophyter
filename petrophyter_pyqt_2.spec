@@ -61,6 +61,16 @@ a = Analysis(
     binaries=mpl_binaries + pg_binaries + sk_binaries + lasio_binaries + mkl_binaries,
     datas=[
         ('icons', 'icons'),  # Include icons folder
+        # Help > User Guide: the guide, the pages it links to and their images.
+        ('README.md', '.'),
+        ('docs/user-guide.md', 'docs'),
+        ('docs/installation.md', 'docs'),
+        ('docs/data-formats.md', 'docs'),
+        ('docs/calculation-methods.md', 'docs'),
+        ('docs/visualization-and-export.md', 'docs'),
+        ('docs/session-management.md', 'docs'),
+        ('docs/troubleshooting.md', 'docs'),
+        ('docs/images', 'docs/images'),
     ] + mpl_datas + pg_datas + sk_datas + lasio_datas,
     hiddenimports=[
         # PyQt6 core modules only (what we actually use)

@@ -30,6 +30,7 @@ from services.export_service import (
     default_file_stem, depth_interval_label, export_blockers, las_frame,
     provenance_block, well_label, wells_with_results,
 )
+from ui.widgets.reason_line import ReasonLine
 from ui.widgets.section import SectionBox
 from ui.widgets.tables import style_table
 
@@ -111,6 +112,9 @@ class ExportTab(QWidget):
         self.definitions_btn.setVisible(False)
         download_layout.addWidget(self.definitions_btn, 1, 1)
 
+        self.reason = ReasonLine()       # why the downloads are disabled
+        download_rows.addWidget(self.reason)
+
         content_layout.addWidget(download_group)
 
         # =====================================================================
@@ -186,6 +190,7 @@ class ExportTab(QWidget):
         style_table(self.preview_table, row_numbers=True)
         self.preview_model = PandasTableModel()
         self.preview_table.setModel(self.preview_model)
+        self.preview_table.setVisible(False)       # until there is something to preview
         self.preview_table.setMinimumHeight(400)
         self.preview_table.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded
@@ -234,7 +239,7 @@ class ExportTab(QWidget):
 
     def refresh_theme(self):
         # Icons are cached per theme; re-fetch so they recolor.
-        for button in self.buttons:
+        for button in (*self.buttons, self.definitions_btn):
             button.setIcon(get_icon("download"))
 
     # ---- depth interval (U9) ----
@@ -296,7 +301,17 @@ class ExportTab(QWidget):
         for button in self.buttons:
             button.setEnabled(enabled)
         self.definitions_btn.setVisible(bool((self.model.project.rock_types or {}).get("sets")))
+        self.reason.set_reason("" if enabled else self._disabled_reason())
+        self.placeholder.setVisible(not enabled)
         self._update_status_line(enabled)
+        self._update_scope_note()
+
+    def _disabled_reason(self) -> str:
+        """Why nothing can be downloaded in the current scope."""
+        if self._all_wells_available():
+            return ("This well has not been run. Run the analysis, "
+                    "or choose All wells to export the others.")
+        return "Run the analysis to have results to export."
 
     def _scope_wells(self) -> list:
         project = self.model.project
@@ -537,6 +552,10 @@ class ExportTab(QWidget):
         active = self.model.project.active
         well = f" (well {well_label(active)})" if active is not None else ""
         self.preview_group.setTitle(PREVIEW_TITLE, f"showing {shown:,} of {total:,} rows{well}")
+        self._update_scope_note()
+
+    def _update_scope_note(self):
+        """For all wells, say what the export holds (also when the active well has no results)."""
         if self.export_scope() == "all":
             depth_range = self.depth_range()
             ready = wells_with_results(self.model.project.wells)
@@ -570,9 +589,6 @@ class ExportTab(QWidget):
         self.preview_model.set_dataframe(pd.DataFrame())
         self.preview_table.setVisible(False)
 
-        # Disable export buttons
-        for button in self.buttons:
-            button.setEnabled(False)
-
-        # Show placeholder
-        self.placeholder.setVisible(True)
+        # Buttons, reason line and placeholder follow the scope: "All wells" stays usable
+        # while the active well has no results
+        self._sync_buttons()

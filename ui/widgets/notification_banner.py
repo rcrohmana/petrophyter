@@ -14,7 +14,8 @@ import datetime
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QBoxLayout, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QStyle,
+    QStyleOptionButton, QStylePainter, QVBoxLayout, QWIDGETSIZE_MAX, QWidget,
 )
 
 from themes.icon_loader import get_icon
@@ -27,6 +28,20 @@ CARD_TEXT_MAX_HEIGHT = 132      # a longer text scrolls inside the card
 CARD_SUCCESS_MS = 10000         # a success card leaves by itself; a warning waits to be closed
 _ICON = 16
 _CLOSE = 22
+
+
+class _ElidingButton(QPushButton):
+    """A button that paints a shortened text when it is narrower than its text. ``text()``
+    stays whole."""
+
+    def paintEvent(self, event):                     # noqa: N802 (Qt name)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        room = self.style().subElementRect(
+            QStyle.SubElement.SE_PushButtonContents, option, self).width()
+        option.text = option.fontMetrics.elidedText(
+            option.text, Qt.TextElideMode.ElideRight, room)
+        QStylePainter(self).drawControl(QStyle.ControlElement.CE_PushButton, option)
 
 
 class NotificationBanner(QFrame):
@@ -43,11 +58,13 @@ class NotificationBanner(QFrame):
         self.message_label.setWordWrap(True)
         self._kind = None
         self._on_action = None
-        self.action_btn = QPushButton()
+        self.action_btn = _ElidingButton()
         self.action_btn.setProperty("variant", "ghost")
         self.action_btn.clicked.connect(self._run_action)
         self.action_btn.hide()
         self._history = []            # (time text, kind, message), oldest first
+        self._shown_entry = None      # (kind, message) on screen, the latest or an earlier one
+        self._menu_open = False
         self.history_btn = QPushButton()
         self.history_btn.setProperty("variant", "link")
         self.history_btn.setToolTip("Messages shown before this one")
@@ -100,17 +117,20 @@ class NotificationBanner(QFrame):
         outer.addLayout(top)
         self.button_row = QWidget()
         self.button_row.setObjectName("BannerButtons")
-        row = QHBoxLayout(self.button_row)
+        # A box whose direction changes: the buttons stack when the card is too narrow.
+        row = self._row_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self.button_row)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(SP["sm"])
         row.addStretch(1)
-        row.addWidget(self.history_btn)
-        row.addWidget(self.action_btn)
+        row.addWidget(self.history_btn, 0, Qt.AlignmentFlag.AlignRight)
+        row.addWidget(self.action_btn, 0, Qt.AlignmentFlag.AlignRight)
         outer.addWidget(self.button_row)
         self.button_row.hide()
 
-    def show_message(self, kind: str, message: str, action_text: str = None, on_action=None):
-        """Show ``message``; with ``action_text`` and ``on_action`` also a ghost button."""
+    def show_message(self, kind: str, message: str, action_text: str = None, on_action=None,
+                     record: bool = True):
+        """Show ``message``; with ``action_text`` and ``on_action`` also a ghost button.
+        ``record=False`` shows a message of the history again without adding it."""
         if kind not in _KIND_ICONS:
             raise ValueError(f"banner kind {kind!r} not allowed (errors are modal)")
         self._kind = kind
@@ -124,9 +144,11 @@ class NotificationBanner(QFrame):
         has_action = bool(action_text) and on_action is not None
         self._on_action = on_action if has_action else None
         self.action_btn.setText(action_text if has_action else "")
+        self.action_btn.setToolTip("")
         self.action_btn.setVisible(has_action)
+        self._shown_entry = (kind, message)
         last = self._history[-1] if self._history else None
-        if last is None or (last[1], last[2]) != (kind, message):
+        if record and (last is None or (last[1], last[2]) != (kind, message)):
             now = datetime.datetime.now().strftime("%H:%M")
             self._history = (self._history + [(now, kind, message)])[-HISTORY_LIMIT:]
         earlier = len(self._history) - 1
@@ -157,8 +179,27 @@ class NotificationBanner(QFrame):
             bar = self.message_scroll.verticalScrollBar().sizeHint().width()
             needed = self.message_label.heightForWidth(max(60, text_width - bar))
         self.message_scroll.setFixedHeight(max(_CLOSE, min(needed, CARD_TEXT_MAX_HEIGHT)))
+        self._fit_buttons(int(width) - margins.left() - margins.right())
         self.layout().activate()
         self.setFixedHeight(self.layout().sizeHint().height())
+
+    def _fit_buttons(self, room: int):
+        """Side by side when they fit in ``room``, else one per row. Only an action too long
+        for a row of its own is drawn shortened; its tooltip then holds the whole text."""
+        action = self.action_btn
+        action.setMinimumWidth(0)
+        action.setMaximumWidth(QWIDGETSIZE_MAX)
+        action.setToolTip("")
+        shown = [b for b in (self.history_btn, action) if not b.isHidden()]
+        for button in shown:
+            button.ensurePolished()
+        need = sum(b.sizeHint().width() for b in shown) + SP["sm"] * max(0, len(shown) - 1)
+        self._row_layout.setDirection(QBoxLayout.Direction.TopToBottom if need > room
+                                      else QBoxLayout.Direction.LeftToRight)
+        if action in shown and action.sizeHint().width() > room:
+            action.setFixedWidth(room)
+            action.setToolTip(action.text())
+        self._row_layout.invalidate()
 
     def history(self) -> list:
         """``(time, kind, message)`` of the last messages, oldest first, the shown one last."""
@@ -166,24 +207,38 @@ class NotificationBanner(QFrame):
 
     def clear_history(self):
         self._history = []
+        self._shown_entry = None
         self.history_btn.hide()
 
     def _history_menu(self) -> QMenu:
         menu = QMenu(self)
-        for when, kind, message in reversed(self._history[:-1]):
+        others = list(self._history)
+        for index in range(len(others) - 1, -1, -1):    # the one on screen is not "earlier"
+            if others[index][1:] == self._shown_entry:
+                del others[index]
+                break
+        for when, kind, message in reversed(others):
             first = message.splitlines()[0] if message else ""
             text = first if len(first) <= 110 else first[:107] + "…"
             action = menu.addAction(get_icon(_KIND_ICONS[kind], _KIND_TOKENS[kind]),
                                     f"{when}  {text}")
             action.setToolTip(message)
             action.triggered.connect(
-                lambda _=False, k=kind, m=message: self.show_message(k, m))
+                lambda _=False, k=kind, m=message: self.show_message(k, m, record=False))
         menu.setToolTipsVisible(True)
         return menu
 
     def _show_history(self):
         menu = self._history_menu()
-        menu.exec(self.history_btn.mapToGlobal(self.history_btn.rect().bottomLeft()))
+        # The menu takes the pointer off the card; the card must not leave while it is read.
+        self._menu_open = True
+        self._leave_timer.stop()
+        try:
+            menu.exec(self.history_btn.mapToGlobal(self.history_btn.rect().bottomLeft()))
+        finally:
+            self._menu_open = False
+        if not self.underMouse():
+            self._start_leaving()
 
     def refresh_theme(self):
         self.close_btn.setIcon(get_icon("x"))
@@ -197,10 +252,14 @@ class NotificationBanner(QFrame):
         self._leave_timer.stop()
         super().enterEvent(event)
 
-    def leaveEvent(self, event):
+    def _start_leaving(self):
         if (self.card and self.isVisible() and self._kind == "success"
                 and self._on_action is None):
             self._leave_timer.start()
+
+    def leaveEvent(self, event):
+        if not self._menu_open:
+            self._start_leaving()
         super().leaveEvent(event)
 
     def _run_action(self):

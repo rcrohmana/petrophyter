@@ -36,6 +36,59 @@ level can be estimated.
   leaving the page.
 - **Sw before and after** (LRLC Validation) is taller, fills the gap between the two curves, adds a track
   with the change of Sw, and opens on the interval the corrections changed.
+- **New application icon**: a teal hexagon with the letter P, on the window, the taskbar, the About dialog,
+  the program file and the installer.
+
+Fixes:
+
+- **LRLC Remediation**: a change still waiting to be written goes to the well and zone it was made in when
+  another well or zone is selected at once, and it counts as unsaved for Exit, New Project, Open Session and
+  Run Uncertainty. A value that breaks a rule no longer holds back the valid changes on other pages, and a
+  value put back to what is stored leaves nothing waiting.
+- **Opening a session**: the temperature-correction settings, the primary permeability and the analysis mode
+  of the session are kept (a session from v1.x, or one without wells, took the values on screen instead).
+- **Closing the application** waits, up to 15 s, for every background task that is still running. A Rock
+  Typing or Saturation-Height fit that ends after **New Project** is dropped.
+- **Dropping a LAS file** is refused while an analysis, a Monte Carlo run or a model training is running.
+- **Reset View** of the Interactive log returns every track to its own scale and to the full depth range.
+- **Property Distributions** (Petrophysics) folds to its title and opens at its full height again.
+- **Export**: with **All wells**, the downloads stay available when the active well has no results. A line
+  under the buttons says why they are disabled, and the empty preview table is not shown.
+- **Theme change**: the QC plot of a well that was removed does not come back; in Diagnostics the axes of
+  the Sw histogram and the two core depth plots, the 1:1 lines and the page dots follow the theme; the
+  reference links of the LRLC Methods panel follow it too.
+- **Help → User Guide** in a packaged build: the build now holds the guide, the pages it links to and their
+  images, and a guide that cannot be found or opened is said in a note.
+- **Workspace**: a session without saved window places no longer takes those of the session before it;
+  opening a tool in sub-window view adds its window and leaves the others as they are (their scroll
+  position is kept); tools opened in tabbed view get a place of their own when the view changes to
+  sub-windows; a minimised tool is redrawn when it is restored; a v2.0.0 session no longer opens Data QC;
+  the **Window** menu lists no tools while the start page is shown.
+- **Data Browser**: a right-click on an entry under another well makes that well active first, so the
+  action applies to the well that was clicked; a double-click on a well that is not active works.
+- **Open Formation Tops / Core Data / Capillary Pressure** say that a well is needed before the file
+  dialog opens, not after a file was chosen.
+- **Notes**: the buttons of a card go one under the other when they do not fit; **Earlier (n)** shows an
+  old message without adding it again, and is emptied by New Project and by opening a session.
+- **Run Analysis** on the toolbar: the icon is drawn in the colour of the button's text.
+- **Issue links**: the pyrite, clay (Qv) and invasion notes of the LRLC corrections open their
+  Remediation page. **Rt deconvolution** names Parameters > Curve Mapping for a missing RT, with a link.
+- **Reasons**: **Set here / Inherit** in LRLC Screening and in the elastic settings, and step 3 of
+  Saturation-Height without a well, say what is missing and link to it.
+- **Fold sections**: nothing inside a folded section can be reached with the keyboard; the count of
+  changed values in a fold title is right after every change, and Machine Learning **Advanced** has one.
+- **Rendering**: **GPU** draws in software when the OpenGL found cannot be used (OpenGL ES, or older than
+  2.0), and the status bar says when `PETROPHYTER_RENDERING` sets the choice.
+- **Interactive log**: the Rt curves of the LRLC corrections, the saturation-height residual, the flags and
+  the zone bands follow a theme change; the flags and the residual are thinned for long wells like the
+  other curves; the depth range is framed when the first track has no curve.
+- **Small windows**: the control bar of Log Display and the buttons of Machine Learning take two rows; the
+  Pickett and Buckles panels and the Remediation pages scroll when they do not fit.
+- **Theme change**, further: fold marks, the Definitions button of Export, the value labels of the Summary
+  bar chart, the right axis of the Uncertainty plot and the text of an empty LRLC plot.
+- **Diagnostics**: the Saturation page shows a green dot when nothing warns, and the permeability
+  crossplot is emptied for a well without Timur permeability.
+- **Start page**: the titles follow the type sizes of the application.
 - **Estimate FWL** works after any run of the well. It used to need a run with saturation height on, which
   itself needs a contact. The estimate after such a run is unchanged.
 - **Fix**: in the tabbed view, the tool that takes over a closed tab fills the workspace.

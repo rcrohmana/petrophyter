@@ -79,6 +79,7 @@ class _PlotBase(QWidget):
         self.plot.canvas.installEventFilter(self)
         root.addWidget(self.plot)
         self._args: Optional[tuple] = None
+        self._empty_text = ""
 
     def eventFilter(self, obj, event):
         if event.type() == QEvent.Type.Wheel and forward_wheel_to_scroll(self, event):
@@ -89,8 +90,11 @@ class _PlotBase(QWidget):
         self.plot.update_theme_colors()
         if self._args is not None:
             self._draw(*self._args)
+        elif self._empty_text:
+            self._message(self._empty_text)
 
     def _message(self, text: str):
+        self._empty_text = text
         ax = self.plot.get_axes()
         chrome = get_plot_chrome()
         ax.set_xticks([])
