@@ -2,10 +2,10 @@
 
 # Version History
 
-## Unreleased (after v2.1.0)
+## v2.2.0 (Build 20261226) — Current Release
 
-Not in an installer yet. The calculations are those of v2.1.0, with one change to when the free water
-level can be estimated.
+See the [release notes](releases/v2.2.0.md) for a summary. The calculations are those of v2.1.0, with one
+change to when the free water level can be estimated.
 
 - **Notes as a card**: the notification banner is a small card at the bottom of the Data Browser instead of
   a strip above the workspace, so the tools do not move when a note comes or goes. A success card leaves by
@@ -121,7 +121,7 @@ Fixes:
   itself needs a contact. The estimate after such a run is unchanged.
 - **Fix**: in the tabbed view, the tool that takes over a closed tab fills the workspace.
 
-## v2.1.0 (Build 20261225) — Current Release
+## v2.1.0 (Build 20261225)
 
 See the [release notes](releases/v2.1.0.md) for details. The interface is reworked; the calculations are
 those of v2.0.0, with **one setting changed**: the LRLC screening is part of every run.
