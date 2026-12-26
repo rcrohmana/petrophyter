@@ -96,6 +96,11 @@ Fixes:
 - **Saturation-Height**: the line under **Compute saturation-height Sw on Run** points to step 3 for the
   free water level.
 - **Method texts** write the density unit as g/cc, as the rest of the application does.
+- **Interactive log, narrow tracks**: the scale labels above a track no longer run into each other (every
+  second or third value is labelled; the tick marks and grid lines all stay), and a legend label that
+  does not fit its track is shortened, first without the unit and then with an ellipsis. Its tooltip gives
+  the whole name, and the whole label comes back when the track is wide enough.
+- **Data Browser**: **LAS files** has no green dot for a well that has no file.
 - **Documentation**: the design notes and the user guide no longer describe the Apply and Discard buttons
   of LRLC Remediation, the Merge dialog, foldable Diagnostics sections or the old model status words; the
   icon table lists all 54 icons.

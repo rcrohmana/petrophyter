@@ -77,7 +77,7 @@ In Sub-window View, **Tile** lays the open windows out in rows that fill the wor
 
 One well is active for all tools, whichever view is used.
 
-![Sub-window View: Petrophysics above Log Display, tiled](images/petrophyter-tool-windows.png)
+![Sub-window View: Petrophysics above Log Display, tiled, with three wells in the Data Browser](images/petrophyter-tool-windows.png)
 
 **The layout is remembered.** The view, the tools that are open, the open tool and the position and size of each window are kept when Petrophyter closes and come back at the next start. They are also saved in the session file, so a project reopens with its windows; a session saved by an earlier version has no layout and leaves the windows as they are.
 
@@ -404,7 +404,7 @@ Both engines draw the same tracks on the same ranges: GR (0–150 API) with Vsh 
 
 A long well is drawn with only as many points as the track has pixel rows (the lowest and highest value of the samples that share a row), and only near the visible depths, so a well of 100 000 samples moves as easily as a short one. Zoomed in, every sample is drawn. The readout under the pointer always reads the full curve.
 
-In the Interactive engine every track has axes with real values and units (for example **GR (API)** and **RT (ohm.m, log)**) and a legend. The readout under the log lists every curve at the cursor depth with its unit and wraps instead of cutting off. **Reset View** returns every track to its automatic range after you have zoomed or panned.
+In the Interactive engine every track has axes with real values and units (for example **GR (API)** and **RT (ohm.m, log)**) and a legend. In a narrow track not every value of the scale is labelled, and a legend label that does not fit is shortened (point at it for the whole name); both come back when the track is wider. The readout under the log lists every curve at the cursor depth with its unit and wraps instead of cutting off. **Reset View** returns every track to its automatic range after you have zoomed or panned.
 
 Below the log, the **Crossplots** section shows a neutron-density crossplot and a porosity-permeability crossplot. It is open from the start; a click on its title folds it, and the choice is remembered. Use its depth filter and **Update Crossplots**, or leave **Sync with Log Depth** checked to follow the log's depth range: zooming or panning either engine, or dragging the depth region in the Interactive engine, moves the crossplots to the same interval a moment after the last change.
 

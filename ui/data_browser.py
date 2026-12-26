@@ -328,7 +328,9 @@ class DataBrowserPanel(QWidget):
             las_info = f"{n} files merged"
         else:
             las_info = f"{n} file" + ("" if n == 1 else "s")
-        las = self._row("LAS files", las_info, "lasgrp", "file-text", dot="success", group=True)
+        # A well that was not read from a file (a test or demo well) has none: no green dot.
+        las = self._row("LAS files", las_info, "lasgrp", "file-text",
+                        dot="success" if n else "off", group=True)
         if ds.merged:
             rows = len(data) if data is not None else 0
             las[0].appendRow(self._row(

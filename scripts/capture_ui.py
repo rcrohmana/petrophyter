@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PyQt6.QtCore import QEventLoop, QSettings, QTimer
+from PyQt6.QtCore import QEventLoop, QLocale, QSettings, QTimer
 from PyQt6.QtWidgets import QApplication
 
 
@@ -70,6 +70,11 @@ def main():
     QSettings.setPath(
         QSettings.Format.IniFormat, QSettings.Scope.UserScope, tempfile.mkdtemp()
     )
+
+    # Numbers as in the application (main.py), whatever the locale of this PC.
+    locale = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
+    locale.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
+    QLocale.setDefault(locale)
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")

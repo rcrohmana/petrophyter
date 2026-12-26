@@ -8,6 +8,7 @@ import time
 import numpy as np
 import pandas as pd
 from PyQt6.QtWidgets import (
+    QApplication,
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
@@ -18,7 +19,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
 )
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QPen
+from PyQt6.QtGui import QBrush, QColor, QFontMetricsF, QPen
 
 from themes.colors import get_plot_chrome, get_plot_color, get_rock_type_color
 from themes.helpers import set_status
@@ -101,14 +102,40 @@ if HAS_PYQTGRAPH:
         normal axis.
         """
 
+        TICK_GAP = 6     # px kept free between two tick labels
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self._real_ticks = None
+            self._labelled = None       # positions that get a label (None: all of them)
 
         def set_real_ticks(self, ticks):
-            self._real_ticks = list(ticks) if ticks else None
+            self._real_ticks = sorted(ticks) if ticks else None
+            self._labelled = None
             self.picture = None
             self.update()
+
+        def labelled_ticks(self):
+            """The positions whose label is drawn at the present width."""
+            if self._labelled is None:
+                return [p for p, _ in self.real_ticks()]
+            return sorted(self._labelled)
+
+        def _spaced(self, ticks, span, size):
+            """The positions that get a label: every n-th tick, n the smallest for which two
+            neighbouring labels do not touch (0.1, 10, 1000 on a narrow log track). The tick
+            marks and the grid lines all stay."""
+            if self.orientation not in ("top", "bottom") or span <= 0 or size <= 0:
+                return None
+            metrics = QFontMetricsF(self.style.get("tickFont") or QApplication.font())
+            widths = [metrics.horizontalAdvance(text) for _, text in ticks]
+            for step in range(1, len(ticks) + 1):
+                kept = range(0, len(ticks), step)
+                if all((ticks[b][0] - ticks[a][0]) * size / span
+                       >= (widths[a] + widths[b]) / 2 + self.TICK_GAP
+                       for a, b in zip(kept, kept[1:])):
+                    return {ticks[i][0] for i in kept}
+            return None
 
         def real_ticks(self):
             return list(self._real_ticks) if self._real_ticks else []
@@ -118,7 +145,9 @@ if HAS_PYQTGRAPH:
                 return super().tickValues(minVal, maxVal, size)
             lo, hi = min(minVal, maxVal), max(minVal, maxVal)
             eps = 1e-9
-            return [(1.0, [p for p, _ in self._real_ticks if lo - eps <= p <= hi + eps])]
+            shown = [(p, text) for p, text in self._real_ticks if lo - eps <= p <= hi + eps]
+            self._labelled = self._spaced(shown, hi - lo, size)
+            return [(1.0, [p for p, _ in shown])]
 
         def tickStrings(self, values, scale, spacing):
             if self._real_ticks is None:
@@ -128,7 +157,8 @@ if HAS_PYQTGRAPH:
                 text = ""
                 for pos, label in self._real_ticks:
                     if abs(pos - v) < 1e-6:
-                        text = label
+                        if self._labelled is None or pos in self._labelled:
+                            text = label
                         break
                 labels.append(text)
             return labels
@@ -263,6 +293,10 @@ class InteractiveLogPlot(QWidget):
         # =====================================================================
         self.graphics_layout = pg.GraphicsLayoutWidget()
         self._gpu = False
+        self._legend_timer = QTimer(self)       # legends are fitted once a resize has ended
+        self._legend_timer.setSingleShot(True)
+        self._legend_timer.setInterval(60)
+        self._legend_timer.timeout.connect(self._fit_legends)
         self._lod_timer = QTimer(self)
         self._lod_timer.setSingleShot(True)
         self._lod_timer.setInterval(0)
@@ -317,6 +351,55 @@ class InteractiveLogPlot(QWidget):
         self.graphics_layout.setAntialiasing(gpu)
         self._fit_pens()
         self.graphics_layout.viewport().update()
+
+    LEGEND_MARGIN = 8    # px kept free beside a legend inside its track
+
+    def _on_track_resized(self, *_):
+        self._legend_timer.start()
+
+    def _fit_legends(self):
+        """Shorten the legend labels that are wider than their track: first without the unit,
+        then cut with an ellipsis. The whole label stays in the tooltip, and comes back when
+        the track is wide enough."""
+        if not HAS_PYQTGRAPH or not self.isVisible():
+            return          # a widget that is not shown has no track widths yet
+        for plot in self.plot_widgets:
+            legend = getattr(plot, "legend", None)
+            if legend is None or not legend.items:
+                continue
+            labels = [label for _sample, label in legend.items]
+            for label in labels:
+                if getattr(label, "full_text", None) is None:
+                    label.full_text = label.text
+                    label.setToolTip(label.text)
+                if label.text != label.full_text:
+                    label.setText(label.full_text)
+
+            def text_width(label):
+                return label.item.boundingRect().width()
+
+            def shrink():
+                # A legend keeps the width it had: take it down to what its rows need now.
+                legend.layout.invalidate()
+                legend.resize(1, 1)
+                legend.layout.activate()
+                legend.updateSize()
+
+            shrink()
+            # What the legend needs beside its widest label: the sample, margins, spacing.
+            frame = legend.boundingRect().width() - max(text_width(label) for label in labels)
+            # In a track with no room at all the labels go down to one letter.
+            room = plot.getViewBox().width() - self.LEGEND_MARGIN - max(frame, 0.0)
+            for label in labels:
+                if text_width(label) <= room:
+                    continue
+                base = label.full_text.split(" (")[0]
+                label.setText(base)
+                keep = len(base)
+                while text_width(label) > room and keep > 1:
+                    keep -= 1
+                    label.setText(base[:keep] + "…")
+            shrink()
 
     def _fit_pens(self):
         """Curve lines for the drawing mode: as specified and smooth on the GPU; one pixel
@@ -446,6 +529,9 @@ class InteractiveLogPlot(QWidget):
             )
             plot.hideAxis("top")
             plot.addLegend(offset=(4, 4))
+            # A bound method, not a lambda: a lambda that holds this widget would keep it and
+            # its tracks alive in a cycle.
+            plot.getViewBox().sigResized.connect(self._on_track_resized)
 
             # Configure plot
             plot.setTitle(
@@ -819,6 +905,8 @@ class InteractiveLogPlot(QWidget):
                                          float(finite.min()), float(finite.max())))
         self._fit_pens()
         self._lod_timer.start()
+        self._fit_legends()
+        self._legend_timer.start()      # again once the tracks have their width
 
         self._home_x = [
             None if plot.getViewBox().autoRangeEnabled()[0] is not False
