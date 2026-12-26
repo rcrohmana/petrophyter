@@ -30,6 +30,11 @@ _ICON = 16
 _CLOSE = 22
 
 
+def _literal(text: str) -> str:
+    """``text`` for a button or menu entry, where a single ``&`` marks a mnemonic."""
+    return text.replace("&", "&&")
+
+
 class _ElidingButton(QPushButton):
     """A button that paints a shortened text when it is narrower than its text. ``text()``
     stays whole."""
@@ -39,8 +44,9 @@ class _ElidingButton(QPushButton):
         self.initStyleOption(option)
         room = self.style().subElementRect(
             QStyle.SubElement.SE_PushButtonContents, option, self).width()
-        option.text = option.fontMetrics.elidedText(
-            option.text, Qt.TextElideMode.ElideRight, room)
+        # Shortened as it reads, then escaped again: a cut cannot split a "&&".
+        option.text = _literal(option.fontMetrics.elidedText(
+            option.text.replace("&&", "&"), Qt.TextElideMode.ElideRight, room))
         QStylePainter(self).drawControl(QStyle.ControlElement.CE_PushButton, option)
 
 
@@ -58,6 +64,7 @@ class NotificationBanner(QFrame):
         self.message_label.setWordWrap(True)
         self._kind = None
         self._on_action = None
+        self._action_text = ""
         self.action_btn = _ElidingButton()
         self.action_btn.setProperty("variant", "ghost")
         self.action_btn.clicked.connect(self._run_action)
@@ -143,7 +150,8 @@ class NotificationBanner(QFrame):
         self.message_label.setText(message)
         has_action = bool(action_text) and on_action is not None
         self._on_action = on_action if has_action else None
-        self.action_btn.setText(action_text if has_action else "")
+        self._action_text = action_text if has_action else ""
+        self.action_btn.setText(_literal(self._action_text))
         self.action_btn.setToolTip("")
         self.action_btn.setVisible(has_action)
         self._shown_entry = (kind, message)
@@ -198,7 +206,7 @@ class NotificationBanner(QFrame):
                                       else QBoxLayout.Direction.LeftToRight)
         if action in shown and action.sizeHint().width() > room:
             action.setFixedWidth(room)
-            action.setToolTip(action.text())
+            action.setToolTip(self._action_text)
         self._row_layout.invalidate()
 
     def history(self) -> list:
@@ -221,7 +229,7 @@ class NotificationBanner(QFrame):
             first = message.splitlines()[0] if message else ""
             text = first if len(first) <= 110 else first[:107] + "…"
             action = menu.addAction(get_icon(_KIND_ICONS[kind], _KIND_TOKENS[kind]),
-                                    f"{when}  {text}")
+                                    _literal(f"{when}  {text}"))
             action.setToolTip(message)
             action.triggered.connect(
                 lambda _=False, k=kind, m=message: self.show_message(k, m, record=False))

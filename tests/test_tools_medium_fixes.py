@@ -13,7 +13,7 @@ from services.issues import Issue, link_target
 from tests.test_multiwell_outputs import _well
 from tests.test_uncertainty_ui import _fake_result, _well as _unc_well
 from themes import ThemeManager
-from themes.colors import get_plot_chrome
+from themes.colors import get_current_theme, get_plot_chrome
 from themes.icon_loader import get_icon
 from ui.main_window import MainWindow
 from ui.tabs.diagnostics_tab import DiagnosticsTab
@@ -37,10 +37,13 @@ def no_modal_dialogs(monkeypatch):
 
 @pytest.fixture
 def theme(qapp, tmp_path):
+    name, sheet, palette = get_current_theme(), qapp.styleSheet(), qapp.palette()
     manager = ThemeManager(qapp, str(tmp_path))
     manager.set_theme("light")
     yield manager
-    manager.set_theme("light")
+    manager.set_theme(name)
+    qapp.setPalette(palette)
+    qapp.setStyleSheet(sheet)
 
 
 @pytest.fixture

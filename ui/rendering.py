@@ -100,6 +100,8 @@ def run_probe() -> Probe:
         try:
             if context is not None:
                 context.doneCurrent()
+            if surface is not None:
+                surface.destroy()       # after the context has let go of it
         except Exception:
             pass
 
@@ -148,10 +150,11 @@ class Rendering(QObject):
     def set_choice(self, choice: str):
         if choice not in CHOICES:
             raise ValueError(choice)
+        if forced_choice():
+            return          # the menu has no effect: nothing is saved, tried again or signalled
         before = self.use_gpu()
-        if not forced_choice():         # else it would only take effect on a later start
-            QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
-                      "Petrophyter").setValue(KEY, choice)
+        QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope, "Petrophyter Team",
+                  "Petrophyter").setValue(KEY, choice)
         if choice != SOFTWARE:
             self._failed = ""           # asking again gives the GPU another try
         if self.use_gpu() != before:

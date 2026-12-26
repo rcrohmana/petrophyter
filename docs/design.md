@@ -186,9 +186,12 @@ Two ways to fold, by what is folded:
   settings; Rock Typing: Settings; Machine Learning: Advanced).
 - **Sections of a report**: `SectionBox.set_foldable(key)`. A click on the title folds the
   section to its title line (mark before the title: right when folded, down when open);
-  the state is kept in the settings under `ui/folded/<key>`. The body is clipped, not
-  hidden, so code that fills it is not affected (every section of Data QC,
-  Petrophysics and Summary).
+  the state is kept in the settings under `ui/folded/<key>`. A folded section keeps its
+  widgets, so code that fills them is not affected, but hides them, so that none takes the
+  focus or a key; they keep their room, so the section keeps its width, and they come back
+  when it opens, except those their owner hid (every section of Data QC, Petrophysics and
+  Summary, and Crossplots in Log Display, which is open at first and is not redrawn while
+  folded).
 - **Subjects of a report, one page each**: where the sections of a report are read one
   at a time and each has a verdict, they are the tabs of one `QTabWidget` in the order of
   the work, not a long page. Diagnostics is the model (`PAGES` in
@@ -200,8 +203,8 @@ Two ways to fold, by what is folded:
 
 **The primary action is in view.** At the minimum size of its window
 (`Tool.min_size`), the primary action of a tool is seen without scrolling: the action
-comes before the settings it depends on least (Saturation-Height: Fit before the fold
-sections), or stays below a scrolling column (Machine Learning: the checks and Train), and
+comes before the settings it depends on least (Saturation-Height: the step **Fit curves**
+has only the four fit settings above **Fit**), or stays below a scrolling column (Machine Learning: the checks and Train), and
 the actions are laid two to a row instead of scrolling sideways (Export).
 
 ### 4.5 Info strip (`ui/widgets/info_strip.py`)

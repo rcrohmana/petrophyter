@@ -63,7 +63,7 @@ def test_tick_labels_of_a_narrow_track_do_not_touch(qtbot):
     assert axis.labelled_ticks() == [p for p, _ in narrow]
 
 
-def test_a_left_axis_keeps_every_label():
+def test_a_left_axis_keeps_every_label(qapp):
     pytest.importorskip("pyqtgraph")
     from ui.widgets.interactive_log import RealValueAxis
 

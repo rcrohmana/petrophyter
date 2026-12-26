@@ -101,6 +101,19 @@ Fixes:
   does not fit its track is shortened, first without the unit and then with an ellipsis. Its tooltip gives
   the whole name, and the whole label comes back when the track is wide enough.
 - **Data Browser**: **LAS files** has no green dot for a well that has no file.
+- **Remove Well** waits while files load, a session is restored, or an analysis, Monte Carlo or
+  machine-learning task runs; a note says what to wait for.
+- **Notes**: an "&" in a note's button or in the **Earlier** list is shown as typed; the list of earlier
+  notes is emptied when the last well is removed.
+- **Open Formation Tops** and **Open Core Data** close the file before any message or the multi-well
+  import opens.
+- **Rendering**: with `PETROPHYTER_RENDERING` set, a choice in **View → Rendering** no longer makes the
+  log view try the GPU again after it had fallen back to software.
+- **Log Display**: legends drawn while the Interactive log was hidden are fitted when it is shown; the
+  Classic log takes the new theme's zone colours at once.
+- **LRLC**: New Project forgets the end-point note and the link back to the method; a thin-bed proposal
+  that is still waiting or arrives after the well, zone or project changed is dropped.
+- **Saturation-Height**: dropping a fit gives the **Fit** and **Cancel** buttons back their state.
 - **Documentation**: the design notes and the user guide no longer describe the Apply and Discard buttons
   of LRLC Remediation, the Merge dialog, foldable Diagnostics sections or the old model status words; the
   icon table lists all 54 icons.

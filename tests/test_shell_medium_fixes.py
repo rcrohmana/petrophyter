@@ -352,6 +352,8 @@ def test_the_parameters_note_follows_the_theme(window, monkeypatch):
     monkeypatch.setattr(window.params_window.banner, "refresh_theme", lambda: called.append(1))
     window.params_window.refresh_theme()
     assert called == [1]
+    window._handle_theme_change(get_current_theme())     # View > Theme reaches the note
+    assert called == [1, 1]
 
 
 # ---- 2.5.1 the Data Browser -----------------------------------------------------------------

@@ -644,6 +644,9 @@ class MainWindow(QMainWindow):
         self._cancel_restore()
         self.rock_tab.abandon_fit()
         self.shf_tab.abandon_fit()
+        cancel_lrlc = getattr(self.lrlc_tab, "cancel_workers", None)
+        if cancel_lrlc is not None:
+            cancel_lrlc()
         # The Rock Typing, Saturation-Height and deconvolution workers use the global pool.
         pools = [self.merge_service.thread_pool, getattr(self, "_load_pool", None),
                  self._restore_pool, QThreadPool.globalInstance()]
@@ -1693,6 +1696,10 @@ class MainWindow(QMainWindow):
         ds = self.model.project.get(key)
         if ds is None:
             return
+        blocked = self._remove_blocked_reason()
+        if blocked:
+            self.show_banner("warning", blocked)
+            return
         reply = QMessageBox.question(
             self,
             "Remove Well",
@@ -1703,6 +1710,18 @@ class MainWindow(QMainWindow):
         )
         if reply == QMessageBox.StandardButton.Yes:
             self.model.project.remove_well(key)
+
+    def _remove_blocked_reason(self) -> str:
+        """Why a well cannot leave the project now; "" when it can. A load, a restore or a
+        running task still works on the wells."""
+        if self._busy:
+            return self._BUSY_TIPS[self._busy]
+        for running, task in ((self.batch_runner.is_running(), "the analysis"),
+                              (self.uncertainty_runner.is_running(), "Monte Carlo"),
+                              (self.ml_tab.service.is_busy(), "the machine-learning task")):
+            if running:
+                return f"Wait for {task} to finish before removing a well."
+        return ""
 
     def _on_active_well_changed(self, key: str):
         if self._bulk_loading:
@@ -1849,6 +1868,7 @@ class MainWindow(QMainWindow):
         """Fresh-state UI: no well is active."""
         self._sync_lrlc_guard_action()
         self.banner.clear()
+        self.banner.clear_history()     # notes of the wells that are gone
         self.update_qc_chip(None)
         self.stale_label.setVisible(False)
         self.data_browser.set_results_stale(False)
@@ -1895,44 +1915,44 @@ class MainWindow(QMainWindow):
             with open(file_path, "rb") as f:
                 with _wait_cursor():
                     read = tops.read_tops_from_buffer(f)
-                if read:
-                    if tops.well_column:
-                        self._import_multi_well("tops", file_path)
-                        return
-                    # convert_to_feet() only converts when the unit was detected
-                    # as meters; feet/undetected files are left unchanged.
-                    tops.convert_to_feet()
-                    bounds = self._log_depth_range()
-                    if bounds is not None:
-                        extend_last_bottom(tops, bounds[1])
-                    active = self.model.active_well
-                    active.tops_path = file_path
-                    active.tops_import = None
-                    active.tops_sha256 = fingerprint_file(file_path)[0]
-                    self.model.formation_tops = tops
+            if read:
+                if tops.well_column:
+                    self._import_multi_well("tops", file_path)
+                    return
+                # convert_to_feet() only converts when the unit was detected
+                # as meters; feet/undetected files are left unchanged.
+                tops.convert_to_feet()
+                bounds = self._log_depth_range()
+                if bounds is not None:
+                    extend_last_bottom(tops, bounds[1])
+                active = self.model.active_well
+                active.tops_path = file_path
+                active.tops_import = None
+                active.tops_sha256 = fingerprint_file(file_path)[0]
+                self.model.formation_tops = tops
 
-                    self.params_window.update_formations_list(tops.get_formation_list())
+                self.params_window.update_formations_list(tops.get_formation_list())
 
-                    self.statusBar.showMessage(
-                        f"Loaded {len(tops.formations)} formations"
-                    )
+                self.statusBar.showMessage(
+                    f"Loaded {len(tops.formations)} formations"
+                )
 
-                    self._show_load_notes(tops)
+                self._show_load_notes(tops)
 
-                    # Update QC tab
-                    self.qc_tab.update_display()
-                else:
-                    detail = getattr(tops, "last_error", None)
-                    logger.error(
-                        "Failed to parse formation tops file %s: %s",
-                        file_path,
-                        detail,
-                    )
-                    QMessageBox.warning(
-                        self,
-                        "Warning",
-                        _failure_message("Failed to parse formation tops file", detail),
-                    )
+                # Update QC tab
+                self.qc_tab.update_display()
+            else:
+                detail = getattr(tops, "last_error", None)
+                logger.error(
+                    "Failed to parse formation tops file %s: %s",
+                    file_path,
+                    detail,
+                )
+                QMessageBox.warning(
+                    self,
+                    "Warning",
+                    _failure_message("Failed to parse formation tops file", detail),
+                )
 
         except Exception as e:
             logger.exception("Unexpected failure loading formation tops %s", file_path)
@@ -1956,30 +1976,30 @@ class MainWindow(QMainWindow):
             with open(file_path, "rb") as f:
                 with _wait_cursor():
                     read = handler.read_core_from_buffer(f, depth_unit=depth_unit)
-                if read:
-                    if handler.well_col:
-                        self._import_multi_well("core", file_path)
-                        return
-                    active = self.model.active_well
-                    active.core_path = file_path
-                    active.core_depth_unit = depth_unit
-                    active.core_import = None
-                    active.core_sha256 = fingerprint_file(file_path)[0]
-                    self.model.core_data = handler
-                    self.params_window.set_core_available(True)
-                    self._refresh_core_actions()
+            if read:
+                if handler.well_col:
+                    self._import_multi_well("core", file_path)
+                    return
+                active = self.model.active_well
+                active.core_path = file_path
+                active.core_depth_unit = depth_unit
+                active.core_import = None
+                active.core_sha256 = fingerprint_file(file_path)[0]
+                self.model.core_data = handler
+                self.params_window.set_core_available(True)
+                self._refresh_core_actions()
 
-                    summary = handler.get_summary()
+                summary = handler.get_summary()
 
-                    self.statusBar.showMessage(
-                        f"Loaded {summary['n_samples']} core samples"
-                    )
+                self.statusBar.showMessage(
+                    f"Loaded {summary['n_samples']} core samples"
+                )
 
-                    self._show_load_notes(handler)
-                else:
-                    QMessageBox.warning(
-                        self, "Warning", "Failed to parse core data file"
-                    )
+                self._show_load_notes(handler)
+            else:
+                QMessageBox.warning(
+                    self, "Warning", "Failed to parse core data file"
+                )
 
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to load core data:\n{str(e)}")

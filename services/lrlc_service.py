@@ -818,6 +818,12 @@ class DeconWorker(QRunnable):
         self.has_labels = bool(has_labels)
         self.zone = zone
         self.signals = DeconSignals()
+        self._cancelled = False
+
+    def cancel(self):
+        """A worker still queued does not start, and no result or error is emitted. A solve
+        already under way runs to its end; it is not interrupted."""
+        self._cancelled = True
 
     @classmethod
     def from_model(cls, model, ds, zone: Optional[str] = None, values: Optional[dict] = None,
@@ -890,11 +896,16 @@ class DeconWorker(QRunnable):
                    labels is not None, target)
 
     def run(self):
+        if self._cancelled:
+            return
         try:
-            self.signals.completed.emit(self.token, self.compute())
+            payload = self.compute()
+            if not self._cancelled:
+                self.signals.completed.emit(self.token, payload)
         except Exception as e:      # noqa: BLE001 - reported to the owner, never raised on the pool
             logger.exception("Rt deconvolution proposal failed")
-            self.signals.error.emit(self.token, f"Rt deconvolution failed: {e}")
+            if not self._cancelled:
+                self.signals.error.emit(self.token, f"Rt deconvolution failed: {e}")
 
     # -- the work (also callable on the calling thread, for tests)
     def compute(self) -> dict:

@@ -378,6 +378,7 @@ class DeconMixin:
 
     def _reset_decon(self):
         """Forget the proposal (a new well or zone, a discarded page)."""
+        self._drop_dec_worker()
         self._dec_token += 1
         self._dec_running = False
         self._dec_proposal = None
@@ -392,6 +393,22 @@ class DeconMixin:
         self.dec_boundary_table.setRowCount(0)
         self.dec_status_label.setText(PROPOSE_HINT)
         set_status(self.dec_status_label, "muted")
+
+    def _drop_dec_worker(self):
+        if self._dec_worker is not None:
+            self._dec_worker.cancel()
+            self._dec_worker = None
+
+    def cancel_decon(self):
+        """Drop a running proposal: its result is never shown. Safe when none runs."""
+        self._drop_dec_worker()
+        if not self._dec_running:
+            return
+        self._dec_token += 1            # a signal already queued is stale
+        self._dec_running = False
+        self.dec_status_label.setText("Proposal cancelled.")
+        set_status(self.dec_status_label, "muted")
+        self._state_decon()
 
     # ---------------------------------------------------------------- helpers
     def _dec_resolved_stored(self) -> dict:

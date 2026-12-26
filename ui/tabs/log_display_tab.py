@@ -275,8 +275,13 @@ class LogDisplayTab(QWidget):
         ):
             if hasattr(plot, "refresh_theme"):
                 plot.refresh_theme()
+        # Zone fills and names take the theme's text colour. Classic is drawn again for it:
+        # its own refresh_theme restyles the axes only.
         if self.is_interactive_mode():
-            self._apply_zone_shading()      # its fill and names take the theme's text colour
+            self._apply_zone_shading()
+        elif self.model.calculated and self.model.results is not None:
+            self._update_classic_log()
+            self._apply_zone_shading()
 
     def crossplots_open(self) -> bool:
         return not self.xplot_group.is_folded()

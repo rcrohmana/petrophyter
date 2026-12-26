@@ -711,7 +711,24 @@ A session is a JSON file that stores the project, so you can reopen it later.
 
 An asterisk at the start of the window title (`*BKS-01 — Petrophyter`) means there are unsaved changes: loaded or removed wells, tops, core data, merges, parameters, or curve mapping. Running an analysis does not count. Closing the window, loading a session, or starting a new project with unsaved changes asks **Save**, **Discard**, or **Cancel**; **Cancel**, or cancelling the Save's file dialog, keeps everything as it is.
 
-Sessions store paths, not the data or the results. Restored wells need a run: press **Run All Wells** to reproduce the results. A session saved by an older version (format 1.x) holds parameters only; loading it applies them to the project and the active well, and leaves the loaded wells in place. The rock-type definitions and settings are saved with the session, so a loaded session keeps them. So are the Monte Carlo distributions, N, seed and sampling, but not the Monte Carlo result: run **Run → Run Uncertainty…** again and the seed reproduces it. A session that uses the laminated-sand, pyrite, Qv, guard, diagnosis or shoulder-bed settings of the LRLC Workbench is saved as format 2.6. A session that uses LRLC otherwise (the Workbench enabled, or any of its settings or curve roles configured) is saved as format 2.5; an older version opens it, ignores the LRLC settings and computes the same Sw and pay, and a newer minor format opened here loads with a note that unknown settings were not loaded. A session that uses the variable m/n curves or the radial invasion step is saved as format 2.7, and one that uses the Rt deconvolution or the elastic flag as format 2.8. A session that holds saturation-height content (the settings, applied fits, Pc data or contacts) is saved as format 2.4; Pc files are read again from their saved paths. See [Session Management](session-management.md) for the complete list of saved parameters.
+Sessions store paths, not the data or the results. Restored wells need a run: press **Run All Wells** to reproduce the results. A session saved by an older version (format 1.x) holds parameters only; loading it applies them to the project and the active well, and leaves the loaded wells in place. The rock-type definitions and settings are saved with the session, so a loaded session keeps them. So are the Monte Carlo distributions, N, seed and sampling, but not the Monte Carlo result: run **Run → Run Uncertainty…** again and the seed reproduces it.
+
+The format number of a session depends on what the project uses, and the highest one needed is written:
+
+| Format | Written when the project uses |
+|---|---|
+| 2.1 | none of the features below |
+| 2.2 | rock typing |
+| 2.3 | a changed Monte Carlo uncertainty setup |
+| 2.4 | saturation-height content (the settings, applied fits, Pc data or contacts); Pc files are read again from their saved paths |
+| 2.5 | a changed LRLC setting, threshold or auxiliary curve role. The LRLC screening is always on and does not raise the format by itself |
+| 2.6 | the laminated-sand, pyrite, Qv, guard, diagnosis or shoulder-bed settings of the LRLC Workbench |
+| 2.7 | the variable m/n curves or the radial invasion step |
+| 2.8 | the Rt deconvolution or the elastic flag |
+| 2.9 | a mapped RT marked as invasion corrected |
+| 2.11 | a machine-learning model, or a setting that uses one (there is no format 2.10) |
+
+A newer minor format opened in this version loads with a note that unknown settings were not loaded. See [Session Management](session-management.md) for the complete list of saved parameters.
 
 ## Appearance
 

@@ -1332,6 +1332,7 @@ class ShfTab(QWidget):
     def _finish_run(self):
         self._worker = None
         self.progress.setVisible(False)
+        self._render_buttons()
 
     def _on_completed(self, proposal):
         self._finish_run()
@@ -1355,7 +1356,6 @@ class ShfTab(QWidget):
 
     def _on_error(self, message):
         self._finish_run()
-        self._render_buttons()
         first = message.strip().splitlines()[0] if message.strip() else "Fit failed."
         self._set_status(first, "error")
         self.status_label.setToolTip(message)
@@ -1363,7 +1363,6 @@ class ShfTab(QWidget):
 
     def _on_cancelled(self):
         self._finish_run()
-        self._render_buttons()
         self._set_status("Fit cancelled. Nothing was changed.", "muted")
         self.fit_finished.emit()
 

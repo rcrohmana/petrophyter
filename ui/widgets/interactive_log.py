@@ -357,6 +357,13 @@ class InteractiveLogPlot(QWidget):
     def _on_track_resized(self, *_):
         self._legend_timer.start()
 
+    def showEvent(self, event):                                    # noqa: N802 (Qt name)
+        """Legends drawn while the log was hidden are fitted now: shown again at the same
+        size, no track is resized."""
+        super().showEvent(event)
+        if HAS_PYQTGRAPH:
+            self._legend_timer.start()
+
     def _fit_legends(self):
         """Shorten the legend labels that are wider than their track: first without the unit,
         then cut with an ellipsis. The whole label stays in the tooltip, and comes back when

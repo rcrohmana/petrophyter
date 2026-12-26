@@ -479,8 +479,13 @@ class DataBrowserPanel(QWidget):
         if kind == "well" and key == self._click_activated:
             # The first click opened the well it activated; do not let the second close it.
             row = name_index.row()
-            QTimer.singleShot(0, lambda: self.tree.setExpanded(
+            # A child timer: it goes with the panel, so it never fires on a deleted tree.
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(lambda: self.tree.setExpanded(
                 self.tree_model.index(row, 0), True))
+            timer.timeout.connect(timer.deleteLater)
+            timer.start(0)
         if kind == "tops" and info == "Not loaded":
             self.action_requested.emit("open_tops")
         elif kind == "core" and info == "Not loaded":

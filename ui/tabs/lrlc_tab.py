@@ -1211,6 +1211,10 @@ class LrlcTab(QWidget):
         self.zone_changed.emit(z)
 
     # ------------------------------------------------------------ lifecycle
+    def cancel_workers(self):
+        """Drop background work (the deconvolution proposal): a late result is never shown."""
+        self.remediation_form.cancel_decon()
+
     def refresh_theme(self):
         self._render_guidance()
         self.elastic_section.refresh_theme()
@@ -1223,6 +1227,10 @@ class LrlcTab(QWidget):
 
     def reset_ui(self):
         """Reset for New Project: empty selections."""
+        self.cancel_workers()
+        self._endpoint_note = ""
+        self._method_origin = None
+        self.methods_panel.set_back(None)
         self._scope = "project_default"
         self.panels.setCurrentIndex(0)
         self.update_display()

@@ -12,7 +12,7 @@ from modules.core_handler import CoreDataHandler
 from tests.golden.cases import FULL_MAPPING, fixture_frame
 from tests.test_multiwell_outputs import _well
 from themes import ThemeManager
-from themes.colors import get_color, get_plot_chrome
+from themes.colors import get_color, get_current_theme, get_plot_chrome
 from ui.tabs.diagnostics_tab import DiagnosticsTab
 from ui.tabs.export_tab import ExportTab
 from ui.tabs.qc_tab import QCTab
@@ -23,10 +23,13 @@ from ui.widgets.status_dot import _DOT_TOKENS
 
 @pytest.fixture
 def theme(qapp, tmp_path):
+    name, sheet, palette = get_current_theme(), qapp.styleSheet(), qapp.palette()
     manager = ThemeManager(qapp, str(tmp_path))
     manager.set_theme("light")
     yield manager
-    manager.set_theme("light")
+    manager.set_theme(name)
+    qapp.setPalette(palette)
+    qapp.setStyleSheet(sheet)
 
 
 def _model(*wells):

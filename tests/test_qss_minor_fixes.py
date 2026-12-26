@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 from modules.lrlc import pickett
 from modules.lrlc.methods import METHOD_TEXT
 from themes import ThemeManager
-from themes.colors import get_color
+from themes.colors import get_color, get_current_theme
 from ui.widgets import method_box
 from ui.widgets.lrlc_pickett import PickettPanel
 from ui.widgets.method_box import MethodReferenceBox
@@ -18,10 +18,13 @@ from tests.test_lrlc_diagnosis import pickett_panel  # noqa: F401
 
 @pytest.fixture
 def theme(qapp, tmp_path):
+    name, sheet, palette = get_current_theme(), qapp.styleSheet(), qapp.palette()
     manager = ThemeManager(qapp, str(tmp_path))
     manager.set_theme("light")
     yield manager
-    manager.set_theme("light")
+    manager.set_theme(name)
+    qapp.setPalette(palette)
+    qapp.setStyleSheet(sheet)
 
 
 def _colours(widget):

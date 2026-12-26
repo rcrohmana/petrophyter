@@ -30,7 +30,11 @@ def params_window(qtbot):
     qtbot.addWidget(w)
     pw = w.params_window
     pw.show()
-    return pw
+    # The tests style the whole application; later tests must not inherit that sheet.
+    app = QApplication.instance()
+    before = app.styleSheet()
+    yield pw
+    app.setStyleSheet(before)
 
 
 def _page(pw, key):

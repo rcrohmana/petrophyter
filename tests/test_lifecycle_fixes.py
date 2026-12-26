@@ -1,6 +1,7 @@
 """Main-window lifecycle: pending edits, background threads at close and New Project, session
 parameters, drops during a run, and the User Guide."""
 import json
+import posixpath
 import re
 import sys
 import threading
@@ -251,15 +252,35 @@ def test_a_missing_guide_is_said_not_opened(window, monkeypatch, tmp_path):
     assert opened == [] and "User guide not found" in notes[0]
 
 
-def test_the_build_bundles_the_guide_and_what_it_links_to():
-    spec = (ROOT / "petrophyter_pyqt_2.spec").read_text(encoding="utf-8")
-    bundled = set(re.findall(r"\('((?:docs/|README)[^']*)',", spec))
+def _installed(spec: str) -> dict:
+    """``{source path: path in the packaged build}`` of the guide files the spec bundles."""
+    installed = {}
+    for source, folder in re.findall(r"\('((?:docs/|README)[^']*)',\s*'([^']*)'\)", spec):
+        if (ROOT / source).is_dir():     # PyInstaller puts a folder's contents in ``folder``
+            for path in (ROOT / source).rglob("*"):
+                if path.is_file():
+                    inside = path.relative_to(ROOT / source).as_posix()
+                    installed[path.relative_to(ROOT).as_posix()] = posixpath.normpath(
+                        f"{folder}/{inside}")
+        else:
+            installed[source] = posixpath.normpath(f"{folder}/{Path(source).name}")
+    return installed
+
+
+def test_the_build_bundles_the_guide_and_what_it_links_to(monkeypatch, tmp_path):
+    installed = _installed((ROOT / "petrophyter_pyqt_2.spec").read_text(encoding="utf-8"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    guide = Path(MainWindow._user_guide_path()).relative_to(tmp_path).as_posix()
+    assert installed["docs/user-guide.md"] == guide
     text = (ROOT / "docs" / "user-guide.md").read_text(encoding="utf-8")
     for link in re.findall(r"\]\(([^)#]+)", text):
         if link.startswith("http"):
             continue
         source = (ROOT / "docs" / link).resolve().relative_to(ROOT).as_posix()
         assert (ROOT / source).is_file()
-        assert source in bundled or Path(source).parent.as_posix() in bundled, source
-    assert "docs/user-guide.md" in bundled
-    assert not any(p.startswith(("docs/specs", "docs/data/", "docs/releases")) for p in bundled)
+        # In the build the link is followed from the folder of the installed guide.
+        target = posixpath.normpath(f"{posixpath.dirname(guide)}/{link}")
+        assert installed.get(source) == target, source
+    assert not any(p.startswith(("docs/specs", "docs/data/", "docs/releases"))
+                   for p in installed)
