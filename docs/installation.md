@@ -41,7 +41,7 @@ python main.py
 
 On the maintainer's machine, the reference environment is the Conda env **`mldl`** (Python 3.13, PyQt6 6.9, pyqtgraph 0.13.7). It is used for development, tests, and release builds. Launch the app in it either way:
 
-- Double-click **`run_petrophyter.bat`** in the repository root. It uses `mldl`, and falls back to Anaconda base if `mldl` is missing. Run `run_petrophyter.bat debug` from a terminal to keep the console open for error messages.
+- Double-click **`run_petrophyter.bat`** in the repository root. It runs the current source in the folder, finds `mldl` wherever Conda keeps it, and falls back to a Conda base environment only if that has the required packages. To use another environment, set `PETROPHYTER_ENV` to its folder. Run `run_petrophyter.bat debug` from a terminal to keep the console open for error messages.
 - Or run `conda activate mldl`, then `python main.py`.
 
 > Without **pyqtgraph**, Petrophyter still runs, but the Interactive log engine is unavailable and the Log Display tab uses the Classic (matplotlib) engine.
