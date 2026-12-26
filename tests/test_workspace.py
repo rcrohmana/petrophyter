@@ -254,6 +254,23 @@ def test_a_new_workspace_opens_data_qc_only_and_other_tools_on_request(qtbot):
     assert workspace.open_ids() == [] and not workspace._windows
 
 
+def test_the_tool_that_takes_over_a_closed_tab_fills_the_workspace(mdi):
+    """Closing the open tab left the next tool at its 640 x 480 window size inside the tabbed view."""
+    mdi.resize(1200, 760)
+    mdi.show()
+    for tool_id in ("petro", "log", "diag"):
+        mdi.open(tool_id)
+    assert mdi.current() == "diag" and mdi._windows["diag"].isMaximized()
+    assert mdi.close_tool("diag")
+    follower = mdi._windows[mdi.current()]
+    assert follower.isMaximized()
+    assert follower.width() >= mdi._mdi.viewport().width() - 2
+    assert mdi.close_tool(mdi.current())                 # and again, for the next one
+    assert mdi._windows[mdi.current()].isMaximized()
+    mdi.open("summary")                                  # a tool opened later fills it too
+    assert mdi._windows["summary"].isMaximized()
+
+
 def test_closing_one_tool_leaves_the_other_windows_alone(mdi):
     mdi.set_view(VIEW_WINDOWS)
     kept = {t: mdi._windows[t] for t in ("qc", "log", "ml")}

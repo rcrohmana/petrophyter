@@ -536,6 +536,10 @@ class Workspace(QWidget):
             if window.isMinimized():
                 window.showNormal()
             self._mdi.setActiveSubWindow(window)
+            # A tab fills the workspace. Qt maximises the next window only when the one it
+            # replaces was maximised, and a closed tab is already gone by then.
+            if self._view == VIEW_TABBED and not window.isMaximized():
+                window.showMaximized()
 
     # ---- opening and closing ----
     def open(self, tool_id: str) -> QWidget:
