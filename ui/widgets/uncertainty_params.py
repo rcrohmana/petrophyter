@@ -13,8 +13,9 @@ from PyQt6.QtWidgets import (
 )
 
 from modules.uncertainty import (
-    DEFAULT_MODES, KINDS, MODES, N_MAX, N_MIN, NOT_VARIED, PARAM_ORDER, RSH_LAMINATED_NOTE,
-    SAMPLINGS, SUGGESTED_RANGES, not_varied_text, rw_quality_text, validate_config,
+    DEFAULT_MODES, KINDS, LATER_PARAMS, MODES, N_MAX, N_MIN, NO_TEMPERATURE, NOT_VARIED, PARAM_ORDER,
+    PARAM_UNITS, RSH_LAMINATED_NOTE, SAMPLINGS, SUGGESTED_RANGES, WELL_DRAWS, header_gradient,
+    not_varied_text, rw_quality_text, validate_config,
 )
 from themes.helpers import set_status
 from themes.tokens import SPACING as SP
@@ -23,8 +24,30 @@ from ui.widgets.section import section_label
 PARAM_LABELS = {
     "a": "a", "m": "m", "n": "n", "rw": "Rw (ohm.m)", "rsh": "Rsh (ohm.m)",
     "vsh_cutoff": "Vsh cutoff", "phi_cutoff": "PHIE cutoff", "sw_cutoff": "Sw cutoff",
+    "rho_matrix": "Matrix density", "rho_fluid": "Fluid density", "rho_shale": "Shale density",
+    "nphi_shale": "Shale neutron", "nphi_matrix": "NPHI matrix", "gr_min": "GR clean",
+    "gr_max": "GR shale", "temp_gradient": "Temperature gradient",
 }
-_ADDITIVE_UNIT = {"rw": " ohm.m", "rsh": " ohm.m"}
+_ADDITIVE_UNIT = {"rw": " ohm.m", "rsh": " ohm.m",
+                  **{name: f" {PARAM_UNITS[name]}" for name in LATER_PARAMS}}
+_GR = ("gr_min", "gr_max")
+_WELL_DRAWS_TEXT = {"shared": "Shared", "independent": "Independent", "correlated": "Correlated"}
+_DRAWS_NOTE = {
+    "shared": "One draw per realisation is applied to every well and zone, so wells and zones move "
+              "together.",
+    "independent": "Each well has its own draw of the parameters marked per well; their errors partly "
+                   "cancel in the field total. The other parameters move together.",
+    "correlated": "The parameters marked per well are correlated between wells by rho (1 = Shared, "
+                  "0 = Independent). The other parameters move together.",
+}
+_PER_WELL_TIP = ("Each well has its own draw of this parameter. Used when the draws between wells are "
+                 "Independent or Correlated.")
+_RW_TIP = (" Off by default for Rw: independent errors would cancel between wells of one aquifer and "
+           "make the field range too narrow.")
+_GRADIENT_TIP = (" Until you change it, it is on for the wells whose gradient comes from their own LAS "
+                 "header temperature.")
+_ESTIMATE_NOTE = ("An automatic Rw, Rsh, shale point or GR baseline is varied about its estimate; it is "
+                  "not estimated again.")
 _KIND_TEXT = {"triangular": "Triangular", "normal": "Normal", "uniform": "Uniform"}
 _MODE_TEXT = {"relative": "Relative", "additive": "Additive"}
 _SAMPLING_TEXT = {"lhs": "Latin hypercube", "random": "Random"}
@@ -39,12 +62,13 @@ INFO_TEXT = ("One draw per realisation is applied to every well and zone, so wel
              "move together. " f"Not varied: {NOT_VARIED}.")
 
 
-def info_text(shf_pay: bool = False, lrlc: tuple = (), laminated: bool = False) -> str:
+def info_text(shf_pay: bool = False, lrlc: tuple = (), laminated: bool = False,
+              names: tuple = (), draws: str = "shared") -> str:
     """The page note; with saturation-height Sw used for pay it also names the SHF Sw as not varied,
     and ``lrlc`` the laminated-sand inputs held fixed (``laminated``: Rsh also moves the sand Rt)."""
-    text = ("One draw per realisation is applied to every well and zone, so wells and zones "
-            "move together. "
-            f"Not varied: {not_varied_text(shf_pay, lrlc)}.")
+    text = f"{_DRAWS_NOTE[draws]} Not varied: {not_varied_text(shf_pay, lrlc, names=names)}."
+    if any(n in LATER_PARAMS for n in names):
+        text = f"{text} {_ESTIMATE_NOTE}"
     return f"{text} {RSH_LAMINATED_NOTE}." if laminated else text
 
 
@@ -66,6 +90,9 @@ class _Row:
             spin.setKeyboardTracking(False)
             self.spins[f] = spin
         self.enable.setToolTip(f"Vary {PARAM_LABELS[name]} in the Monte Carlo run")
+        self.per_well = QCheckBox()
+        self.per_well.setToolTip(_PER_WELL_TIP + {"rw": _RW_TIP, "temp_gradient": _GRADIENT_TIP}
+                                 .get(name, ""))
 
     def current_mode(self):
         return self.mode.currentData()
@@ -79,16 +106,20 @@ class _Row:
             decimals, suffix, step = 2, " %", 1.0
         else:
             decimals, suffix, step = 4, _ADDITIVE_UNIT.get(self.name, ""), 0.01
+            if self.name in _GR:
+                decimals, step = 1, 1.0
         for spin in self.spins.values():
             spin.setDecimals(decimals)
             spin.setSuffix(suffix)
             spin.setSingleStep(step)
 
-    def update_enabled(self):
+    def update_enabled(self, per_well=False):
+        """``per_well``: the draws between wells are not shared, so the mark is in use."""
         used = _USES.get(self.current_kind(), ())
         on = self.enable.isChecked()
         self.kind.setEnabled(on)
         self.mode.setEnabled(on)
+        self.per_well.setEnabled(on and per_well)
         for f, spin in self.spins.items():
             spin.setEnabled(on and f in used)
 
@@ -113,7 +144,8 @@ class UncertaintyParamsPage(QWidget):
         layout.setSpacing(SP["sm"])
         grid = QGridLayout()
         grid.setHorizontalSpacing(SP["sm"])
-        for col, text in enumerate(("", "Parameter", "Kind", "Mode", "Low", "Mid", "High", "Sd")):
+        for col, text in enumerate(("", "Parameter", "Kind", "Mode", "Low", "Mid", "High", "Sd",
+                                  "Per well")):
             if text:
                 label = section_label(text)
                 grid.addWidget(label, 0, col)
@@ -126,6 +158,8 @@ class UncertaintyParamsPage(QWidget):
             grid.addWidget(row.mode, r, 3)
             for c, f in enumerate(_FIELDS, start=4):
                 grid.addWidget(row.spins[f], r, c)
+            grid.addWidget(row.per_well, r, 8, Qt.AlignmentFlag.AlignCenter)
+            row.per_well.clicked.connect(lambda on, n=name: self._on_per_well(n, on))
             row.enable.toggled.connect(lambda _c, n=name: self._on_row_edit(n))
             row.kind.currentIndexChanged.connect(lambda _i, n=name: self._on_row_edit(n))
             row.mode.currentIndexChanged.connect(lambda _i, n=name: self._on_mode_edit(n))
@@ -135,7 +169,8 @@ class UncertaintyParamsPage(QWidget):
 
         self.suggest_btn = QPushButton("Suggested ranges")
         self.suggest_btn.setToolTip("Fill triangular ranges with the default modes. "
-                                    "Nothing is enabled.")
+                                    "Nothing is enabled. These are design defaults: edit "
+                                    "them to what you know about the field.")
         self.suggest_btn.clicked.connect(self.apply_suggested_ranges)
         suggest = QHBoxLayout()
         suggest.addWidget(self.suggest_btn)
@@ -170,10 +205,26 @@ class UncertaintyParamsPage(QWidget):
         opts.addWidget(self.sampling_combo, 1, 1)
         opts.addWidget(QLabel("rho(m, n)"), 1, 2)
         opts.addWidget(self.rho_spin, 1, 3)
+        self.draws_combo = QComboBox()
+        for d in WELL_DRAWS:
+            self.draws_combo.addItem(_WELL_DRAWS_TEXT[d], d)
+        self.draws_combo.setToolTip("Whether the wells share the draws of the parameters marked per well")
+        self.well_rho_spin = QDoubleSpinBox()
+        self.well_rho_spin.setRange(0.0, 1.0)
+        self.well_rho_spin.setSingleStep(0.05)
+        self.well_rho_spin.setDecimals(2)
+        self.well_rho_spin.setKeyboardTracking(False)
+        self.well_rho_spin.setToolTip("Rank correlation between the draws of two wells. Used with "
+                                      "Correlated.")
+        opts.addWidget(QLabel("Between wells"), 2, 0)
+        opts.addWidget(self.draws_combo, 2, 1)
+        opts.addWidget(QLabel("rho(wells)"), 2, 2)
+        opts.addWidget(self.well_rho_spin, 2, 3)
         opts.setColumnStretch(5, 1)
         layout.addLayout(opts)
         for signal in (self.n_spin.valueChanged, self.seed_spin.valueChanged,
-                       self.sampling_combo.currentIndexChanged, self.rho_spin.valueChanged):
+                       self.sampling_combo.currentIndexChanged, self.rho_spin.valueChanged,
+                       self.draws_combo.currentIndexChanged, self.well_rho_spin.valueChanged):
             signal.connect(self._on_global_edit)
 
         self.info_label = QLabel(INFO_TEXT)
@@ -195,11 +246,35 @@ class UncertaintyParamsPage(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._refresh_rw_quality()
-        self._refresh_info()
+        self._refresh_status()      # another page may have changed the temperature correction
 
     def _refresh_info(self):
         shf = getattr(self.model.project, "shf", None) or {}
-        self.info_label.setText(info_text(bool(shf.get("enabled") and shf.get("use_for_pay"))))
+        cfg = self.config
+        self.info_label.setText(info_text(
+            bool(shf.get("enabled") and shf.get("use_for_pay")), names=cfg.enabled_names(),
+            draws=cfg.well_draws if cfg.well_draws in _DRAWS_NOTE else "shared"))
+        self._refresh_per_well()
+
+    def _well_params(self):
+        return [self.model.params_for_well(ds) for ds in self.model.project.wells]
+
+    def _refresh_per_well(self):
+        """The marks in effect: the user's, else the defaults (the gradient's follow the wells)."""
+        cfg, own = self.config, self.config.well_draws != "shared"
+        header = any(header_gradient(p) for p in self._well_params())
+        for name, row in self._rows.items():
+            row.per_well.setChecked(cfg.is_per_well(name, header))
+            row.update_enabled(own)
+        self.well_rho_spin.setEnabled(cfg.well_draws == "correlated")
+
+    def _temperature_note(self) -> str:
+        """Why a varied gradient does nothing, when no well uses a formation temperature."""
+        if "temp_gradient" not in self.config.enabled_names():
+            return ""
+        params = self._well_params()
+        used = any(p.get("temp_correction") or p.get("ws_b_auto") for p in params)
+        return "" if used or not params else NO_TEMPERATURE
 
     def _refresh_rw_quality(self):
         """Note beside the Rw distribution on how the last run's auto Rw was estimated."""
@@ -241,6 +316,8 @@ class UncertaintyParamsPage(QWidget):
             self.seed_spin.setValue(int(cfg.seed))
             self.sampling_combo.setCurrentIndex(max(self.sampling_combo.findData(cfg.sampling), 0))
             self.rho_spin.setValue(float(cfg.correlations.get(RHO_PAIR, 0.0)))
+            self.draws_combo.setCurrentIndex(max(self.draws_combo.findData(cfg.well_draws), 0))
+            self.well_rho_spin.setValue(float(cfg.well_rho))
         finally:
             self._loading = False
         self._refresh_status()
@@ -266,8 +343,11 @@ class UncertaintyParamsPage(QWidget):
     def _on_row_edit(self, name):
         if self._loading:
             return
-        self._rows[name].update_enabled()
         self._write_row(name)
+        self._changed()
+
+    def _on_per_well(self, name, on):
+        self.config.distributions[name].per_well = bool(on)
         self._changed()
 
     def _on_mode_edit(self, name):
@@ -302,6 +382,8 @@ class UncertaintyParamsPage(QWidget):
             cfg.correlations.pop(RHO_PAIR, None)
         else:
             cfg.correlations[RHO_PAIR] = rho
+        cfg.well_draws = self.draws_combo.currentData()
+        cfg.well_rho = round(self.well_rho_spin.value(), 2)
         self._changed()
 
     def _on_new_seed(self):
@@ -318,8 +400,10 @@ class UncertaintyParamsPage(QWidget):
 
     def _refresh_status(self):
         self._refresh_rho_enabled()
+        self._refresh_info()
         # Nothing enabled is the normal starting state, not an error (the menu tooltip says it).
         errors = validate_config(self.config) if self.config.enabled_names() else []
+        errors += [t for t in (self._temperature_note(),) if t]
         self.status_label.setText("\n".join(errors))
         self.status_label.setVisible(bool(errors))
         set_status(self.status_label, "warning" if errors else None)

@@ -10,6 +10,10 @@ frozen beforehand, after a warm-up run); budgets keep 3x to 10x headroom:
 MEASURED (seconds, run_monte_carlo including the tornado and statistics):
     Simandoux varying n: N = 100: 8.0 s   N = 300: 23.6 s   N = 500: 36.8 s (over the 30 s rule, so the default N is 300)
     Archie:              N = 100: 1.3 s
+
+2026-12-31, the solve limited to the net reservoir rows, Simandoux at N = 300: 13.1 s with the first
+eight parameters, 23.8 s with all sixteen (Vsh and porosity repeated in every realisation). All
+sixteen at N = 500 would exceed 30 s, so the default N stays 300.
 """
 
 import time
@@ -26,9 +30,12 @@ def _frozen(sw_method):
     return [U.freeze_well(f"w{i}", f"W{i}", _well(i), FULL_MAPPING, params) for i in range(N_WELLS)]
 
 
-def _cfg(n):
+EIGHT = U.PARAM_ORDER[:8]          # without a repeated Vsh and porosity
+
+
+def _cfg(n, names=U.PARAM_ORDER):
     cfg = U.UncertaintyConfig(n=n, seed=1)
-    for name in U.PARAM_ORDER:
+    for name in names:
         lo, mid, hi = U.SUGGESTED_RANGES[name]
         cfg.distributions[name] = U.Distribution(
             name=name, enabled=True, kind="triangular", mode=U.DEFAULT_MODES[name],
@@ -36,10 +43,10 @@ def _cfg(n):
     return cfg
 
 
-def _timed(wells, n):
-    U.run_monte_carlo(wells, _cfg(U.N_MIN))          # warm-up (imports, first solver calls)
+def _timed(wells, n, names=EIGHT):
+    U.run_monte_carlo(wells, _cfg(U.N_MIN, names))          # warm-up (imports, first solver calls)
     start = time.perf_counter()
-    result = U.run_monte_carlo(wells, _cfg(n))
+    result = U.run_monte_carlo(wells, _cfg(n, names))
     elapsed = time.perf_counter() - start
     assert result is not None and result.n == n
     return elapsed
@@ -53,3 +60,8 @@ def test_ten_wells_simandoux_varying_n_n100_under_20_seconds():
 @pytest.mark.slow
 def test_ten_wells_archie_n100_under_5_seconds():
     assert _timed(_frozen("Archie"), 100) < 5.0
+
+
+@pytest.mark.slow
+def test_ten_wells_all_parameters_n100_under_25_seconds():
+    assert _timed(_frozen("Simandoux"), 100, U.PARAM_ORDER) < 25.0

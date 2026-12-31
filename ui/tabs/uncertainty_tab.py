@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
 
 from modules.uncertainty import (
     NOT_VARIED, RSH_LAMINATED_NOTE, format_offset, not_varied_text, rw_quality_text,
+    well_draws_text,
 )
 from services.uncertainty_service import result_is_stale
 from themes.colors import get_plot_chrome, get_plot_color
@@ -278,7 +279,8 @@ class UncertaintyTab(QWidget):
         text = "Not varied: " + not_varied_text(
             bool(getattr(result, "shf_pay", False)),
             tuple(getattr(result, "lrlc_items", ()) or ()),
-            tuple(getattr(result, "ml_items", ()) or ()))
+            tuple(getattr(result, "ml_items", ()) or ()),
+            tuple(getattr(result, "names", ()) or ()))
         if getattr(result, "lrlc_laminated", False):
             text += ". " + RSH_LAMINATED_NOTE
         self.not_varied_label.setText(text)
@@ -366,6 +368,8 @@ class UncertaintyTab(QWidget):
         rw_text = rw_quality_text(r)
         if rw_text:
             text += f"  |  {rw_text}"
+        if getattr(r, "well_draws", "shared") != "shared":
+            text += f"  |  Draws between wells: {well_draws_text(r)}"
         self.header_label.setText(text)
 
     def _render_diagnostics(self):
@@ -480,7 +484,8 @@ class UncertaintyTab(QWidget):
                            fontsize=8)
         ax.invert_yaxis()
         ax.set_xlabel(self.metric_combo.currentText())
-        ax.set_title("One parameter at a time, the others at base", fontsize=9,
+        together = "" if getattr(r, "well_draws", "shared") == "shared" else "; all wells together"
+        ax.set_title(f"One parameter at a time, the others at base{together}", fontsize=9,
                      fontweight="normal")
         self.plot_tornado.refresh()
         rank = (getattr(r, "rank_corr", None) or {}).get(metric, {})

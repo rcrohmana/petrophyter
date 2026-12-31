@@ -230,7 +230,7 @@ A page list on the left groups the pages under three headings:
 |---|---|---|
 | **Analysis** | **Analysis Scope** | Whole Well or Per-Formation analysis, and which formations to include |
 | **Analysis** | **Curve Mapping** | Which curve is used as GR, RHOB, NPHI, DT, and RT, and optionally TVD (used for formation temperature). The **Mapped curves** table below the choices shows each curve's unit from the file, its coverage (share of the well's samples with a value, in warning colour below 50 %), its range, and **Auto** (the curve detected from the curve names) or **Manual** (chosen by you; the tooltip names the curve detection would pick) |
-| **Analysis** | **Uncertainty** | The Monte Carlo setup: a distribution for each of a, m, n, Rw, Rsh and the three cutoffs, the number of realisations, the seed, the sampling and the m–n correlation. Nothing is varied until you enable a distribution; see [Uncertainty (Monte Carlo)](#uncertainty-monte-carlo) |
+| **Analysis** | **Uncertainty** | The Monte Carlo setup: a distribution for each of a, m, n, Rw, Rsh, the three cutoffs, the porosity points, the GR baselines and the temperature gradient, the number of realisations, the seed, the sampling, the m–n correlation and the draws between wells. Nothing is varied until you enable a distribution; see [Uncertainty (Monte Carlo)](#uncertainty-monte-carlo) |
 | **Analysis** | **Core Matching** | Core depth unit (Auto, M, FT) and the maximum distance for matching core samples to log depths; enabled after core data is loaded |
 | **Parameters** | **Porosity Method** | Primary PHIE method used downstream for Sw, permeability, and HCPV, and the **D-N combination** (Average or RMS) for PHIT and PHIE_DN |
 | **Parameters** | **VShale** | GR baseline (statistical or custom GRmin and GRmax), the Vshale methods (Linear, Larionov Tertiary, Larionov Older) and the **Primary Vsh** |
@@ -667,19 +667,22 @@ When the run has rock types, a **Rock types** group sits below the Zones table. 
 
 ### Uncertainty (Monte Carlo)
 
-The **Uncertainty** tab turns the deterministic HCPV and net pay into a range. You give some parameters a distribution, Petrophyter re-evaluates the saturation and pay stage many times with values drawn from those distributions, and the tab reports **P90 / P50 / P10** for the field, each well and each zone, plus a histogram, an exceedance curve and a tornado. It is optional: until you enable a distribution nothing is computed, and the deterministic results, the Summary and the exports are never changed by it. The equations are in [Calculation Methods](calculation-methods.md#uncertainty-monte-carlo-v190).
+The **Uncertainty** tab turns the deterministic HCPV and net pay into a range. You give some parameters a distribution, Petrophyter re-evaluates the wells many times with values drawn from those distributions, and the tab reports **P90 / P50 / P10** for the field, each well and each zone, plus a histogram, an exceedance curve and a tornado. It is optional: until you enable a distribution nothing is computed, and the deterministic results, the Summary and the exports are never changed by it. The equations are in [Calculation Methods](calculation-methods.md#uncertainty-monte-carlo-v190).
 
-**Setting up the distributions.** Open **Parameters → Uncertainty** in the Parameters window (page group **Analysis**). Each row is one parameter: **a**, **m**, **n**, **Rw (ohm.m)**, **Rsh (ohm.m)**, **Vsh cutoff**, **PHIE cutoff** and **Sw cutoff**. For a row:
+**Setting up the distributions.** Open **Parameters → Uncertainty** in the Parameters window (page group **Analysis**). Each row is one parameter: **a**, **m**, **n**, **Rw (ohm.m)**, **Rsh (ohm.m)**, **Vsh cutoff**, **PHIE cutoff**, **Sw cutoff**, **Matrix density**, **Fluid density**, **Shale density**, **Shale neutron**, **NPHI matrix**, **GR clean**, **GR shale** and **Temperature gradient**. For a row:
 
 - check the box on the left to vary that parameter (the other controls stay disabled until you do);
 - **Kind** is **Triangular** (Low, Mid and High), **Normal** (Mid is the mean offset, Sd the standard deviation; draws are truncated at three standard deviations) or **Uniform** (Low and High);
-- **Mode** is **Relative** or **Additive**. A relative offset is a percentage of the value (Low `-10 %` and High `+10 %` give values between 0.9 and 1.1 times the value); an additive offset is in the unit of the parameter (m `-0.15` to `+0.15`). Rw, Rsh and a start as relative, m, n and the three cutoffs as additive.
+- **Mode** is **Relative** or **Additive**. A relative offset is a percentage of the value (Low `-10 %` and High `+10 %` give values between 0.9 and 1.1 times the value); an additive offset is in the unit of the parameter (m `-0.15` to `+0.15`). Rw, Rsh, a and the temperature gradient start as relative, the others as additive;
+- **Per well** gives each well its own draw of the parameter. It is used only when **Between wells** (below the table) is not **Shared**.
 
-Low, Mid, High and Sd are offsets from the value the analysis resolved for each well and zone, not absolute values. The same draw is applied to every well and zone in a realisation, on top of whatever scopes, lithology presets or automatic estimates gave each of them its own value, so the wells move together (the widest field spread). A line under the table repeats this and names what is not varied: **porosity inputs (densities, shale point, NPHI matrix, gas correction), GR baseline, temperature, depth**. A tornado without them understates the total uncertainty.
+Low, Mid, High and Sd are offsets from the value the analysis resolved for each well and zone, not absolute values. With **Shared** draws the same draw is applied to every well and zone in a realisation, on top of whatever scopes, lithology presets or automatic estimates gave each of them its own value, so the wells move together (the widest field spread). A line under the table repeats this and names what is not varied: **porosity inputs (densities, shale point, NPHI matrix, gas correction), GR baseline, temperature, depth**, without those you have enabled. A tornado without them understates the total uncertainty. An automatic Rw, Rsh, shale point or GR baseline is varied about its estimate and not estimated again.
+
+**Temperature gradient.** It acts only in wells where the temperature correction of Rw, or the Waxman-Smits B from temperature, is on. When no well uses either, the page and the run say that it has no effect.
 
 **m and n as curves** *(v1.13.0)*. When a well has a zone in variable m/n Curve mode, the distributions of **m** and **n** are one additive offset for the whole curve: the draw is added to `M_VAR` or `N_VAR` at every sample and each sample is held to 1.0 to 4.0. The mode must be **Additive** for both; with **Relative** the run is refused with *m: m and n are curves in this well: use additive offsets.* The coefficients, the clip range and the curve shape are not varied, and the result and the exports list *m/n curve shape (coefficients; only a whole-curve offset is varied)* among the inputs that are not varied. When the radial invasion step is on, `RT_INV` is held at its value for every realisation and *invasion-corrected Rt (frozen)* is listed the same way; the tool diameters and `Rmf` are not varied. The same holds for `RT_DECON` *(v1.14.0)*, listed as *deconvolved Rt (frozen)*, and the elastic flag is not part of the run.
 
-**Suggested ranges** fills every row with a triangular range and its default mode: a ±10 %, m ±0.15, n ±0.20, Rw and Rsh −20 % to +25 %, Vsh cutoff ±0.05, PHIE cutoff ±0.02, Sw cutoff ±0.05. It overwrites the values you typed but enables nothing; use it as a starting point and edit the ranges to what you know about the field.
+**Suggested ranges** fills every row with a triangular range and its default mode: a ±10 %, m ±0.15, n ±0.20, Rw and Rsh −20 % to +25 %, Vsh cutoff ±0.05, PHIE cutoff ±0.02, Sw cutoff ±0.05, matrix and fluid density ±0.02 g/cc, shale density ±0.03 g/cc, shale neutron ±0.03, NPHI matrix ±0.01, GR baselines ±10 API, temperature gradient ±15 %. These are design defaults, not measured ranges. It overwrites the values you typed but enables nothing; use it as a starting point and edit the ranges to what you know about the field.
 
 Below the table:
 
@@ -687,6 +690,7 @@ Below the table:
 - **Seed** and **New seed**: the same seed, N, sampling and ranges always give the same numbers, so a result can be reproduced; **New seed** draws a different random seed.
 - **Sampling** is **Latin hypercube** (the default; it covers each range evenly, so percentiles settle with fewer realisations) or **Random**.
 - **rho(m, n)** is the rank correlation between the m and n draws, from −0.95 to 0.95. The default 0 draws them independently; a non-zero value needs both m and n enabled, otherwise the page reports it and the run is refused.
+- **Between wells** decides how the parameters marked **Per well** are drawn: **Shared** (one draw for all wells, the default), **Independent** (each well has its own) or **Correlated**, with **rho(wells)** between 0 and 1. With independent draws the errors of the wells partly cancel in the field total, so its P90 to P10 range is narrower. Rw is not marked by default, because wells in one aquifer share the error of Rw. See [Calculation Methods](calculation-methods.md#draws-between-wells).
 
 Edits are stored in the project at once and mark the session as changed, but they never make a well out of date. A message under the controls explains an invalid setting (for example a triangular range whose Low is above its High). Nothing enabled is a normal starting state, not an error.
 
@@ -742,7 +746,7 @@ The format number of a session depends on what the project uses, and the highest
 | 2.8 | the Rt deconvolution or the elastic flag |
 | 2.9 | a mapped RT marked as invasion corrected |
 | 2.11 | a machine-learning model, or a setting that uses one (there is no format 2.10) |
-| 2.12 | a deviation survey, or a mapped RT marked as vertically enhanced |
+| 2.12 | a deviation survey, a Monte Carlo setup that uses the porosity points, the GR baselines, the temperature gradient or draws per well, or a mapped RT marked as vertically enhanced |
 
 A newer minor format opened in this version loads with a note that unknown settings were not loaded. See [Session Management](session-management.md) for the complete list of saved parameters.
 

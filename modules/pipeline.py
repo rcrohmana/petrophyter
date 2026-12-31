@@ -204,7 +204,7 @@ def vsh_reference(calc: PetrophysicsCalculator, methods, data: pd.DataFrame, gr_
     key = VSH_COLUMN_MAP.get(method, "VSH_LINEAR")
     vsh_ref = calc.results.get(
         key,
-        calc.results.get("VSH", pd.Series([0.5] * len(data), index=data.index)),
+        calc.results.get("VSH", pd.Series(0.5, index=data.index)),
     )
     return vsh_ref, method
 
@@ -334,8 +334,12 @@ def _resolve_shale_auto(data, curve_mapping, p, gr_min, gr_max, warnings):
     return []
 
 
-def _compute_porosity(calc, vsh, data, curve_mapping, p, warnings):
-    """Density, neutron and sonic porosity, PHIT and PHIE (results land in ``calc``)."""
+def _compute_porosity(calc, vsh, data, curve_mapping, p, warnings, only=None):
+    """Density, neutron and sonic porosity, PHIT and PHIE (results land in ``calc``).
+
+    ``only`` repeats the calculation on a ``calc`` that already holds one: just that PHIE method
+    runs, and the sonic porosity and the NPHI unit check are not repeated (Monte Carlo).
+    """
     rhob_curve = curve_mapping.get("RHOB", "RHOB")
     nphi_curve = curve_mapping.get("NPHI", "NPHI")
     dt_curve = curve_mapping.get("DT", "DT")
@@ -345,7 +349,7 @@ def _compute_porosity(calc, vsh, data, curve_mapping, p, warnings):
     rho_matrix, rho_fluid = p["rho_matrix"], p["rho_fluid"]
     dt_matrix, dt_fluid = p["dt_matrix"], p["dt_fluid"]
 
-    if has_neutron and data[nphi_curve].median() > 1.0:
+    if only is None and has_neutron and data[nphi_curve].median() > 1.0:
         warnings.add(
             "NPHI_PERCENT",
             f"NPHI curve {nphi_curve} has a median above 1.0; it looks like percent, "
@@ -356,7 +360,7 @@ def _compute_porosity(calc, vsh, data, curve_mapping, p, warnings):
         calc.calculate_porosity_density(rhob_curve, rho_matrix, rho_fluid)
     if has_neutron:
         calc.calculate_porosity_neutron(nphi_curve, resolve_nphi_matrix(p))
-    if has_sonic:
+    if has_sonic and only is None:
         calc.calculate_porosity_sonic(dt_curve, dt_matrix, dt_fluid)
     # Gas samples are flagged whenever the correction is on, whatever the primary
     # PHIE method; PHIT then uses RMS there (Gaymard-Poupon).
@@ -390,6 +394,7 @@ def _compute_porosity(calc, vsh, data, curve_mapping, p, warnings):
         dn_combination=p["dn_combination"],
         gas_crossover_min=p["gas_crossover_min"],
         gas_vsh_max=p["gas_vsh_max"],
+        only=only,
     )
     partial = getattr(calc, "phie_partial", None)
     if partial is not None:
@@ -412,6 +417,7 @@ class TemperatureContext:
     temp: pd.Series                      # degF per sample
     factor: Optional[pd.Series]          # Arps Rw(T)/Rw(T_ref); None unless temp_correction
     source: Dict                         # recorded in summary["temperature"]
+    tvd: Optional[pd.Series] = None      # ft per sample, what ``temp`` was computed from
 
 
 def _tvd_source(data: pd.DataFrame, p: Dict, curve_mapping: Optional[Dict] = None,
@@ -453,7 +459,15 @@ def temperature_context(data: pd.DataFrame, p: Dict,
         "range": [float(temp.min()), float(temp.max())],
         "notes": list(tvd_source.notes),
     }
-    return TemperatureContext(temp, factor, source)
+    return TemperatureContext(temp, factor, source, tvd)
+
+
+def with_gradient(tctx: TemperatureContext, p: Dict, gradient: float, index) -> TemperatureContext:
+    """``tctx`` at another temperature gradient, for the samples of ``index`` (Monte Carlo)."""
+    temp = formation_temperature(tctx.tvd.loc[index], float(p["surface_temp"]), float(gradient),
+                                 float(p.get("temp_datum_depth") or 0.0))
+    factor = None if tctx.factor is None else arps_factor(temp, float(p["rw_ref_temp"]))
+    return TemperatureContext(temp, factor, tctx.source, tctx.tvd)
 
 
 def temperature_factor(data: pd.DataFrame, p: Dict,

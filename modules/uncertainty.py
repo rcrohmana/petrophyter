@@ -1,16 +1,20 @@
 """Monte Carlo uncertainty on HCPV and pay: distributions, sampling, kernel, statistics, tornado.
 
-Pure module: numpy, scipy and pandas only, never Qt. Parameters (a, m, n, Rw, Rsh and the three
-cutoffs) become distributions defined once for the project. A realisation draws one perturbation per
-parameter and applies it to the resolved value of every well and zone segment, so the scopes,
-presets and auto estimates the resolver produced are kept. The deterministic results and summary
-are never touched.
+Pure module: numpy, scipy and pandas only, never Qt. Parameters (a, m, n, Rw, Rsh, the three
+cutoffs, the porosity points, the GR baseline and the temperature gradient) become distributions
+defined once for the project. A realisation draws one perturbation per parameter and applies it to
+the resolved value of every segment, so the scopes, presets and auto estimates the resolver produced
+are kept: an auto Rw, Rsh, shale point or baseline is perturbed, never estimated again. The draw of a
+parameter is the same for every well (shared), or each well has its own for the parameters marked
+"per well" (independent), or a mixture of both (correlated). The deterministic results and summary are
+never touched.
 
 Convention: P90 is the low case (exceeded with 90 % probability), P10 the high case.
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 import time
 import warnings
@@ -26,22 +30,41 @@ from modules.las_utils import mask_nonpositive
 from modules.lrlc.chain import rerun_chain
 from modules.petrophysics import PetrophysicsCalculator, depth_increments, pay_summary
 from modules.pipeline import (
-    PARAM_DEFAULTS, PipelineError, _filter_formations, _ml_calc, _primary_sw,
-    _sw_effective_inputs,
-    run_pipeline,
+    GR_MANUAL, PARAM_DEFAULTS, PipelineError, SandBasis, _compute_porosity, _compute_vsh,
+    _filter_formations, _has, _ml_calc, _primary_sw, _sw_effective_inputs, resolve_nphi_matrix,
+    resolve_vsh_primary, run_pipeline, with_gradient,
 )
+from modules.statistics_utils import MIN_GR_SEPARATION
 
 # Canonical parameter order: sampling columns follow this order, never the UI order.
-PARAM_ORDER: Tuple[str, ...] = ("a", "m", "n", "rw", "rsh", "vsh_cutoff", "phi_cutoff", "sw_cutoff")
+# The names from rho_matrix on came later: they stay at the end, so a setup without them keeps its draws.
+PARAM_ORDER: Tuple[str, ...] = (
+    "a", "m", "n", "rw", "rsh", "vsh_cutoff", "phi_cutoff", "sw_cutoff",
+    "rho_matrix", "rho_fluid", "rho_shale", "nphi_shale", "nphi_matrix", "gr_min", "gr_max",
+    "temp_gradient")
 
-# Parameters that act on the saturation stage (class S) and on the pay flags only (class C).
-SATURATION_PARAMS = ("a", "m", "n", "rw", "rsh")
+# Parameters that act on the saturation stage (class S), on the pay flags only (class C), and on
+# Vsh and porosity, which are then calculated again (class P).
+SATURATION_PARAMS = ("a", "m", "n", "rw", "rsh", "temp_gradient")
 CUTOFF_PARAMS = ("vsh_cutoff", "phi_cutoff", "sw_cutoff")
+POROSITY_PARAMS = ("rho_matrix", "rho_fluid", "rho_shale", "nphi_shale", "nphi_matrix")
+GR_PARAMS = ("gr_min", "gr_max")
+LATER_PARAMS = POROSITY_PARAMS + GR_PARAMS + ("temp_gradient",)     # session format 2.12
+
+# How the draws of the wells relate, and the parameters that are "per well" unless the user says
+# otherwise. Rw is not: independent errors of one aquifer would cancel in the field sum. The
+# temperature gradient is per well only where it comes from the well's own header temperature.
+WELL_DRAWS = ("shared", "independent", "correlated")
+PER_WELL_DEFAULT = ("rsh", "rho_shale", "nphi_shale", "gr_min", "gr_max")
+HEADER_GRADIENT = "auto (LAS header)"
 
 # Default perturbation mode: relative for positive, skewed quantities, additive otherwise.
 DEFAULT_MODES: Dict[str, str] = {
     "a": "relative", "m": "additive", "n": "additive", "rw": "relative", "rsh": "relative",
     "vsh_cutoff": "additive", "phi_cutoff": "additive", "sw_cutoff": "additive",
+    "rho_matrix": "additive", "rho_fluid": "additive", "rho_shale": "additive",
+    "nphi_shale": "additive", "nphi_matrix": "additive", "gr_min": "additive", "gr_max": "additive",
+    "temp_gradient": "relative",
 }
 
 # Hard physical bounds applied after perturbation, per segment. (low, high, low_open, high_open):
@@ -55,6 +78,14 @@ BOUNDS: Dict[str, Tuple[float, float, bool, bool]] = {
     "vsh_cutoff": (0.0, 1.0, True, False),
     "phi_cutoff": (0.0, 0.5, False, False),
     "sw_cutoff": (0.0, 1.0, True, False),
+    "rho_matrix": (2.0, 5.0, False, False),
+    "rho_fluid": (0.1, 1.6, False, False),
+    "rho_shale": (1.0, 4.0, False, False),
+    "nphi_shale": (0.0, 1.0, False, False),
+    "nphi_matrix": (-0.2, 0.2, False, False),
+    "gr_min": (0.0, 1e4, False, False),
+    "gr_max": (0.0, 1e4, False, False),       # and at least MIN_GR_SEPARATION above gr_min
+    "temp_gradient": (0.01, 20.0, False, False),
 }
 
 # Triangular [low, mid, high] offsets the "Suggested ranges" button fills (fractions for relative).
@@ -67,6 +98,14 @@ SUGGESTED_RANGES: Dict[str, Tuple[float, float, float]] = {
     "vsh_cutoff": (-0.05, 0.0, 0.05),
     "phi_cutoff": (-0.02, 0.0, 0.02),
     "sw_cutoff": (-0.05, 0.0, 0.05),
+    "rho_matrix": (-0.02, 0.0, 0.02),
+    "rho_fluid": (-0.02, 0.0, 0.02),
+    "rho_shale": (-0.03, 0.0, 0.03),
+    "nphi_shale": (-0.03, 0.0, 0.03),
+    "nphi_matrix": (-0.01, 0.0, 0.01),
+    "gr_min": (-10.0, 0.0, 10.0),
+    "gr_max": (-10.0, 0.0, 10.0),
+    "temp_gradient": (-0.15, 0.0, 0.15),
 }
 
 KINDS = ("triangular", "normal", "uniform")
@@ -92,15 +131,34 @@ LRLC_QV = "estimated Qv"
 LRLC_MN_CURVE = "m/n curve shape (coefficients; only a whole-curve offset is varied)"
 LRLC_INVASION = "invasion-corrected Rt (frozen)"
 LRLC_DECON = "deconvolved Rt (frozen)"
+NO_TEMPERATURE = ("The temperature gradient has no effect: the temperature correction of Rw and the "
+                  "Waxman-Smits B from temperature are off.")
 CURVE_RELATIVE_ERROR = "m and n are curves in this well: use additive offsets"
 
 
+def _held_inputs(names) -> str:
+    """:data:`NOT_VARIED` without the inputs in ``names``, which the run varies."""
+    if not any(n in LATER_PARAMS for n in names):
+        return NOT_VARIED
+    held = [text for name, text in (
+        ("rho_matrix", "matrix density"), ("rho_fluid", "fluid density"),
+        ("rho_shale", "shale density"), ("nphi_shale", "shale neutron"),
+        ("nphi_matrix", "NPHI matrix")) if name not in names]
+    items = [f"porosity inputs ({', '.join(held + ['sonic points', 'gas correction'])})"]
+    gr = [text for name, text in (("gr_min", "GR clean baseline"), ("gr_max", "GR shale baseline"))
+          if name not in names]
+    items += ["GR baseline"] if len(gr) == 2 else gr
+    items.append("surface temperature" if "temp_gradient" in names else "temperature")
+    return ", ".join(items + ["depth"])
+
+
 def not_varied_text(shf_pay: bool = False, lrlc: Tuple[str, ...] = (),
-                    ml: Tuple[str, ...] = ()) -> str:
+                    ml: Tuple[str, ...] = (), names: Tuple[str, ...] = ()) -> str:
     """The "not varied" list; ``shf_pay`` adds the SHF Sw held for pay, ``lrlc`` the laminated-sand
     and mineral inputs that stay at their base values (see :func:`lrlc_not_varied`), ``ml`` the
-    modelled inputs whose model error is not varied (see :func:`ml_not_varied`)."""
-    out = NOT_VARIED
+    modelled inputs whose model error is not varied (see :func:`ml_not_varied`), ``names`` the
+    parameters the run varies."""
+    out = _held_inputs(names or ())
     if shf_pay:
         out = f"{out}, {NOT_VARIED_SHF}"
     if lrlc:
@@ -185,6 +243,7 @@ class Distribution:
     mid: float = 0.0             # triangular mode offset; normal: mean offset
     high: float = 0.0            # triangular/uniform upper offset
     sd: float = 0.0              # normal only (truncated at +/- NORMAL_TRUNCATION_SD)
+    per_well: Optional[bool] = None    # own draw per well; None: the default of the parameter
 
 
 def default_distributions() -> Dict[str, Distribution]:
@@ -200,11 +259,21 @@ class UncertaintyConfig:
     distributions: Dict[str, Distribution] = field(default_factory=default_distributions)
     # Pairwise rank correlation applied by a Gaussian copula, keyed by a pair in PARAM_ORDER order.
     correlations: Dict[Tuple[str, str], float] = field(default_factory=dict)
+    well_draws: str = "shared"         # one of WELL_DRAWS
+    well_rho: float = 0.5              # rank correlation between wells, for "correlated"
 
     def enabled_names(self) -> Tuple[str, ...]:
         """Enabled parameters in canonical order."""
         return tuple(n for n in PARAM_ORDER
                      if n in self.distributions and self.distributions[n].enabled)
+
+    def is_per_well(self, name: str, header_gradient: bool = False) -> bool:
+        """Whether ``name`` is marked "per well". ``header_gradient``: the temperature gradient of
+        the well comes from its own header temperature."""
+        own = self.distributions[name].per_well
+        if own is not None:
+            return own
+        return header_gradient if name == "temp_gradient" else name in PER_WELL_DEFAULT
 
 
 # ---------------------------------------------------------------------------------------------
@@ -265,6 +334,11 @@ def validate_config(cfg: UncertaintyConfig, curve_mn: bool = False) -> List[str]
         errors.append(f"Number of realisations must be between {N_MIN} and {N_MAX}.")
     if cfg.sampling not in SAMPLINGS:
         errors.append(f"Unknown sampling '{cfg.sampling}'.")
+    if cfg.well_draws not in WELL_DRAWS:
+        errors.append(f"Unknown draws between wells '{cfg.well_draws}'.")
+    elif cfg.well_draws == "correlated" and not (
+            isinstance(cfg.well_rho, (int, float)) and 0.0 <= cfg.well_rho <= 1.0):
+        errors.append("The correlation between wells must be between 0 and 1.")
     for name in names:
         d = cfg.distributions[name]
         ok_kind = d.kind in KINDS
@@ -376,6 +450,58 @@ def sample_parameters(cfg: UncertaintyConfig, n: Optional[int] = None,
     for j, name in enumerate(names):
         offsets[:, j] = marginal_quantile(cfg.distributions[name], u[:, j])
     return ParamDraws(names=names, offsets=offsets, uniforms=u)
+
+
+def header_gradient(params) -> bool:
+    """True when the temperature gradient of a well was derived from its own header temperature."""
+    info = ((params or {}).get("param_info") or {}).get("temp_gradient") or {}
+    return info.get("source") == HEADER_GRADIENT
+
+
+def _well_rng(seed: int, key: str):
+    """A generator that depends on the seed and the well key only, not on the other wells."""
+    digest = hashlib.sha256(str(key).encode("utf-8")).digest()
+    return np.random.default_rng([int(seed), *np.frombuffer(digest[:16], dtype="<u4").tolist()])
+
+
+def sample_well(cfg: UncertaintyConfig, draws: ParamDraws, key: str,
+                per_well: Tuple[str, ...]) -> np.ndarray:
+    """Offsets (n, k) of one well: ``draws`` with its own values for the ``per_well`` parameters.
+
+    In normal scores the per-well block splits into the part the shared parameters explain and a
+    residual. The residual is mixed as ``sqrt(g) * shared + sqrt(1 - g) * own``, so each well keeps
+    the marginals and the requested correlations between parameters, and two wells correlate with
+    ``well_rho`` (0 for independent). At 1 the shared draw is returned unchanged.
+    """
+    rho = float(cfg.well_rho) if cfg.well_draws == "correlated" else 0.0
+    own = [j for j, nm in enumerate(draws.names) if nm in per_well]
+    if not own or cfg.well_draws == "shared" or rho >= 1.0:
+        return draws.offsets
+    rest = [j for j in range(len(draws.names)) if j not in own]
+    n = draws.offsets.shape[0]
+    rng = _well_rng(cfg.seed, key)
+    if cfg.sampling == "lhs":
+        u = stats.qmc.LatinHypercube(d=len(own), seed=rng).random(n)
+    else:
+        u = rng.random((n, len(own)))
+    eps = 1e-12
+    e = stats.norm.ppf(np.clip(u, eps, 1.0 - eps))
+    z = stats.norm.ppf(draws.uniforms)
+    r = _copula_matrix(cfg, draws.names)
+    explained = np.zeros((n, len(own)))
+    cov = r[np.ix_(own, own)]
+    if rest:
+        b = np.linalg.solve(r[np.ix_(rest, rest)], r[np.ix_(rest, own)])
+        explained = z[:, rest] @ b
+        cov = cov - r[np.ix_(own, rest)] @ b
+    g = 2.0 * math.sin(math.pi * rho / 6.0)
+    mixed = (explained + math.sqrt(g) * (z[:, own] - explained)
+             + math.sqrt(1.0 - g) * (e @ np.linalg.cholesky(cov).T))
+    uw = np.clip(stats.norm.cdf(mixed), eps, 1.0 - eps)
+    out = draws.offsets.copy()
+    for i, j in enumerate(own):
+        out[:, j] = marginal_quantile(cfg.distributions[draws.names[j]], uw[:, i])
+    return out
 
 
 def apply_offset(name: str, base, offset, mode: str):
@@ -492,16 +618,35 @@ def rank_correlations(offsets, names, output) -> Dict[str, float]:
 # ---------------------------------------------------------------------------------------------
 
 def config_to_dict(cfg: UncertaintyConfig) -> Dict[str, Any]:
-    """JSON-safe dict; correlations become a list of [a, b, rho]."""
-    return {
+    """JSON-safe dict; correlations become a list of [a, b, rho].
+
+    What came with session format 2.12 (:data:`LATER_PARAMS`, the per-well marks and the draws
+    between wells) is written only where it differs from the default; see :func:`uses_later_setup`.
+    """
+    blank = default_distributions()
+    out = {
         "n": int(cfg.n), "seed": int(cfg.seed), "sampling": cfg.sampling,
         "distributions": {
             name: {"enabled": bool(d.enabled), "kind": d.kind, "mode": d.mode,
-                   "low": float(d.low), "mid": float(d.mid), "high": float(d.high), "sd": float(d.sd)}
+                   "low": float(d.low), "mid": float(d.mid), "high": float(d.high), "sd": float(d.sd),
+                   **({} if d.per_well is None else {"per_well": bool(d.per_well)})}
             for name, d in cfg.distributions.items()
+            if name not in LATER_PARAMS or d != blank[name]
         },
         "correlations": [[a, b, float(r)] for (a, b), r in cfg.correlations.items()],
     }
+    if cfg.well_draws != "shared":
+        out["well_draws"] = cfg.well_draws
+        if cfg.well_draws == "correlated":
+            out["well_rho"] = float(cfg.well_rho)
+    return out
+
+
+def uses_later_setup(cfg: UncertaintyConfig) -> bool:
+    """True when the setup holds something a session before format 2.12 cannot."""
+    d = config_to_dict(cfg)
+    return "well_draws" in d or any(
+        name in LATER_PARAMS or "per_well" in row for name, row in d["distributions"].items())
 
 
 def _num(v, default):
@@ -536,6 +681,12 @@ def config_from_dict(d: Optional[Dict[str, Any]]) -> UncertaintyConfig:
                 dist.mode = src["mode"]
             for f in ("low", "mid", "high", "sd"):
                 setattr(dist, f, _num(src.get(f), getattr(dist, f)))
+            if isinstance(src.get("per_well"), bool):
+                dist.per_well = src["per_well"]
+    if d.get("well_draws") in WELL_DRAWS:
+        cfg.well_draws = d["well_draws"]
+    rho = _num(d.get("well_rho"), cfg.well_rho)
+    cfg.well_rho = rho if 0.0 <= rho <= 1.0 else cfg.well_rho
     corr = d.get("correlations")
     if isinstance(corr, (list, tuple)):
         for item in corr:
@@ -595,6 +746,9 @@ class _Segment:
     sand_basis: Any = None                # frozen SandBasis the Sw models read
     m_values: Optional[np.ndarray] = None   # frozen M_VAR (None: scalar m)
     n_values: Optional[np.ndarray] = None   # frozen N_VAR (None: scalar n)
+    # A second calculator for realisations that vary porosity or GR, made on first use. ``calc``
+    # keeps the base porosity for the others.
+    phi_calc: Optional[PetrophysicsCalculator] = None
 
 
 @dataclass
@@ -620,9 +774,13 @@ class FrozenWell:
 
 def _primary_sw_values(seg: _Segment, frozen_mapping, sp, rw, rsh, warn,
                        rt_values=None, qv_values=None, basis=None,
-                       m_values=None, n_values=None) -> np.ndarray:
-    sw, _, _, _ = _primary_sw(seg.calc, seg.data, frozen_mapping, sp, seg.vsh_s, rw, rsh,
-                              seg.tctx, warn, seg.rsh_auto, only_primary=True,
+                       m_values=None, n_values=None, calc=None, vsh_s=None,
+                       tctx=None) -> np.ndarray:
+    """The primary Sw. ``calc`` (with its porosity), ``vsh_s`` and ``tctx`` replace the segment's."""
+    sw, _, _, _ = _primary_sw(calc if calc is not None else seg.calc, seg.data, frozen_mapping, sp,
+                              vsh_s if vsh_s is not None else seg.vsh_s, rw, rsh,
+                              tctx if tctx is not None else seg.tctx, warn, seg.rsh_auto,
+                              only_primary=True,
                               rt_values=rt_values, qv_values=qv_values, basis=basis,
                               m_values=m_values, n_values=n_values)
     return np.asarray(sw, dtype=float)
@@ -669,8 +827,13 @@ def freeze_well(key, name, data, curve_mapping, params, formation_tops=None, ml=
         calc = _ml_calc(PetrophysicsCalculator(seg_data), seg_data, b.params)
         calc.results["PHIE"] = pd.Series(b.phie, index=seg_data.index)
         calc.results["PHIT"] = pd.Series(b.phit, index=seg_data.index)
+        seg_params = {k: v for k, v in b.params.items() if k != "_ml_masked"}
+        if seg_params["vsh_baseline_method"] != GR_MANUAL:
+            # The baseline the run estimated, so that a repeated Vsh does not estimate it again.
+            seg_params.update(vsh_baseline_method=GR_MANUAL, gr_min_manual=summary["gr_min"],
+                              gr_max_manual=summary["gr_max"])
         seg = _Segment(
-            positions=np.asarray(b.positions, dtype=np.intp), params=dict(b.params),
+            positions=np.asarray(b.positions, dtype=np.intp), params=seg_params,
             rw=b.rw, rsh=b.rsh, rsh_auto=bool(b.rsh_auto), tctx=b.tctx, has_rt=bool(b.has_rt),
             data=seg_data, vsh_s=pd.Series(b.vsh, index=seg_data.index),
             vsh=np.asarray(b.vsh, dtype=float), phie=np.asarray(b.phie, dtype=float), calc=calc,
@@ -705,6 +868,63 @@ def freeze_well(key, name, data, curve_mapping, params, formation_tops=None, ml=
                       curve_mapping=dict(curve_mapping))
 
 
+def _gr_baseline(sp, theta, apply, clipped) -> Tuple[float, float]:
+    """The perturbed GR baseline, never closer than ``MIN_GR_SEPARATION`` (or than the base pair)."""
+    base_lo, base_hi = float(sp["gr_min_manual"]), float(sp["gr_max_manual"])
+    lo = apply("gr_min", base_lo) if "gr_min" in theta else base_lo
+    hi = apply("gr_max", base_hi) if "gr_max" in theta else base_hi
+    gap = min(MIN_GR_SEPARATION, base_hi - base_lo)
+    if hi - lo < gap:
+        for name in GR_PARAMS:
+            if name in theta:
+                clipped[name] = True
+        if "gr_max" in theta:
+            hi = lo + gap
+        else:
+            lo = hi - gap
+    return lo, hi
+
+
+def _vary_porosity(seg: _Segment, mapping, theta, apply, clipped, warn):
+    """``(calc, vsh series, params)`` with Vsh and porosity calculated again by the pipeline's own
+    functions at the perturbed porosity points and GR baseline."""
+    sp = dict(seg.params)
+    if seg.phi_calc is None:
+        calc = _ml_calc(PetrophysicsCalculator(seg.data), seg.data, sp)
+        _compute_porosity(calc, seg.vsh_s, seg.data, mapping, sp, warn)
+        seg.phi_calc = calc
+        calc.base_method = calc.phie_method_used
+    calc, vsh = seg.phi_calc, seg.vsh_s
+    if any(k in theta for k in GR_PARAMS) and _has(mapping.get("GR", "GR"), seg.data):
+        sp["gr_min_manual"], sp["gr_max_manual"] = _gr_baseline(sp, theta, apply, clipped)
+        # Only the reference method: the others are comparison curves.
+        sp["vsh_methods"] = [resolve_vsh_primary(sp["vsh_methods"] or ["Linear"],
+                                                 sp.get("vsh_primary_method"))]
+        vsh, _, _ = _compute_vsh(calc, None, seg.data, mapping, sp, warn)
+    for name in ("rho_matrix", "rho_fluid", "rho_shale", "nphi_shale"):
+        if name in theta:
+            sp[name] = apply(name, float(sp[name]))
+    if "nphi_matrix" in theta:
+        sp["nphi_matrix"] = apply("nphi_matrix", float(resolve_nphi_matrix(sp)))
+    _compute_porosity(calc, vsh, seg.data, mapping, sp, warn, only=calc.base_method)
+    return calc, vsh, sp
+
+
+def _moved_basis(seg: _Segment, phie, phit, vsh):
+    """The sand basis with the new bulk values where it holds the bulk ones; the sand values of a
+    laminated sample stay as the run solved them (Thomas-Stieber is not varied)."""
+    basis = seg.sand_basis
+    if basis is None:
+        return None
+
+    def same(a, b):
+        return (a == b) | (np.isnan(a) & np.isnan(b))
+
+    bulk = same(basis.phie, seg.phie) & same(basis.vsh, seg.vsh)
+    return SandBasis(phie=np.where(bulk, phie, basis.phie), phit=np.where(bulk, phit, basis.phit),
+                     vsh=np.where(bulk, vsh, basis.vsh))
+
+
 def _scope_metrics(vsh, phie, sw, dz, gross, res, pay, hcpv_pay_d, hcpv_res_d, idx) -> Dict[str, float]:
     """Metrics of one scope (idx None = whole well). pay_summary does the thickness/averages."""
     if idx is None:
@@ -732,7 +952,8 @@ def evaluate(frozen: FrozenWell, theta: Dict[str, float],
     mode_of = {**DEFAULT_MODES, **(modes or {})}
     theta = {k: float(v) for k, v in theta.items() if k in BOUNDS}
     clipped = {k: False for k in theta}
-    saturation_varied = any(k in SATURATION_PARAMS for k in theta)
+    porosity_varied = any(k in POROSITY_PARAMS or k in GR_PARAMS for k in theta)
+    saturation_varied = porosity_varied or any(k in SATURATION_PARAMS for k in theta)
     warn = IssueLog()
 
     def apply(name, base):
@@ -746,8 +967,19 @@ def evaluate(frozen: FrozenWell, theta: Dict[str, float],
     gross = np.zeros(n, dtype=bool)
     res = np.zeros(n, dtype=bool)
     pay = np.zeros(n, dtype=bool)
+    vsh_all, phie_all = frozen.vsh, frozen.phie
+    if porosity_varied:
+        vsh_all, phie_all = vsh_all.copy(), phie_all.copy()
     for seg in frozen.segments:
         sp = seg.params
+        calc, vsh_s, basis, vsh, phie = None, None, seg.sand_basis, seg.vsh, seg.phie
+        if porosity_varied:
+            calc, vsh_s, sp = _vary_porosity(seg, frozen.curve_mapping, theta, apply, clipped, warn)
+            vsh = vsh_s.to_numpy(dtype=float)
+            phie = calc.results["PHIE"].to_numpy(dtype=float)
+            basis = _moved_basis(seg, phie, calc.results["PHIT"].to_numpy(dtype=float)
+                                 if "PHIT" in calc.results else np.full(len(phie), np.nan), vsh)
+            vsh_all[seg.positions], phie_all[seg.positions] = vsh, phie
         c_v = apply("vsh_cutoff", sp["vsh_cutoff"]) if "vsh_cutoff" in theta else sp["vsh_cutoff"]
         c_phi = apply("phi_cutoff", sp["phi_cutoff"]) if "phi_cutoff" in theta else sp["phi_cutoff"]
         c_sw = apply("sw_cutoff", sp["sw_cutoff"]) if "sw_cutoff" in theta else sp["sw_cutoff"]
@@ -768,28 +1000,38 @@ def evaluate(frozen: FrozenWell, theta: Dict[str, float],
                 n_values = apply("n", n_values)
             rw = apply("rw", seg.rw) if "rw" in theta else seg.rw
             rsh = apply("rsh", seg.rsh) if "rsh" in theta else seg.rsh
+            tctx = seg.tctx
+            if "temp_gradient" in theta and tctx is not None:
+                tctx = with_gradient(tctx, sp, apply("temp_gradient", float(sp["temp_gradient"])),
+                                     seg.data.index)
             rt_values = seg.rt_sw
-            if seg.chain_replay is not None and ("rsh" in theta or "rw" in theta):
-                eff = _sw_effective_inputs(p2, rw, rsh, seg.rsh_auto, seg.tctx, seg.data)
+            if seg.chain_replay is not None and any(
+                    k in theta for k in ("rsh", "rw", "temp_gradient")):
+                eff = _sw_effective_inputs(p2, rw, rsh, seg.rsh_auto, tctx, seg.data)
                 rt_values = rerun_chain(seg.chain_replay, {"rsh": eff.rsh, "rw": eff.rw})
-            sw = _primary_sw_values(seg, frozen.curve_mapping, p2, rw, rsh, warn,
-                                    rt_values=rt_values, qv_values=seg.qv_values,
-                                    basis=seg.sand_basis, m_values=m_values,
-                                    n_values=n_values)
+            solver = calc if calc is not None else seg.calc
+            solver.sw_rows = (vsh < c_v) & (phie > c_phi)      # no metric reads Sw elsewhere
+            try:
+                sw = _primary_sw_values(seg, frozen.curve_mapping, p2, rw, rsh, warn,
+                                        rt_values=rt_values, qv_values=seg.qv_values,
+                                        basis=basis, m_values=m_values,
+                                        n_values=n_values, calc=calc, vsh_s=vsh_s, tctx=tctx)
+            finally:
+                solver.sw_rows = None
         if seg.sw_hold is not None:
             sw = np.where(np.isfinite(seg.sw_hold), seg.sw_hold, sw)
         pos = seg.positions
-        g = seg.vsh < c_v
-        r = g & (seg.phie > c_phi)
+        g = vsh < c_v
+        r = g & (phie > c_phi)
         pay_seg = r & (sw < c_sw)
         sw_all[pos] = sw
         gross[pos], res[pos], pay[pos] = g, r, pay_seg
 
     with np.errstate(invalid="ignore"):
-        frac = np.clip(frozen.phie * (1.0 - sw_all), 0.0, 1.0)
+        frac = np.clip(phie_all * (1.0 - sw_all), 0.0, 1.0)
         d_pay = np.nan_to_num(np.where(pay, frac, 0.0) * frozen.dz, nan=0.0)
         d_res = np.nan_to_num(np.where(res, frac, 0.0) * frozen.dz, nan=0.0)
-    args = (frozen.vsh, frozen.phie, sw_all, frozen.dz, gross, res, pay, d_pay, d_res)
+    args = (vsh_all, phie_all, sw_all, frozen.dz, gross, res, pay, d_pay, d_res)
     return {
         "well": _scope_metrics(*args, None),
         "zones": {z: _scope_metrics(*args, frozen.zone_idx[z]) for z in frozen.zones},
@@ -853,6 +1095,9 @@ class MCResult:
     lrlc_items: tuple = ()                # laminated-sand / mineral inputs held fixed
     ml_items: tuple = ()                  # modelled inputs held at the model's value
     lrlc_laminated: bool = False          # a laminated step is active (Rsh moves its Rt)
+    well_draws: str = "shared"
+    per_well: dict = field(default_factory=dict)       # well key -> names with a draw of its own
+    well_offsets: dict = field(default_factory=dict)   # well key -> (n, k), only where they differ
 
 
 def _scope_series(frozen_wells, per_well_zone: Dict[Tuple[int, Optional[str]], Dict[str, np.ndarray]]):
@@ -873,8 +1118,12 @@ def _scope_series(frozen_wells, per_well_zone: Dict[Tuple[int, Optional[str]], D
 
 
 def _run_batch(frozen_wells, thetas: List[Dict[str, float]], modes, cancel=None, progress=None,
-               clipped_out: Optional[Dict[str, np.ndarray]] = None):
-    """Evaluate every theta for every well; returns per-(well, zone) metric arrays or None."""
+               clipped_out: Optional[Dict[str, np.ndarray]] = None, own=None):
+    """Evaluate every theta for every well; returns per-(well, zone) metric arrays or None.
+
+    ``own`` ({well key: thetas}) replaces ``thetas`` for the wells with draws of their own.
+    """
+    own = own or {}
     n = len(thetas)
     per = {}
     for wi, fw in enumerate(frozen_wells):
@@ -885,7 +1134,7 @@ def _run_batch(frozen_wells, thetas: List[Dict[str, float]], modes, cancel=None,
         if cancel is not None and cancel():
             return None
         for wi, fw in enumerate(frozen_wells):
-            r = evaluate(fw, theta, modes)
+            r = evaluate(fw, own[fw.key][i] if fw.key in own else theta, modes)
             for m, v in r["well"].items():
                 per[(wi, None)][m][i] = v
             for z, zm in r["zones"].items():
@@ -925,8 +1174,17 @@ def run_monte_carlo(frozen_wells, cfg: UncertaintyConfig, progress=None, cancel=
     modes = {nm: cfg.distributions[nm].mode for nm in names}
     thetas = [dict(zip(names, row)) for row in draws.offsets.tolist()]
     clipped_flags = {nm: np.zeros(n, dtype=bool) for nm in names}
+    per_well, well_offsets = {}, {}
+    if cfg.well_draws != "shared":
+        for fw in frozen_wells:
+            header = bool(fw.segments) and header_gradient(fw.segments[0].params)
+            per_well[fw.key] = tuple(nm for nm in names if cfg.is_per_well(nm, header))
+            offsets = sample_well(cfg, draws, fw.key, per_well[fw.key])
+            if offsets is not draws.offsets:
+                well_offsets[fw.key] = offsets
+    own = {key: [dict(zip(names, row)) for row in off.tolist()] for key, off in well_offsets.items()}
 
-    per = _run_batch(frozen_wells, thetas, modes, cancel, progress, clipped_flags)
+    per = _run_batch(frozen_wells, thetas, modes, cancel, progress, clipped_flags, own)
     if per is None:
         return None
     values = _scope_series(frozen_wells, per)
@@ -962,7 +1220,10 @@ def run_monte_carlo(frozen_wells, cfg: UncertaintyConfig, progress=None, cancel=
                        for j, nm in enumerate(names)}
             tornado[(scope, metric)] = tornado_rows(deterministic[(scope, metric)], outputs)
 
-    rank_corr = {m: rank_correlations(draws.offsets, names, values[("field", m)]) for m in METRICS}
+    # With draws per well the field answers to the mean offset of its wells.
+    field_offsets = draws.offsets if not well_offsets else np.mean(
+        [well_offsets.get(fw.key, draws.offsets) for fw in frozen_wells], axis=0)
+    rank_corr = {m: rank_correlations(field_offsets, names, values[("field", m)]) for m in METRICS}
     clipped = {nm: float(clipped_flags[nm].mean()) for nm in names}
 
     warns: List[str] = []
@@ -976,7 +1237,12 @@ def run_monte_carlo(frozen_wells, cfg: UncertaintyConfig, progress=None, cancel=
     shf_pay = any(seg.sw_hold is not None for fw in frozen_wells for seg in fw.segments)
     lrlc_items, lrlc_laminated = lrlc_not_varied(frozen_wells)
     ml_items = ml_not_varied(frozen_wells)
-    warns.append(f"Not varied: {not_varied_text(shf_pay, lrlc_items, ml_items)}")
+    if "temp_gradient" in names:
+        flat = [fw.name for fw in frozen_wells if all(seg.tctx is None for seg in fw.segments)]
+        if flat:
+            warns.append(NO_TEMPERATURE if len(flat) == len(frozen_wells) else
+                         f"{NO_TEMPERATURE[:-1]} in {', '.join(flat)}.")
+    warns.append(f"Not varied: {not_varied_text(shf_pay, lrlc_items, ml_items, names)}")
     if any(item.startswith("imputed") for item in ml_items):
         warns.append(ML_SPREAD_NOTE[0].upper() + ML_SPREAD_NOTE[1:] + ".")
     if lrlc_laminated and "rsh" in names:
@@ -992,7 +1258,20 @@ def run_monte_carlo(frozen_wells, cfg: UncertaintyConfig, progress=None, cancel=
         rw_quality={fw.key: sorted({sg.rw_quality for sg in fw.segments if sg.rw_quality})
                     for fw in frozen_wells},
         shf_pay=shf_pay, lrlc_items=lrlc_items, lrlc_laminated=lrlc_laminated,
-        ml_items=ml_items)
+        ml_items=ml_items, well_draws=cfg.well_draws, per_well=per_well, well_offsets=well_offsets)
+
+
+def well_draws_text(result) -> str:
+    """How the draws of the wells relate in a result, e.g. "Independent (per well: rsh, gr_min)"."""
+    kind = getattr(result, "well_draws", "shared")
+    if kind == "shared":
+        return "Shared"
+    if kind == "correlated":
+        rho = ((getattr(result, "config", None) or {}).get("well_rho"))
+        kind = f"correlated, rho {rho:g}" if rho is not None else kind
+    marked = [nm for nm in result.names
+              if any(nm in own for own in (result.per_well or {}).values())]
+    return f"{kind[0].upper()}{kind[1:]} (per well: {', '.join(marked) or 'none'})"
 
 
 RW_QUALITY_TEXT = {"water_leg": "from water leg", "uniform": "uniform estimate"}
@@ -1012,6 +1291,8 @@ def rw_quality_text(result) -> str:
 PARAM_UNITS: Dict[str, str] = {
     "a": "", "m": "", "n": "", "rw": "ohm.m", "rsh": "ohm.m",
     "vsh_cutoff": "v/v", "phi_cutoff": "v/v", "sw_cutoff": "v/v",
+    "rho_matrix": "g/cc", "rho_fluid": "g/cc", "rho_shale": "g/cc", "nphi_shale": "v/v",
+    "nphi_matrix": "v/v", "gr_min": "API", "gr_max": "API", "temp_gradient": "°F/100 ft",
 }
 
 

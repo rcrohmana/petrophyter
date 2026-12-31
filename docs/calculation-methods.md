@@ -827,7 +827,7 @@ In a run with `m` and `n` curves, the offset drawn for `m` (or `n`) is added to 
 ### Limits
 
 - The formula is a statistical form, not a physical law. Check the fitted curve against core measurements of the formation factor, where there are any, and against the Pickett plot.
-- The saturation exponent has no fit: wet points do not constrain `n`.
+- Wet points do not constrain `n`; it has a fit of its own, to a reference Sw (above).
 - Below 2 % porosity, or where porosity or Vsh is missing, the constant values apply.
 - Wet points that are not water-bearing bias the fit toward high `m`; clay conduction biases `m` low.
 - A fit on bulk wet points is applied to the sand-lamina values in a zone that reads the sand basis; check that the two are consistent.
@@ -1017,7 +1017,7 @@ References: Ashfaq (US 11,709,287 B2).
 ## Uncertainty (Monte Carlo) *(v1.9.0)*
 
 The deterministic HCPV and net pay depend on parameters that are never known exactly. The Monte Carlo analysis
-repeats the saturation and pay stage N times with the parameters drawn from distributions you define, and
+repeats the calculation N times with the parameters drawn from distributions you define, and
 reports the spread. It reuses the same code as the analysis (the same Sw method selection, Rw and Rsh
 temperature factor, cutoff comparisons and thickness rule), and it never changes the deterministic results.
 HCPV here is the column thickness `Σ PHIE × (1 − Sw) × dz` in ft, as in the section above, not a volume: there
@@ -1025,26 +1025,42 @@ is no area, contact or fluid factor.
 
 ### Parameters varied
 
-Eight parameters can be varied: `a`, `m`, `n`, `Rw`, `Rsh`, and the Vsh, PHIE and Sw cutoffs. One distribution
-per parameter is defined for the whole project, and one realisation draws one offset `δ` per parameter. Each
-well and zone segment then takes its own resolved value `v` (after scopes, lithology presets, automatic
+Sixteen parameters can be varied. The first eight are `a`, `m`, `n`, `Rw`, `Rsh`, and the Vsh, PHIE and Sw
+cutoffs. The others *(not released yet)* are the matrix, fluid and shale densities, the shale neutron, the NPHI
+matrix, the clean and shale GR baselines, and the temperature gradient. One distribution per parameter is
+defined for the whole project, and one realisation draws one offset `δ` per parameter (see
+[Draws between wells](#draws-between-wells) for the case of one per well). Each well and zone segment then takes its own resolved value `v` (after scopes, lithology presets, automatic
 estimates and calibrations) and uses
 
 - relative mode: `v' = v × (1 + δ)`, with `δ` a fraction (0.10 is +10 %);
 - additive mode: `v' = v + δ`, with `δ` in the unit of the parameter.
 
-Relative is the default for `a`, `Rw` and `Rsh` (positive, skewed quantities), additive for `m`, `n` and the
-cutoffs. An automatic Rw or Rsh is perturbed after it is estimated; it is not re-estimated for each draw. The
-formation temperature factor is applied afterwards to the perturbed Rw and Rsh. Because the same `δ` applies to
-every well and zone, the wells are perfectly dependent for each parameter: this is conservative, and it gives
-the widest field spread.
+Relative is the default for `a`, `Rw`, `Rsh` and the temperature gradient, additive for the others. An automatic
+Rw, Rsh, shale point or GR baseline is perturbed after it is estimated; it is not estimated again for each draw,
+also when the porosity, Vsh or temperature it was estimated from changes. The formation temperature factor is
+applied afterwards to the perturbed Rw and Rsh. With shared draws the same `δ` applies to every well and zone, so
+the wells are perfectly dependent for each parameter: this is conservative, and it gives the widest field spread.
+
+What a parameter makes the run calculate again:
+
+- **Cutoffs**: the pay flags.
+- **`a`, `m`, `n`, `Rw`, `Rsh`**: Sw and the pay flags.
+- **Temperature gradient**: the temperature of each sample from its TVD, then Rw, Rsh and the bound-water Rw of
+  Dual-Water at that temperature and, with *B from temperature*, the Waxman-Smits B. The laminated-sand Rt follows
+  Rsh. It has no effect in a well where neither the temperature correction nor *B from temperature* is on; the run
+  and the page say so.
+- **Porosity points and GR baselines**: Vsh and porosity by the code of the analysis, then all of the above. The
+  two baselines keep at least 20 API between them (or their own distance when it is smaller).
 
 Only the primary Sw model is evaluated in each realisation. A segment without an RT curve has Sw = 1, as in the
 analysis, and samples with no valid resistivity or no valid Sw are excluded from pay and HCPV.
 
-**Not varied:** porosity (matrix and fluid densities, shale point, NPHI matrix, gas correction and the
-D-N combination), the GR baseline and Vsh, temperature, depth and the thickness rule, and the permeability
-coefficients. Permeability, Swirr and flow units do not enter HCPV, net pay or the averages in pay, so they
+**Not varied:** the inputs above that have no distribution enabled, the sonic matrix, fluid and shale points, the
+gas correction and the D-N combination, the surface temperature, depth and the thickness rule, and the
+permeability coefficients. The terms of the LRLC corrections stay at the values of the analysis when porosity or
+Vsh is varied: the Thomas-Stieber `Vlam` and the sand values of a laminated sample, the estimated Qv, the pyrite
+volume, the `m` and `n` curves, and the deconvolved and invasion-corrected Rt. So does the saturation-height Sw
+used for pay. Permeability, Swirr and flow units do not enter HCPV, net pay or the averages in pay, so they
 are not computed. A tornado without the porosity and shale inputs understates the total uncertainty, and
 the tab and the exports say so.
 
@@ -1074,6 +1090,29 @@ enabled, or the run is refused. The default is `ρ = 0`, independent draws; publ
 exponents are often positively related, and the choice is yours. `a` and `m` are also related in practice;
 keeping `a` fixed is the usual alternative to correlating them.
 
+### Draws between wells
+
+*(Not released yet.)* The setting **Between wells** decides whether the wells share the draws of the parameters marked **Per well**.
+A parameter without the mark always has one draw for all wells.
+
+- **Shared** (default): one draw for all wells.
+- **Independent**: each well has its own draw.
+- **Correlated**: the draws of two wells have the rank correlation `ρ` you set; 1 is Shared, 0 is Independent.
+
+In normal scores the shared draw `z` of a per-well parameter is split into the part `b` that the correlated shared
+parameters explain and a residual. Each well then uses
+
+`z_well = b + √g × (z − b) + √(1 − g) × L e_well`, with `g = 2 sin(πρ / 6)`
+
+where `e_well` is the well's own standard-normal draw and `L Lᵀ` the covariance of the residual. This keeps the
+distribution of each parameter and the correlations between parameters within every well. The draws of a well
+depend on the seed and the well only, so adding a well does not change the others.
+
+Marked per well by default: `Rsh`, the shale density and shale neutron, and the GR baselines. The temperature
+gradient is marked for the wells whose gradient comes from their own LAS header temperature. `Rw` is not:
+independent errors cancel between wells roughly as `1/√n`, so for wells in one aquifer they would make the field
+range too narrow. Mark the fluid density when the wells were drilled with different mud types.
+
 ### Physical limits
 
 After the offset is applied, the value is clipped to these limits for every segment. The share of realisations in
@@ -1087,6 +1126,10 @@ which a parameter was clipped is reported in the diagnostics.
 | `Rsh` | 0.05 to 5000 ohm.m |
 | Vsh cutoff, Sw cutoff | above 0 up to 1 |
 | PHIE cutoff | 0 to 0.5 |
+| Matrix, fluid, shale density | 2.0 to 5.0, 0.1 to 1.6, 1.0 to 4.0 g/cc |
+| Shale neutron, NPHI matrix | 0 to 1, −0.2 to 0.2 v/v |
+| GR baselines | 0 or more, shale at least 20 API above clean |
+| Temperature gradient | 0.01 to 20 °F/100 ft |
 
 ### Exceedance statistics
 
@@ -1111,7 +1154,7 @@ current parameters (it equals the Summary values for a well that is up to date).
 
 ### Aggregation over wells and zones
 
-Within a realisation all wells and zones share the same draw. For each realisation the field values are
+Within a realisation all zones of a well share the same draw, and all wells do with shared draws. For each realisation the field values are
 
 - HCPV and thickness (net pay, net reservoir): the sum over wells;
 - average PHIE in pay: weighted by each well's net pay;
@@ -1134,9 +1177,12 @@ runs from the smaller to the larger output, the swing is `|output at high − ou
 by swing, and the deterministic value is the centre line. It is available for HCPV net pay and net pay, for the field,
 each well and each zone.
 
+The tornado moves a parameter in all wells together, also when it is drawn per well.
+
 One-at-a-time ignores interactions between parameters and any correlation. As a cross-check, the Monte Carlo
 sample gives the Spearman rank correlation between each parameter's draws and the field value of the metric
-over all realisations (positive: a larger offset gives a larger result).
+over all realisations (positive: a larger offset gives a larger result). For a parameter drawn per well the mean of
+the wells' offsets is used.
 
 ## Machine Learning *(v2.0.0)*
 

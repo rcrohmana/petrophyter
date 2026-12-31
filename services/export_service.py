@@ -963,7 +963,7 @@ def _uncertainty_scopes(result):
 
 def uncertainty_header_frame(result, stale: bool) -> pd.DataFrame:
     """Key/value block above the Uncertainty table."""
-    from modules.uncertainty import RSH_LAMINATED_NOTE, not_varied_text
+    from modules.uncertainty import RSH_LAMINATED_NOTE, not_varied_text, well_draws_text
 
     rows = [
         ("Seed", int(result.seed)),
@@ -972,8 +972,11 @@ def uncertainty_header_frame(result, stale: bool) -> pd.DataFrame:
         ("Convention", P90_CONVENTION),
         ("Not varied", not_varied_text(bool(getattr(result, "shf_pay", False)),
                                        tuple(getattr(result, "lrlc_items", ()) or ()),
-                                       tuple(getattr(result, "ml_items", ()) or ()))),
+                                       tuple(getattr(result, "ml_items", ()) or ()),
+                                       tuple(getattr(result, "names", ()) or ()))),
     ]
+    if getattr(result, "well_draws", "shared") != "shared":
+        rows.append(("Draws between wells", well_draws_text(result)))
     if getattr(result, "lrlc_laminated", False):
         rows.append(("Rsh", RSH_LAMINATED_NOTE))
     rows.append(("Out of date", "Yes" if stale else "No"))

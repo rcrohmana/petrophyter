@@ -9,7 +9,15 @@
   or a file with several. Formation temperature and the height above the free water level then use it. A
   mapped TVD curve still comes first.
 - **`TVD_CALC`** in the results, the exports and both log displays when a survey is used.
-- **Session format 2.12**, only for projects with a deviation survey or the new mark below.
+- **Wider Monte Carlo**: the matrix, fluid and shale densities, the shale neutron, the NPHI matrix, the GR
+  baselines and the temperature gradient can have a distribution. Vsh and porosity are then calculated again in
+  every realisation. All are off and empty until you set them; **Suggested ranges** fills them.
+- **Faster Monte Carlo** with Simandoux and a varied `n`: about 13 s instead of 24 s for ten wells of 10,000
+  samples and 300 realisations, with the same numbers. All sixteen parameters take about 24 s.
+- **Draws between wells**: **Shared** (as before), **Independent** or **Correlated**, with a **Per well** mark for
+  each parameter. Rw is shared unless you mark it.
+- **Session format 2.12**, only for projects with a deviation survey, the new mark below or the wider Monte
+  Carlo setup.
 - **Array induction curves and Deconvolution**: the run warns when Deconvolution is applied to a deep curve
   that looks already vertically enhanced (array or high-resolution induction). A new check, **The deep curve
   is already vertically enhanced**, makes the shoulder-bed guard drop the step in every zone.
@@ -23,7 +31,8 @@
 
 **Calculation changes.** Only wells with a deviation survey in use change: their formation temperature,
 saturation-height Sw and what depends on them are on TVD instead of measured depth. The new mark and a fitted
-`n` change results only where you set or apply them. Every other well keeps its results.
+`n` change results only where you set or apply them. Every other well keeps its results, and a Monte Carlo setup
+without the new parameters and with shared draws keeps its numbers for the same seed.
 
 ## v2.2.0 (Build 20261226) — Current Release
 

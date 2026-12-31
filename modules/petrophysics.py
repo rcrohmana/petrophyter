@@ -275,6 +275,9 @@ class PetrophysicsCalculator:
         # Detections are not evaluated there; well-level estimators leave them out.
         self.detect_exclude = None
         self.estimate_exclude = None
+        # Rows whose Sw is needed (Monte Carlo): the iterative Simandoux solve leaves the others
+        # NaN. None: every row.
+        self.sw_rows = None
         self.data = data.copy()
         self.results = pd.DataFrame(index=data.index)
         if "DEPTH" in data.columns:
@@ -304,7 +307,7 @@ class PetrophysicsCalculator:
         Returns:
             pd.Series with the same index as self.data
         """
-        return pd.Series([fill_value] * len(self.data), index=self.data.index)
+        return pd.Series(fill_value, index=self.data.index)
 
     def _rw_values(self, rw):
         """Rw as a float, or as a float array aligned to the data rows.
@@ -926,6 +929,7 @@ class PetrophysicsCalculator:
         dn_combination: str = "Average",
         gas_crossover_min: float = 0.02,
         gas_vsh_max: float = 0.40,
+        only: str = None,
     ) -> Dict[str, pd.Series]:
         """
         Calculate all effective porosity methods.
@@ -947,6 +951,8 @@ class PetrophysicsCalculator:
             dn_combination: "Average" or "RMS" for PHIE_DN (RMS on gas samples)
             gas_crossover_min: Minimum PHID - PHIN to flag gas
             gas_vsh_max: Maximum Vsh for a gas flag
+            only: Calculate this method alone and make it PHIE, without the choice of a
+                fallback (a repeated run whose method is known). None: all methods.
 
         Returns:
             Dictionary with all PHIE calculations
@@ -968,20 +974,24 @@ class PetrophysicsCalculator:
         self.phie_method_used = None
 
         results = {}
-        results["PHIE_D"] = self.calculate_phie_density(
-            vsh, rhob_shale, rho_matrix, rho_fluid
-        )
-        results["PHIE_N"] = self.calculate_phie_neutron(vsh, nphi_shale, nphi_matrix)
-        results["PHIE_S"] = self.calculate_phie_sonic(
-            vsh, dt_shale, dt_matrix, dt_fluid
-        )
-        results["PHIE_DN"] = self.calculate_phie_density_neutron(
-            vsh, nphi_shale, rhob_shale, rho_matrix, rho_fluid,
-            nphi_matrix, dn_combination, gas_flag,
-        )
+        if only in (None, "PHIE_D"):
+            results["PHIE_D"] = self.calculate_phie_density(
+                vsh, rhob_shale, rho_matrix, rho_fluid
+            )
+        if only in (None, "PHIE_N"):
+            results["PHIE_N"] = self.calculate_phie_neutron(vsh, nphi_shale, nphi_matrix)
+        if only in (None, "PHIE_S"):
+            results["PHIE_S"] = self.calculate_phie_sonic(
+                vsh, dt_shale, dt_matrix, dt_fluid
+            )
+        if only in (None, "PHIE_DN"):
+            results["PHIE_DN"] = self.calculate_phie_density_neutron(
+                vsh, nphi_shale, rhob_shale, rho_matrix, rho_fluid,
+                nphi_matrix, dn_combination, gas_flag,
+            )
 
         # Gas correction (if enabled)
-        if gas_correction:
+        if gas_correction and only in (None, "PHIE_GAS"):
             results["PHIE_GAS"] = self.calculate_phie_gas_corrected(
                 vsh=vsh,
                 nphi_shale=nphi_shale,
@@ -994,6 +1004,12 @@ class PetrophysicsCalculator:
                 gas_crossover_min=gas_crossover_min,
                 gas_vsh_max=gas_vsh_max,
             )
+
+        if only is not None:
+            self.results["PHIE"] = results[only]
+            self.phie_method_used = only
+            self.phie_partial = None
+            return results
 
         # Determine available methods. A method needs a meaningful fraction of
         # valid points (not just 1 of thousands) before it can be selected as
@@ -1349,8 +1365,14 @@ class PetrophysicsCalculator:
         return sw
 
     @staticmethod
-    def _simandoux_scalar_n(A, B, C, n, rt_safe):
-        """Root of A*Sw^n + B*Sw - C = 0 for one saturation exponent."""
+    def _simandoux_scalar_n(A, B, C, n, rt_safe, rows=None):
+        """Root of A*Sw^n + B*Sw - C = 0 for one saturation exponent (only in ``rows`` if given)."""
+        if rows is not None and abs(n - 2.0) >= 1e-9:
+            out = np.full(rt_safe.shape, np.nan)
+            part = [np.broadcast_to(np.asarray(v, dtype=float), rt_safe.shape)[rows]
+                    for v in (A, B, C)]
+            out[rows] = PetrophysicsCalculator._simandoux_scalar_n(*part, n, rt_safe[rows])
+            return out
         if abs(n - 2.0) < 1e-9:
             # n == 2: closed-form quadratic  A*Sw^2 + B*Sw - C = 0
             discriminant = B**2 + 4 * A * C
@@ -1483,7 +1505,7 @@ class PetrophysicsCalculator:
         C = 1 / rt_safe
 
         if np.ndim(n) == 0:
-            raw = self._simandoux_scalar_n(A, B, C, n, rt_safe)
+            raw = self._simandoux_scalar_n(A, B, C, n, rt_safe, self.sw_rows)
         else:
             raw = self._simandoux_array_n(A, B, C, n, rt_safe)
 
