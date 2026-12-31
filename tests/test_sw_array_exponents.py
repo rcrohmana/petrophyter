@@ -53,10 +53,18 @@ KEYS = {"archie": "SW_ARCHIE", "indonesian": "SW_INDO", "simandoux": "SW_SIMAN",
         "waxman_smits": "SW_WS", "dual_water": "SW_DW"}
 
 
+# Scalar and array powers may take different numpy loops, which differ in the last bits on some
+# builds (1 to 2 units in the last place). Far below any error in a model.
+REL_TOL = 1e-12
+
+
 def _same(a, b):
+    """Same shape, NaN in the same places, finite values equal to a relative REL_TOL."""
     a = np.asarray(a, dtype=float)
     b = np.asarray(b, dtype=float)
-    return np.array_equal(a, b, equal_nan=True)
+    if a.shape != b.shape or not np.array_equal(np.isnan(a), np.isnan(b)):
+        return False
+    return np.allclose(a, b, rtol=REL_TOL, atol=0.0, equal_nan=True)
 
 
 @pytest.mark.parametrize("model", MODELS)
