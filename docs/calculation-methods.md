@@ -1026,7 +1026,7 @@ is no area, contact or fluid factor.
 ### Parameters varied
 
 Sixteen parameters can be varied. The first eight are `a`, `m`, `n`, `Rw`, `Rsh`, and the Vsh, PHIE and Sw
-cutoffs. The others *(not released yet)* are the matrix, fluid and shale densities, the shale neutron, the NPHI
+cutoffs. The others *(v2.3.0)* are the matrix, fluid and shale densities, the shale neutron, the NPHI
 matrix, the clean and shale GR baselines, and the temperature gradient. One distribution per parameter is
 defined for the whole project, and one realisation draws one offset `δ` per parameter (see
 [Draws between wells](#draws-between-wells) for the case of one per well). Each well and zone segment then takes its own resolved value `v` (after scopes, lithology presets, automatic
@@ -1092,7 +1092,7 @@ keeping `a` fixed is the usual alternative to correlating them.
 
 ### Draws between wells
 
-*(Not released yet.)* The setting **Between wells** decides whether the wells share the draws of the parameters marked **Per well**.
+*(v2.3.0)* The setting **Between wells** decides whether the wells share the draws of the parameters marked **Per well**.
 A parameter without the mark always has one draw for all wells.
 
 - **Shared** (default): one draw for all wells.

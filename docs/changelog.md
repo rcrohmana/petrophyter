@@ -2,7 +2,9 @@
 
 # Version History
 
-## Unreleased
+## v2.3.0 (Build 20261231) — Current Release
+
+See the [release notes](releases/v2.3.0.md) for a summary.
 
 - **Deviation survey** (**File → Open Deviation Survey…** and **Deviation Survey of Active Well…**): the TVD
   of a deviated well is computed from its survey by minimum curvature, with an optional tie-in, for one well
@@ -34,7 +36,7 @@ saturation-height Sw and what depends on them are on TVD instead of measured dep
 `n` change results only where you set or apply them. Every other well keeps its results, and a Monte Carlo setup
 without the new parameters and with shared draws keeps its numbers for the same seed.
 
-## v2.2.0 (Build 20261226) — Current Release
+## v2.2.0 (Build 20261226)
 
 See the [release notes](releases/v2.2.0.md) for a summary. The calculations are those of v2.1.0, with one
 change to when the free water level can be estimated.
