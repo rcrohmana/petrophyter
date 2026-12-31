@@ -30,6 +30,8 @@ def _log(qtbot, width):
     qtbot.waitExposed(plot)
     plot.plot_curves(_log_data())
     _settle(qtbot)
+    # The legends are fitted by a timer after the last resize; a busy computer can still be there.
+    qtbot.waitUntil(lambda: not plot._legend_timer.isActive(), timeout=10000)
     return plot
 
 
