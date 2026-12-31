@@ -2,7 +2,9 @@
 
 # Version History
 
-## Unreleased
+## v2.3.1 (Build 20261231) — Current Release
+
+See the [release notes](releases/v2.3.1.md) for a summary.
 
 Shorter ways through the daily work. No calculation and no session format changes.
 
@@ -21,7 +23,7 @@ Shorter ways through the daily work. No calculation and no session format change
 - **Drop** a session or a table on the window, besides LAS files.
 - One test of the log legends no longer depends on how busy the computer is.
 
-## v2.3.0 (Build 20261231) — Current Release
+## v2.3.0 (Build 20261231)
 
 See the [release notes](releases/v2.3.0.md) for a summary.
 
