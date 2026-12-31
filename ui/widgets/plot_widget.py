@@ -12,6 +12,7 @@ matplotlib.use("QtAgg")
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
+from matplotlib.ticker import FuncFormatter
 import numpy as np
 import pandas as pd
 from typing import Optional, List, Tuple, Dict
@@ -604,6 +605,24 @@ class CompositeLogPlot(PlotWidget):
         if handles:
             ax.legend(handles=handles, loc="upper right", fontsize=6)
 
+    @staticmethod
+    def _label_depth_with_tvd(ax, depth, tvd):
+        """Each depth label gets the TVD of the deviation survey under it."""
+        md, t = np.asarray(depth, dtype=float), np.asarray(tvd, dtype=float)
+        ok = np.isfinite(md) & np.isfinite(t)
+        if ok.sum() < 2:
+            return
+        order = np.argsort(md[ok])
+        md, t = md[ok][order], t[ok][order]
+
+        def text(value, _pos=None):
+            if not md[0] <= value <= md[-1]:
+                return f"{value:g}"
+            return f"{value:g}\n({np.interp(value, md, t):.0f})"
+
+        ax.yaxis.set_major_formatter(FuncFormatter(text))
+        ax.set_ylabel("Depth (ft), TVD in brackets", fontsize=LABEL_SIZE)
+
     def plot_petrophysics_summary(
         self,
         results: pd.DataFrame,
@@ -685,6 +704,8 @@ class CompositeLogPlot(PlotWidget):
             axes.append(ax)
 
         axes[0].set_ylabel("Depth (ft)", fontsize=LABEL_SIZE)
+        if "TVD_CALC" in filtered.columns:
+            self._label_depth_with_tvd(axes[0], depth, filtered["TVD_CALC"].values)
         for ax in axes[1:]:
             ax.tick_params(labelleft=False)
 

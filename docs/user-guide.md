@@ -167,6 +167,18 @@ Use **File → Open Pc Data…** to load laboratory capillary pressure (Pc) curv
 
 Loading Pc data changes no log result and does not mark a well as out of date. The number of curves and points appears in the status bar.
 
+### Opening a deviation survey
+
+A deviated well needs true vertical depth (TVD) for its formation temperature and its heights above the free water level. When the LAS file has no TVD curve, load the survey with **File → Open Deviation Survey…**. Column names and units are in [Supported Data Formats](data-formats.md#deviation-survey).
+
+1. Check the **Loaded well** of each survey. Names in a well column are matched to the loaded wells; a file without one goes to the active well. **Do not import** leaves a survey out.
+2. Enter a **Tie-in** (a measured depth and its TVD, in feet) when the survey does not start at the surface. Left empty, a survey that starts deeper than 100 ft is taken as vertical above its first station, with a warning.
+3. Leave **Use the computed TVD in the analysis** on, and press **OK**. Wells that have been run show as out of date; run them again.
+
+The stations are listed with their TVD under the table, and the notes name what looks unusual. A mapped TVD curve always comes before the survey.
+
+**File → Deviation Survey of Active Well…**, or a double-click on **Deviation survey** in the Data Browser, opens the survey again to change the tie-in, switch the TVD off or on, or remove the survey. After a run, the results hold `TVD_CALC`; the Classic log shows it in brackets under each depth, and the Interactive log in the readout at the pointer.
+
 ### Assigning tops and core data to several wells
 
 One tops or core file can hold the data of many wells. Load the LAS files of those wells first, then open the file from any of these places:
@@ -288,7 +300,7 @@ Resistivities are usually measured at a reference temperature, while formation t
 - **Rsh ref. temp.** The temperature at which a manual Rsh was read. When it is **not set**, a manual Rsh is used as entered at every depth, and the note **Rw is corrected, Rsh is not** appears under the fields. An auto Rsh needs no entry: it is estimated from the shale resistivity brought to the Rw reference temperature. **Apply** on a calculated Rsh stores the Rw reference temperature with it when the correction is on, so the applied value stays corrected. Rsh ref. temp can also be set per zone, like Rsh.
 - **Waxman-Smits B from temperature.** Calculates B from formation temperature and Rw at that temperature (Juhasz, 1981) instead of using the entered B. If the resistivity correction is off, Rw is used as entered and a warning says so.
 
-**Which depth is used.** Temperature follows true vertical depth (TVD). Petrophyter uses, in this order: a TVD curve mapped on the **Curve Mapping** page (the **TVD** row; mnemonics `TVD`, `TVDKB`, `TVDRKB`, `TVDRT`, and `TVDBRT` are mapped automatically, and a curve in metres is converted to feet); the depth index itself when the LAS header says the log is on TVD; and otherwise measured depth, assuming a vertical well. If no TVD curve is mapped and the well looks deviated, a warning says that a vertical well was assumed. The well looks deviated when the LAS header holds a maximum deviation or inclination entry (`MDEV`, `MAXDEV`, `HDEV`, `DEVI`, `DEV`, `INCL`, or `MHD` with a degree unit) of 5 degrees or more, or when a data curve named `DEVI`, `DEV`, `INCL`, `HDEV`, `DEVIATION` or `INCLINATION` reaches 5 degrees (values above 90 are ignored). A TVD-like curve that is not mapped gives the same warning. A well with none of these keeps the info line that heights are computed on measured depth. A mapped curve that is not non-decreasing with depth, or that exceeds measured depth by more than 1 ft, is rejected with a note and measured depth is used.
+**Which depth is used.** Temperature follows true vertical depth (TVD). Petrophyter uses, in this order: a TVD curve mapped on the **Curve Mapping** page (the **TVD** row; mnemonics `TVD`, `TVDKB`, `TVDRKB`, `TVDRT`, and `TVDBRT` are mapped automatically, and a curve in metres is converted to feet); the depth index itself when the LAS header says the log is on TVD; the [deviation survey](#opening-a-deviation-survey) of the well when its computed TVD is switched on; and otherwise measured depth, assuming a vertical well. If no TVD curve is mapped and the well looks deviated, a warning says that a vertical well was assumed. The well looks deviated when the LAS header holds a maximum deviation or inclination entry (`MDEV`, `MAXDEV`, `HDEV`, `DEVI`, `DEV`, `INCL`, or `MHD` with a degree unit) of 5 degrees or more, or when a data curve named `DEVI`, `DEV`, `INCL`, `HDEV`, `DEVIATION` or `INCLINATION` reaches 5 degrees (values above 90 are ignored). A TVD-like curve that is not mapped gives the same warning. A well with none of these keeps the info line that heights are computed on measured depth. A mapped curve that is not non-decreasing with depth, or that exceeds measured depth by more than 1 ft, is rejected with a note, and the next of these depths is used.
 
 Below the fields, a live readout shows the temperature at the top and bottom of the log with the depth source used, and the gradient implied by the header, for example `T at log top / bottom: 85 / 176 °F (MD (assumed vertical))`. The correction is off by default.
 
@@ -727,6 +739,7 @@ The format number of a session depends on what the project uses, and the highest
 | 2.8 | the Rt deconvolution or the elastic flag |
 | 2.9 | a mapped RT marked as invasion corrected |
 | 2.11 | a machine-learning model, or a setting that uses one (there is no format 2.10) |
+| 2.12 | a deviation survey |
 
 A newer minor format opened in this version loads with a note that unknown settings were not loaded. See [Session Management](session-management.md) for the complete list of saved parameters.
 

@@ -92,6 +92,8 @@ class WellDataset:
         # RHOB and DT only. An input (saved, kept out of DERIVED_FIELDS). The predictions
         # themselves (ml_outputs, ml_applied) are derived and never saved.
         self.ml_inputs: Dict[str, dict] = {}
+        # Deviation survey (modules.deviation_survey.make_record), {} without one. An input.
+        self.survey: Dict = {}
         self.curve_mapping: Dict[str, str] = default_curve_mapping()
         self.analysis_mode = "Whole Well"
         self.selected_formations: List[str] = []

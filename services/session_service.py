@@ -13,6 +13,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal
 
 
+from modules.deviation_survey import clean_record
 from modules.fingerprint import fingerprint_file
 from models.app_model import MERGE_GAP_RANGE, MERGE_STEP_RANGE, clamp_merge_value
 from modules.shf_config import merge_shf, shf_in_use
@@ -200,6 +201,7 @@ def _clean_contacts(raw) -> Dict:
 def session_version_for(project_or_model) -> str:
     """The highest version among the features the project uses.
 
+    "2.12" when a well has a deviation survey;
     "2.11" when the project holds an ML model spec, ML rock-type propagation, or a well fill
     (2.10 is not used);
     "2.9" when a well marks its mapped RT as invasion corrected;
@@ -216,7 +218,8 @@ def session_version_for(project_or_model) -> str:
     project = getattr(project_or_model, "project", project_or_model)
     rock = (bool(getattr(project_or_model, "rock_typing_enabled", False))
             or bool(getattr(project, "rock_types", None)))
-    ladder = ((ml_in_use(project), "2.11"), (lrlc_l5_configured(project), "2.9"), (lrlc_l4_configured(project), "2.8"), (lrlc_l3_configured(project), "2.7"), (lrlc_l2_configured(project), "2.6"), (lrlc_in_use(project), "2.5"), (shf_in_use(project), "2.4"), (_uncertainty_configured(project), "2.3"),
+    surveyed = any(getattr(ds, "survey", None) for ds in getattr(project, "wells", None) or ())
+    ladder = ((surveyed, "2.12"), (ml_in_use(project), "2.11"), (lrlc_l5_configured(project), "2.9"), (lrlc_l4_configured(project), "2.8"), (lrlc_l3_configured(project), "2.7"), (lrlc_l2_configured(project), "2.6"), (lrlc_in_use(project), "2.5"), (shf_in_use(project), "2.4"), (_uncertainty_configured(project), "2.3"),
               (rock, "2.2"))
     return max((v for on, v in ladder if on), key=version_tuple, default="2.1")
 
@@ -656,7 +659,7 @@ class SessionService(QObject):
     error = pyqtSignal(str)
     
     # Session file version for compatibility
-    SESSION_VERSION = "2.11"
+    SESSION_VERSION = "2.12"
     SESSION_FIELDS = tuple(_SESSION_DEFAULTS)
     
     def __init__(self, parent=None):
@@ -1166,6 +1169,10 @@ class SessionService(QObject):
         ds.lrlc = clean_well_lrlc(entry.get("lrlc"))
         ds.lrlc_curves = clean_curves(entry.get("lrlc_curves"))
         ds.ml_inputs = merge_ml_inputs(entry.get("ml_inputs"))
+        ds.survey = clean_record(entry.get("deviation_survey"))
+        if entry.get("deviation_survey") and not ds.survey:
+            notes.append(f"{label}: the deviation survey in the session could not be read and was "
+                         "left out.")
 
         if entry.get("tops_path"):
             path = entry["tops_path"]
@@ -1279,6 +1286,8 @@ class SessionService(QObject):
                    if getattr(ds, "lrlc_curves", None) else {}),
                 **({"ml_inputs": copy.deepcopy(ds.ml_inputs)}
                    if getattr(ds, "ml_inputs", None) else {}),
+                **({"deviation_survey": copy.deepcopy(ds.survey)}
+                   if getattr(ds, "survey", None) else {}),
                 **({"pc_path": ds.pc_path, "pc_import": getattr(ds, "pc_import", None)}
                    if getattr(ds, "pc_path", None) else {}),
                 **hashes,

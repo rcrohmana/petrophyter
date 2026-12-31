@@ -78,8 +78,11 @@ from .tabs.export_tab import ExportTab
 
 from modules.formation_tops import FormationTops, extend_last_bottom
 from modules.core_handler import CoreDataHandler
+from modules.deviation_survey import read_survey
 from modules.pc_handler import PC_UNIT_LABELS, SYSTEM_LABELS, PcDataHandler
 from modules.well_import import ImportOptions, build_parts, import_record, parse_import_file, well_refs
+from modules.well_matching import assign_to_wells
+from ui.widgets.survey_dialog import SurveyDialog
 from .widgets.well_import_dialog import MultiWellImportDialog
 
 
@@ -854,6 +857,9 @@ class MainWindow(QMainWindow):
         act("open_tops", "Open Formation Tops…", "layers", None, self._open_tops_dialog)
         act("open_core", "Open Core Data…", "database", None, self._open_core_dialog)
         act("open_pc", "Open Pc Data…", "database", None, self._open_pc_dialog)
+        act("open_survey", "Open Deviation Survey…", "spline", None, self._open_survey_dialog)
+        act("survey_settings", "Deviation Survey of Active Well…", "spline", None,
+            self._on_survey_settings)
         act("open_tops_multi", "Open Formation Tops (Multi-Well)…", "layers", None,
             self._open_tops_multi_dialog)
         act("open_core_multi", "Open Core Data (Multi-Well)…", "database", None,
@@ -939,6 +945,8 @@ class MainWindow(QMainWindow):
         self.actions_["open_tops_multi"].setEnabled(False)
         self.actions_["open_core_multi"].setEnabled(False)
         self.actions_["open_pc_multi"].setEnabled(False)
+        self.actions_["open_survey"].setEnabled(False)
+        self.actions_["survey_settings"].setEnabled(False)
         group = QActionGroup(self)
         group.addAction(self.actions_["theme_light"])
         group.addAction(self.actions_["theme_dark"])
@@ -959,7 +967,8 @@ class MainWindow(QMainWindow):
         file_menu = bar.addMenu("&File")
         self._menus["file"] = file_menu
         for key in ("new_project", None, "open_las", "open_tops", "open_core", "open_pc",
-                    "open_tops_multi", "open_core_multi", "open_pc_multi", None,
+                    "open_tops_multi", "open_core_multi", "open_pc_multi",
+                    "open_survey", "survey_settings", None,
                     "save_session", "save_session_as", "load_session", None,
                     "tool_export", "save_merged", None, "exit"):
             file_menu.addSeparator() if key is None else file_menu.addAction(self.actions_[key])
@@ -1331,7 +1340,7 @@ class MainWindow(QMainWindow):
     # Actions that could replace the data under a running worker, per busy kind.
     _LOAD_ACTIONS = (
         "open_las", "open_tops", "open_core", "open_pc", "open_tops_multi", "open_core_multi",
-        "open_pc_multi", "run_analysis", "run_all",
+        "open_pc_multi", "open_survey", "survey_settings", "run_analysis", "run_all",
     )
     _BUSY_ACTIONS = {
         "load": ("new_project", "load_session") + _LOAD_ACTIONS,
@@ -1564,7 +1573,7 @@ class MainWindow(QMainWindow):
         if previous is not None:
             # Same well key: a reload. The well's own tops/core/scope carry over.
             for field in ("formation_tops", "core_data", "analysis_mode",
-                          "selected_formations", "overrides", "zone_overrides"):
+                          "selected_formations", "overrides", "zone_overrides", "survey"):
                 setattr(ds, field, getattr(previous, field))
             ds.display_name = previous.display_name or ds.display_name
             self._load_notes.append(f"Reloaded {ds.display_name}")
@@ -1852,6 +1861,7 @@ class MainWindow(QMainWindow):
 
         pw.set_core_available(ds.core_data is not None)
         self._refresh_core_actions()
+        self._refresh_import_actions()
 
         if data is not None:
             self.well_indicator.set_well(ds.display_name, len(data), len(data.columns))
@@ -2110,6 +2120,86 @@ class MainWindow(QMainWindow):
         """Pick a Pc file holding the curves of several wells."""
         self._open_multi_dialog("pc", "Open Pc Data (Multi-Well)")
 
+    # ---- deviation survey ----
+
+    def _open_survey_dialog(self):
+        """Pick a table of survey stations for one or several loaded wells."""
+        from PyQt6.QtWidgets import QFileDialog
+
+        if not self._require_active_well("deviation surveys"):
+            return
+        file, _ = QFileDialog.getOpenFileName(
+            self, "Open Deviation Survey", "", "Tables (*.txt *.csv *.tsv *.xlsx);;All Files (*)")
+        if file:
+            self._on_survey_file_selected(file)
+
+    def _survey_rows(self, file_path: str, unit: str = "Auto"):
+        """``(rows, notes)`` of the survey dialog for a file, matched to the loaded wells."""
+        parsed = read_survey(file_path, unit)
+        project = self.model.project
+        wells = [(ds.key, ds.well_info) for ds in project.wells]
+        targets = {}
+        named = {p.name: p for p in parsed.parts if p.name}
+        if named:
+            matches, _ = assign_to_wells(named, wells, parsed.well_kind)
+            targets = {part.name: key for key, part in matches.items()}
+        rows = [{"name": p.name, "stations": p.stations,
+                 "target": targets.get(p.name) if p.name else project.active_key}
+                for p in parsed.parts]
+        return rows, parsed.notes()
+
+    def _on_survey_file_selected(self, file_path: str):
+        try:
+            with _wait_cursor():
+                rows, notes = self._survey_rows(file_path)
+        except (OSError, ValueError) as exc:
+            logger.error("Failed to read the survey %s: %s", file_path, exc)
+            self.show_banner(
+                "warning", _failure_message("Failed to read the deviation survey", exc))
+            return
+        dialog = SurveyDialog(self.model.project.wells, rows, notes,
+                              reread=lambda unit: self._survey_rows(file_path, unit), parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._apply_surveys(dialog.records(file_path, fingerprint_file(file_path)[0]))
+
+    def _on_survey_settings(self):
+        """The survey of the active well: its stations, tie-in, switch, and Remove Survey."""
+        ds = self.model.project.active
+        if ds is None or not ds.survey:
+            return
+        old = ds.survey
+        dialog = SurveyDialog(
+            [ds], [{"name": old.get("source") or "Survey", "stations": old["stations"],
+                    "target": ds.key, "tie_in": old.get("tie_in")}],
+            use=bool(old.get("use")), edit=True,
+            title=f"Deviation Survey of {ds.display_name or ds.key}", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._apply_surveys({ds.key: {}} if dialog.removed
+                            else dialog.records(old.get("source"), old.get("sha256")))
+
+    def _apply_surveys(self, records: dict):
+        """Store ``{well key: survey record}`` ({} removes it) and refresh what reads the TVD."""
+        project = self.model.project
+        changed = [k for k, record in records.items()
+                   if project.get(k) is not None and project.get(k).survey != record]
+        for key in changed:
+            project.get(key).survey = records[key]
+        if not changed:
+            return
+        self.model.mark_dirty()
+        self._recompute_stale(changed)
+        for key in changed:
+            project.well_updated.emit(key)
+        if project.active_key in changed:
+            self._refresh_active_well_ui()
+            self.params_window._update_temperature_readout()
+        self._refresh_import_actions()
+        removed = sum(not records[k] for k in changed)
+        self.statusBar.showMessage(
+            "Deviation survey removed" if removed
+            else f"Deviation survey stored for {len(changed)} well(s)")
+
     def _open_multi_dialog(self, kind: str, title: str):
         from PyQt6.QtWidgets import QFileDialog
 
@@ -2123,8 +2213,10 @@ class MainWindow(QMainWindow):
         if self._busy:
             return  # _set_busy(None) refreshes
         enabled = len(self.model.project) > 0
-        for key in ("open_tops_multi", "open_core_multi", "open_pc_multi"):
+        for key in ("open_tops_multi", "open_core_multi", "open_pc_multi", "open_survey"):
             self.actions_[key].setEnabled(enabled)
+        active = self.model.project.active
+        self.actions_["survey_settings"].setEnabled(bool(active is not None and active.survey))
 
     def _import_multi_well(self, kind: str, file_path: str):
         """Show the import dialog for a tops / core file with a well column; apply on OK."""

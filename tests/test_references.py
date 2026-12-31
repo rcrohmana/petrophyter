@@ -49,14 +49,14 @@ def test_verified_entries_have_doi_or_url():
         "poupon1954", "hagiwara_us4739255", "hagiwara1995", "hagiwara1997", "thomas1975",
         "clavier1976", "hill1979", "juhasz1981", "borai1987", "arps1953", "doll1949",
         "anderson2001", "thadani1981",
-        "guo2023", "coll1993", "us6963803", "unocal_attaka",
+        "guo2023", "coll1993", "us6963803", "unocal_attaka", "sawaryn2005",
     }
     for ref in verified:
         assert ref.doi or ref.url, ref.key
 
 
 def test_seed_table_complete():
-    assert len(REFERENCES) == 47
+    assert len(REFERENCES) == 48
 
 
 def test_refs_for_unknown_key_raises():

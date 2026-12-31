@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 from modules.param_scopes import (
     ARCHIE_KEYS, AUTO, AUTO_PARAMS, GR_MANUAL, INHERIT, LITHOLOGY_CUSTOM, LITHOLOGY_PRESETS,
     MANUAL, SPECS, flat_value, gradient_from_header, gradient_header_notes,
-    header_with_tvd_td, temperature_readout, validate_entry,
+    header_with_tvd_td, survey_params, temperature_readout, validate_entry,
 )
 from .widgets.parameter_groups import (
     AnalysisModeGroup, ArchieParamsGroup, CurveMappingGroup, CutoffParamsGroup,
@@ -931,10 +931,11 @@ class ParametersWindow(QDialog):
         header = ds.well_info
         flat, _info = self.model.effective_params()
         tvd_curve, reference = ds.curve_mapping.get("TVD"), header.get("depth_reference")
-        lines = temperature_readout(ds.las_data, tvd_curve, reference, header, flat)
+        survey = survey_params(ds.survey).get("tvd_survey")
+        lines = temperature_readout(ds.las_data, tvd_curve, reference, header, flat, survey)
         warn = False
         if isinstance(header.get("bht"), (int, float)) and isinstance(header.get("td"), (int, float)):
-            used = header_with_tvd_td(header, ds.las_data, tvd_curve, reference)
+            used = header_with_tvd_td(header, ds.las_data, tvd_curve, reference, survey)
             gradient = gradient_from_header(
                 used, float(flat.get("surface_temp") or 0.0),
                 float(flat.get("temp_datum_depth") or 0.0))

@@ -46,6 +46,9 @@ ISSUE_CODES: Dict[str, Tuple[str, Optional[str]]] = {
     "ZONE_NO_SHALE": ("info", "diagnostics"),
     # Temperature
     "TEMPERATURE_NOTE": ("warning", None),
+    # TVD from a deviation survey
+    "TVD_SURVEY_NOTE": ("warning", None),
+    "TVD_SURVEY_INFO": ("info", None),
     "WS_B_RW_UNCORRECTED": ("warning", None),
     # Saturation and solver
     "SW_DEFAULTED_NO_METHOD": ("warning", "params.sat"),

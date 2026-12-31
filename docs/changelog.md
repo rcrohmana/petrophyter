@@ -2,6 +2,20 @@
 
 # Version History
 
+## Unreleased
+
+- **Deviation survey** (**File → Open Deviation Survey…** and **Deviation Survey of Active Well…**): the TVD
+  of a deviated well is computed from its survey by minimum curvature, with an optional tie-in, for one well
+  or a file with several. Formation temperature and the height above the free water level then use it. A
+  mapped TVD curve still comes first.
+- **`TVD_CALC`** in the results, the exports and both log displays when a survey is used.
+- **Session format 2.12**, only for projects with a deviation survey.
+- Tests of the Sw exponents allow the last-digit differences between builds of numpy.
+
+**Calculation changes.** Only wells with a deviation survey in use change: their formation temperature,
+saturation-height Sw and what depends on them are on TVD instead of measured depth. Every other well keeps
+its results.
+
 ## v2.2.0 (Build 20261226) — Current Release
 
 See the [release notes](releases/v2.2.0.md) for a summary. The calculations are those of v2.1.0, with one

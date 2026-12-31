@@ -230,11 +230,27 @@ Formation temperature is `T(z) = Ts + g × (TVD(z) − d0) / 100`, where `Ts` is
 
 1. A TVD curve mapped in Curve Mapping. Gaps inside the curve are interpolated linearly, and samples outside its coverage are extrapolated with the slope at its edge (limited to 0 to 1). The share of extrapolated samples is reported with the source.
 2. The depth index, when the LAS header says the log is on TVD.
-3. Measured depth, assumed vertical. A note is added when a TVD-like curve exists but is not mapped, or when the header has an inclination or deviation entry.
+3. The deviation survey of the well, when **Use the computed TVD in the analysis** is on (see below).
+4. Measured depth, assumed vertical. A note is added when a TVD-like curve exists but is not mapped, or when the header has an inclination or deviation entry.
 
 A mapped curve is rejected, with a note, and the next source is used if it has fewer than two valid samples, decreases with measured depth by more than 0.01 ft, or exceeds measured depth by more than 1 ft (a wrong curve, TVDSS, or wrong units).
 
-**Auto gradient.** `g = (BHT − Ts) / (TD_TVD − d0) × 100`, using the header bottom-hole temperature and total depth. `TD_TVD` is the total depth on the same TVD source and datum as the samples; without a TVD curve, the header total depth is used as measured depth. The header temperature is a measured value and is not corrected to static formation temperature.
+**TVD from a deviation survey.** Between two stations the well follows a circular arc (minimum curvature, Sawaryn and Thorogood, 2005). With inclinations `I1`, `I2` and azimuths `A1`, `A2`:
+
+- dogleg `β = arccos(cos(I2 − I1) − sin I1 · sin I2 · (1 − cos(A2 − A1)))`;
+- ratio factor `RF = (2/β) · tan(β/2)`, and 1 when `β` is below 1e-6 rad;
+- `ΔTVD = (ΔMD / 2) · (cos I1 + cos I2) · RF`.
+
+The TVD of a log sample is read on the arc, not by a straight line between the TVDs of the stations.
+
+- **Start of the survey.** The tie-in you enter (a measured depth and its TVD) fixes the TVD. Without one, a survey that starts at or above 100 ft MD starts from MD = TVD = 0; a survey that starts deeper is taken as vertical above its first station, and the run warns.
+- **No azimuth.** The well is taken to turn in one vertical plane. This is exact when it does, and slightly too deep when it also turns sideways. The run says so.
+- **Outside the stations.** Below the last station the well continues straight at the last inclination. Above the first one it is vertical, or straight at the first inclination when a tie-in is entered. The run warns when more than 5 % of the log samples lie outside the stations.
+- **Unusual stations.** The run warns about a dogleg severity above 10 degrees per 100 ft and about angles that look like radians, and notes stations more than 500 ft apart.
+- **Where it is used.** Formation temperature (the total depth of the auto gradient too) and the height above the free water level. Net pay, HCPV and the depth steps stay on measured depth; true vertical and true stratigraphic thickness are not computed. The TVD is written to the results as `TVD_CALC`.
+- **An inclination curve in the LAS file** is not integrated: a log usually starts deep, and the part of the well above it is not known. It still raises the deviated-well note.
+
+**Auto gradient.** `g = (BHT − Ts) / (TD_TVD − d0) × 100`, using the header bottom-hole temperature and total depth. `TD_TVD` is the total depth on the same TVD source and datum as the samples; without a TVD curve or survey, the header total depth is used as measured depth. The header temperature is a measured value and is not corrected to static formation temperature.
 
 **What is corrected.**
 
@@ -406,7 +422,7 @@ The contact to enter is the **free water level** (FWL, where `Pc = 0`), not the 
 
 Each well has a default contact and optionally one per zone (a zone without its own contact uses the default; a sample with neither has no `SW_SHF`). A contact has a depth, a fluid (oil or gas, which sets the density and the reservoir `σ cosθ`) and an optional water density. The height of a sample is `HAFWL = FWL (TVD) − TVD`, in feet, positive above the FWL.
 
-- **TVD source.** Heights use the mapped TVD curve, else a TVD depth index, else measured depth assumed vertical, exactly as for temperature. The source used is named in the summary and in the notes of the run; for a deviated well measured depth gives a wrong height, so map a TVD curve.
+- **TVD source.** Heights use the mapped TVD curve, else a TVD depth index, else the deviation survey, else measured depth assumed vertical, exactly as for temperature. The source used is named in the summary and in the notes of the run; for a deviated well measured depth gives a wrong height, so map a TVD curve or load a deviation survey.
 - **TVD or TVDSS.** A contact is entered either on the log's TVD axis or as TVDSS. A TVDSS contact is converted with the kelly bushing elevation (`FWL (TVD) = FWL (TVDSS) + KB`). The KB must be typed in; the LAS header values are shown only as a hint and are never filled in automatically. A TVDSS contact with no KB is not used, and its samples count as having no contact. If the mapped depth curve looks like a subsea depth, the run warns, because the heights are then off by the KB.
 - **Estimate FWL.** For a well with fitted curves, **Estimate FWL** scans candidate contacts (a 1 ft grid, 600 ft either side of the deepest sample with `SW` below 0.5, then refined) and picks the one whose `SW_SHF` best matches the log `SW` (a root-mean-square misfit over net reservoir samples, samples that differ by more than 0.35 counting half). The result is reported as not identifiable, and cannot be accepted, when the minimum is at the edge of the search, when the misfit hardly changes with the contact (a range below 10 % of its mean), when there are fewer than 10 usable samples or when there is no hydrocarbon-bearing sample. Nothing is changed until you accept it.
 

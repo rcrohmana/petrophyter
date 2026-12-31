@@ -976,7 +976,9 @@ class AppModel(QObject):
         source of every scoped value) and ``curve_mapping``. Detached: safe to
         hand to a worker thread.
         """
-        from modules.param_scopes import header_deviation_degrees, resolve, zone_plan
+        from modules.param_scopes import (
+            header_deviation_degrees, resolve, survey_params, zone_plan,
+        )
         from modules.shale_estimation import SHALE_SETTING_DEFAULTS
 
         ds = well if well is not None else self._well
@@ -989,6 +991,7 @@ class AppModel(QObject):
         deviation = header_deviation_degrees(ds.well_info)
         if deviation is not None:
             flat["header_deviation"] = deviation
+        flat.update(survey_params(ds.survey))
         flat["analysis_mode"] = ds.analysis_mode
         flat["selected_formations"] = list(ds.selected_formations)
         flat["param_info"] = info
@@ -1267,12 +1270,13 @@ class AppModel(QObject):
 
     @staticmethod
     def _temperature_header(ds: WellDataset) -> dict:
-        """The well's header, plus TD on its TVD curve when one is mapped (C)."""
-        from modules.param_scopes import header_with_tvd_td
+        """The well's header, plus TD on its TVD curve or deviation survey (C)."""
+        from modules.param_scopes import header_with_tvd_td, survey_params
 
         header = ds.well_info
         return header_with_tvd_td(header, ds.las_data, ds.curve_mapping.get("TVD"),
-                                  header.get("depth_reference"))
+                                  header.get("depth_reference"),
+                                  survey_params(ds.survey).get("tvd_survey"))
 
     def to_params(self) -> dict:
         """Snapshot the active well's effective parameters as a plain, detached dict.

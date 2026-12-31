@@ -32,6 +32,7 @@ _CONTEXT_ACTIONS = {
     "tops": ("open_tops", "page_scope"),
     "top": ("open_tops", "page_scope"),
     "core": ("open_core", "page_core"),
+    "survey": ("survey_settings", "open_survey"),
     "results": ("run_analysis",),
     "result": ("run_analysis",),
 }
@@ -395,6 +396,15 @@ class DataBrowserPanel(QWidget):
                             muted=True, group=True)
         well.appendRow(row)
 
+        # Deviation survey: only for a well that has one
+        if ds.survey:
+            used = ds.survey.get("use")
+            row = self._row("Deviation survey",
+                            f"{len(ds.survey['stations'])} stations" + ("" if used else " · not used"),
+                            "survey", "spline", dot="success" if used else "off", group=True,
+                            tooltip=ds.survey.get("source") or None)
+            well.appendRow(row)
+
         # Results
         results = ds.results
         if results is not None:
@@ -490,6 +500,8 @@ class DataBrowserPanel(QWidget):
             self.action_requested.emit("open_tops")
         elif kind == "core" and info == "Not loaded":
             self.action_requested.emit("open_core")
+        elif kind == "survey":
+            self.action_requested.emit("survey_settings")
         elif kind == "curve":
             self.action_requested.emit("page_curves")
         elif kind == "top" and name_index.data(_ZONE_ROLE):

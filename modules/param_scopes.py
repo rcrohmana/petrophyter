@@ -25,11 +25,15 @@ import hashlib
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+
+from modules.deviation_survey import (
+    EXTRAPOLATION_WARN_SHARE, WARNING as SURVEY_WARNING, SurveyPath, station_issues, survey_path,
+)
 
 AUTO, MANUAL, INHERIT = "auto", "manual", "inherit"
 
@@ -557,9 +561,12 @@ class TvdSource:
     """TVD (ft) as a function of MD (ft) for one well, with its provenance.
 
     ``kind`` is ``"curve"`` (a mapped TVD curve), ``"index"`` (the depth index
-    is TVD) or ``"md"`` (measured depth, assumed vertical). ``label`` is the
+    is TVD), ``"survey"`` (minimum curvature on the well's deviation survey) or
+    ``"md"`` (measured depth, assumed vertical). ``label`` is the
     text recorded as the source of the temperatures; ``notes`` are warnings
     (a rejected curve, an unmapped TVD-like curve, header deviation).
+    ``survey_issues`` are ``(issue code, text)`` about the survey itself; a run
+    reports them once, not per consumer.
     """
 
     kind: str
@@ -570,10 +577,14 @@ class TvdSource:
     _tvd: Optional[np.ndarray] = None
     _slope_lo: float = 1.0
     _slope_hi: float = 1.0
+    path: Optional[SurveyPath] = None
+    survey_issues: List[Tuple[str, str]] = field(default_factory=list)
 
     def at(self, md):
         """TVD at measured depth(s); outside a curve's coverage the edge slope applies."""
         md = np.asarray(md, dtype=float)
+        if self.kind == "survey":
+            return self.path.at(md)
         if self.kind != "curve":
             return md
         out = np.interp(md, self._md, self._tvd)
@@ -614,6 +625,8 @@ def _curve_tvd_source(md, tvd, name, notes) -> Optional[TvdSource]:
                      edge_slope(m[-1] - m[-2], t[-1] - t[-2]))
 
 
+# The switch of the Deviation Survey dialog, named in the notes of a run.
+SURVEY_SWITCH = "Use the computed TVD in the analysis"
 # A well counts as deviated for the vertical-well notes from this angle on.
 DEVIATION_HINT_DEG = 5.0
 # Data columns that carry an inclination or deviation angle (upper case).
@@ -661,9 +674,46 @@ def inclination_curve_hint(data) -> Optional[Tuple[str, float]]:
     return best
 
 
+def _survey_tvd_source(md, survey, deviation, notes) -> TvdSource:
+    """The ``"survey"`` source of a well whose computed TVD is switched on."""
+    stations = survey["stations"]
+    path = survey_path(stations, survey.get("tie_in"))
+    outside = path.outside_share(md)
+    label = f"Survey (minimum curvature, {len(stations)} stations)"
+    issues = station_issues(stations, deviation)
+    if path.note:
+        issues.append((SURVEY_WARNING, path.note))
+    if outside > 0:
+        label += f", {outside * 100:.0f}% of samples extrapolated"
+    if outside > EXTRAPOLATION_WARN_SHARE:
+        issues.append((SURVEY_WARNING,
+                       f"{outside * 100:.0f}% of the log samples lie outside the stations of the "
+                       "deviation survey; their TVD is extrapolated in a straight line."))
+    # A rejected TVD curve says which source replaced it.
+    notes = [n.replace("MD was used.", "the deviation survey was used.") for n in notes]
+    return TvdSource("survey", label, notes, outside, path=path, survey_issues=issues)
+
+
+def survey_params(ds_survey: Optional[Dict]) -> Dict:
+    """What a run needs of a well's survey record: ``{}`` without one.
+
+    ``tvd_survey`` holds the stations and the tie-in when the computed TVD is switched on;
+    ``tvd_survey_off`` only words the vertical-well note and is left out of the hash.
+    """
+    if not ds_survey:
+        return {}
+    if not ds_survey.get("use"):
+        return {"tvd_survey_off": True}
+    return {"tvd_survey": {"stations": ds_survey["stations"], "tie_in": ds_survey.get("tie_in")}}
+
+
 def resolve_tvd(data, tvd_curve=None, depth_reference=None,
-                deviation_hint=False, noun: str = "temperatures") -> TvdSource:
-    """TVD source for a well: mapped curve, then TVD depth index, then MD (§5.1).
+                deviation_hint=False, noun: str = "temperatures", survey=None,
+                survey_off: bool = False) -> TvdSource:
+    """TVD source for a well: mapped curve, TVD depth index, deviation survey, then MD (§5.1).
+
+    ``survey`` is ``{"stations", "tie_in"}`` when the well's computed TVD is switched on;
+    ``survey_off`` says that there is one but it is switched off.
 
     ``data`` has the ``DEPTH`` column (MD, or TVD when ``depth_reference`` is
     ``"TVD"``). A mapped curve that is not monotonic with MD, or that exceeds
@@ -685,6 +735,10 @@ def resolve_tvd(data, tvd_curve=None, depth_reference=None,
                 return source
     if str(depth_reference or "").upper() == "TVD":
         return TvdSource("index", "depth index (TVD)", notes)
+    if survey:
+        angles = [curve_hint[1] if curve_hint else None,
+                  deviation_hint if isinstance(deviation_hint, float) else None]
+        return _survey_tvd_source(md, survey, max((a for a in angles if a), default=None), notes)
     like = [c for c in data.columns if c != "DEPTH" and is_tvd_like(c)]
     if name is None and like:
         notes.append(f"Curve {like[0]} looks like TVD but is not mapped; {noun} "
@@ -698,28 +752,33 @@ def resolve_tvd(data, tvd_curve=None, depth_reference=None,
         notes.append(f"Curve {curve_hint[0]} reads up to {curve_hint[1]:.0f} degrees, so the "
                      f"well looks deviated, but no TVD curve is mapped; {noun} assume a "
                      "vertical well. Map a TVD curve in Curve Mapping.")
+    if survey_off:
+        notes.append(f"This well has a deviation survey that is not used, so {noun} are on "
+                     f"measured depth. Switch on \"{SURVEY_SWITCH}\" in File > Deviation Survey "
+                     "of Active Well.")
     return TvdSource("md", "MD (assumed vertical)", notes)
 
 
-def header_with_tvd_td(header: Optional[Dict], data, tvd_curve, depth_reference) -> Dict:
-    """Copy of the header carrying ``_td_tvd_ft`` when a TVD curve maps TD to TVD.
+def header_with_tvd_td(header: Optional[Dict], data, tvd_curve, depth_reference,
+                       survey=None) -> Dict:
+    """Copy of the header carrying ``_td_tvd_ft`` when a TVD curve or survey maps TD to TVD.
 
-    Only a mapped, valid TVD curve changes anything: with the depth index in TVD
+    Only a mapped, valid TVD curve or a survey in use changes anything: with the depth index in TVD
     the header TD is taken as given, and without a TVD source TD stays MD.
     """
     header = dict(header or {})
     td = header.get("td")
     if data is None or "DEPTH" not in getattr(data, "columns", ()) or not isinstance(td, (int, float)):
         return header
-    if not tvd_curve or tvd_curve == "None":
+    if (not tvd_curve or tvd_curve == "None") and not survey:
         return header
-    source = resolve_tvd(data, tvd_curve, depth_reference)
-    if source.kind == "curve":
+    source = resolve_tvd(data, tvd_curve, depth_reference, survey=survey)
+    if source.kind in ("curve", "survey"):
         header["_td_tvd_ft"] = float(source.at(_to_ft(float(td), header.get("td_unit"))))
     return header
 
 
-def temperature_readout(data, tvd_curve, depth_reference, header, flat) -> List[str]:
+def temperature_readout(data, tvd_curve, depth_reference, header, flat, survey=None) -> List[str]:
     """Lines for the Temperature section: T at log top/bottom and the header gradient.
 
     ``flat`` supplies ``surface_temp``, ``temp_gradient`` and ``temp_datum_depth``.
@@ -731,7 +790,7 @@ def temperature_readout(data, tvd_curve, depth_reference, header, flat) -> List[
     datum = float(flat.get("temp_datum_depth") or 0.0)
     if data is not None and "DEPTH" in getattr(data, "columns", ()) and len(data):
         source = resolve_tvd(data, tvd_curve, depth_reference,
-                             header_deviation_degrees(header) or False)
+                             header_deviation_degrees(header) or False, survey=survey)
         t_top, t_bottom = (
             float(formation_temperature(source.at(d), surface, gradient_now, datum))
             for d in (float(data["DEPTH"].min()), float(data["DEPTH"].max()))
@@ -739,7 +798,7 @@ def temperature_readout(data, tvd_curve, depth_reference, header, flat) -> List[
         lines.append(f"T at log top / bottom: {t_top:.0f} / {t_bottom:.0f} °F ({source.label})")
     bht, td = header.get("bht"), header.get("td")
     if isinstance(bht, (int, float)) and isinstance(td, (int, float)):
-        header = header_with_tvd_td(header, data, tvd_curve, depth_reference)
+        header = header_with_tvd_td(header, data, tvd_curve, depth_reference, survey)
         gradient = gradient_from_header(header, surface, datum)
         if gradient is not None:
             td_ft = _to_ft(float(td), header.get("td_unit"))
@@ -795,5 +854,6 @@ def zones_with_entries(*zone_maps: Optional[Dict]) -> List[str]:
 
 def params_hash(params: Dict) -> str:
     """Stable hash of effective parameters, for per-well stale tracking (§5.5)."""
+    params = {k: v for k, v in params.items() if k != "tvd_survey_off"}     # words a note only
     payload = json.dumps(params, sort_keys=True, default=str)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()

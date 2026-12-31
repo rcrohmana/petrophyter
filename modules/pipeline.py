@@ -422,7 +422,8 @@ def _tvd_source(data: pd.DataFrame, p: Dict, curve_mapping: Optional[Dict] = Non
     """
     tvd_curve = (curve_mapping or p.get("curve_mapping") or {}).get("TVD")
     return resolve_tvd(data, tvd_curve, p.get("depth_reference"),
-                       p.get("header_deviation") or False, noun=noun)
+                       p.get("header_deviation") or False, noun=noun,
+                       survey=p.get("tvd_survey"), survey_off=bool(p.get("tvd_survey_off")))
 
 
 def temperature_context(data: pd.DataFrame, p: Dict,
@@ -2318,6 +2319,13 @@ def run_pipeline(
     emit("Finalizing results...", 95)
     if labels is not None:
         calc.results["ZONE"] = labels
+    survey_source = _tvd_source(data, p, curve_mapping) if p.get("tvd_survey") else None
+    if survey_source is not None and survey_source.kind == "survey":
+        calc.results["TVD_CALC"] = pd.Series(
+            survey_source.at(data["DEPTH"].to_numpy(dtype=float)), index=data.index)
+        summary["tvd_source"] = survey_source.label
+        for code, text in survey_source.survey_issues:
+            warnings.add(code, text)
     if p.get("ml"):
         ml_flag = ml_input_flag(data, p)
         if ml_flag is not None:

@@ -196,6 +196,19 @@ Together with the parameter hash, this shows which files and settings produced t
 
 A CSV export with model outputs writes `<name>.ml_models.csv` beside the file: one row per model with its task, target, training wells, features, validation scores and the scikit-learn version.
 
+## Deviation survey
+
+A deviation survey is loaded from **File > Open Deviation Survey…** as a table (`.txt`, `.csv`, `.tsv` or `.xlsx`), one row per station.
+
+| Column | Names | Notes |
+|---|---|---|
+| Measured depth | `MD`, `Measured Depth`, `Depth` | Required. Feet or meters, from the header or a unit row; feet are assumed, with a note, when the file does not say. The dialog can override the unit |
+| Inclination | `Inclination`, `Incl`, `Inc`, `Deviation`, `Devi`, `Dev`, `Hdev`, `Angle` | Required. Degrees from vertical, 0 to 180 |
+| Azimuth | `Azimuth`, `Azim`, `Azi`, `Hazi`, `Az` | Optional. Degrees, 0 to 360 |
+| Well | as for tops and core data | Optional. For a file with several wells |
+
+Stations are sorted by depth. A repeated depth keeps its first row. Rows with no depth or inclination, or with an angle outside its range, are left out and counted with the reason. Each well needs at least two stations.
+
 ## TVD curve in a LAS file
 
 Formation temperature can use a true vertical depth curve. In **Curve Mapping**, the **TVD** row lists the curves of the well. The mnemonics `TVD`, `TVDKB`, `TVDRKB`, `TVDRT`, and `TVDBRT` are mapped automatically; `TVDSS` is not, because it is measured from sea level. A TVD curve whose declared unit is meters is converted to feet when the LAS file is loaded, and a note says so. The curve is used only if it never decreases with measured depth and does not exceed it by more than 1 ft. See [Calculation Methods](calculation-methods.md#formation-temperature) for how it is used.

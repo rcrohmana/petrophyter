@@ -38,6 +38,7 @@ class Reference:
     number: Optional[str] = None  # issue number
 
 
+G_DEPTH = "True vertical depth"
 G_SCREEN = "LRLC screening"
 G_RTCUT = "Rt cutoff"
 G_PICKETT = "Pickett plot"
@@ -62,6 +63,7 @@ GROUP_ORDER = (
     G_DECON,
     G_ELASTIC,
     G_ML,
+    G_DEPTH,
 )
 
 
@@ -70,6 +72,10 @@ def _r(key, authors, year, title, venue, **kw) -> Reference:
 
 
 _ENTRIES = [
+    _r("sawaryn2005", "Sawaryn and Thorogood", 2005,
+       "A Compendium of Directional Calculations Based on the Minimum Curvature Method",
+       "SPE Drilling & Completion", volume="20", number="1", pages="24-36",
+       doi="10.2118/84246-PA", status="verified", groups=(G_DEPTH,)),
     _r("liu2023", "Liu Chenglin et al.", 2023,
        "Resistivity cutoff of low-resistivity and low-contrast pays in sandstone reservoirs "
        "from conventional well logs",

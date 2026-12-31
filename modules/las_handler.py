@@ -832,6 +832,7 @@ _LAS_UNIT_DEFAULTS = {
     "PHIT": "V/V",
     # LRLC and later-phase curves; flags and AI stay UNITLESS (AI's real unit
     # (G/CC)(M/S) is not a legal token for _resolve_las_unit)
+    "TVD_CALC": "FT",
     "RT_SW": "OHMM",
     "RT_CUT": "OHMM",
     "RT_SAND": "OHMM",

@@ -428,6 +428,10 @@ def provenance_block(ds, depth_range=None) -> dict:
         inv_text = invasion_tool_text(summary["lrlc"])
         if inv_text:
             block["Invasion tool"] = inv_text
+    if isinstance(summary, dict) and summary.get("tvd_source"):
+        block["TVD source"] = summary["tvd_source"]
+        block["Survey file"] = _import_summary((getattr(ds, "survey", None) or {}).get("source"),
+                                               (getattr(ds, "survey", None) or {}).get("sha256"))
     block.update(ml_provenance(summary))
     return block
 
@@ -460,6 +464,9 @@ def _las_other_lines(block: dict) -> list:
         lines.append(f"Variable m/n {block['Variable m/n']}")
     if "Invasion tool" in block:
         lines.append(f"Invasion tool {block['Invasion tool']}")
+    for key in ("TVD source", "Survey file"):
+        if key in block:
+            lines.append(f"{key} {block[key]}")
     for key in ("ML inputs", "ML rock types", "ML permeability", "scikit-learn"):
         if key in block:
             lines.append(f"{key} {block[key]}")
@@ -933,6 +940,8 @@ def default_file_stem(ds, prefix: str = "petrophyter_results") -> str:
     return f"{prefix}_{sanitize_name(well_label(ds), 60, 'well')}"
 
 
+TVD_CALC_DESCRIPTION = "TVD FROM DEVIATION SURVEY (MINIMUM CURVATURE)"
+
 UNCERTAINTY_COLUMNS = ["Scope", "Well", "Zone", "Metric", "P90", "P50", "P10", "Mean", "Std",
                        "Min", "Max", "N valid", "P(zero)", "Deterministic"]
 TORNADO_COLUMNS = ["Scope", "Well", "Zone", "Metric", "Parameter", "Mode", "Low input",
@@ -1253,8 +1262,9 @@ class ExportService(QObject):
                     export_merged_las(apply_depth_range(las_frame(ds, self.ml_stale), depth_range),
                                       ds.well_info,
                                       curve_descriptions={
+                                          "TVD_CALC": TVD_CALC_DESCRIPTION,
                                           **lrlc_curve_descriptions(ds),
-                                          **ml_curve_descriptions(ds, self.ml_specs)} or None),
+                                          **ml_curve_descriptions(ds, self.ml_specs)}),
                     provenance_block(ds, depth_range))
                 with _atomic_target(os.path.join(directory, f"{name}.las")) as tmp:
                     with open(tmp, "w", encoding="utf-8") as handle:
