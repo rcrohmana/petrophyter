@@ -2,6 +2,22 @@
 
 # Version History
 
+## Unreleased
+
+The Interactive log of Log Display looks and works more like a printed well log. No calculation and no session
+format changes.
+
+- **Track headers**: the name, unit, line and scale of each curve stand above its track instead of in a legend over
+  the curves. The scale values follow a horizontal zoom.
+- **One depth track** at the left replaces the depth values that every track repeated. The draggable depth interval
+  is on it.
+- **Core Points**: core porosity and permeability on the porosity and permeability tracks, and in the readout with
+  their difference from the log.
+- **Tracks & Curves**: hide and show any track or curve; the other tracks take the room, also that of the HCPV track
+  when its **Show** is off.
+- A log shown whole reads **All depths** and **Fit well**; it could read **Custom**.
+- In **Fraction Only**, the scale under the HCPV track gives the real values (0 to 0.5) in the Interactive engine.
+
 ## v2.3.1 (Build 20261231) — Current Release
 
 See the [release notes](releases/v2.3.1.md) for a summary.

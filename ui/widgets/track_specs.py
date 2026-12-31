@@ -276,6 +276,18 @@ def normalize(values, lo: float, hi: float, scale: str = "linear"):
     return (arr - lo) / (hi - lo)
 
 
+def denormalize(position: float, lo: float, hi: float, scale: str = "linear") -> float:
+    """The real value at a position of the 0-1 display range (the inverse of ``normalize``)."""
+    if scale == "log":
+        return float(10.0 ** (np.log10(lo) + position * (np.log10(hi) - np.log10(lo))))
+    return float(lo + position * (hi - lo))
+
+
+def format_value(value: float) -> str:
+    """A scale value as the tracks write it."""
+    return _fmt(value)
+
+
 def _fmt(value: float) -> str:
     if value == 0:
         return "0"

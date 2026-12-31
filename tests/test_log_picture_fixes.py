@@ -1,38 +1,15 @@
-"""What the release picture of the tool windows showed: tick labels that ran into each other and
-legends cut at the edge of a narrow log track, a green dot beside "0 files", and numbers written
-with the locale of the PC that took the picture."""
+"""What the release picture of the tool windows showed: tick labels that ran into each other, a
+green dot beside "0 files", and numbers written with the locale of the PC that took the
+picture."""
 import pathlib
 
 import pytest
-from PyQt6.QtCore import QCoreApplication, Qt
+from PyQt6.QtCore import Qt
 
-from tests.test_remediation_log_fold_fixes import _log_data
 from tests.test_shell_medium_fixes import _child, add_well, window  # noqa: F401 (fixture)
 from ui.widgets.status_dot import dot_pixmap
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-
-
-def _settle(qtbot, ms=150):
-    qtbot.wait(ms)
-    for _ in range(3):
-        QCoreApplication.processEvents()
-
-
-def _log(qtbot, width):
-    pytest.importorskip("pyqtgraph")
-    from ui.widgets.interactive_log import InteractiveLogPlot
-
-    plot = InteractiveLogPlot(n_tracks=8)
-    qtbot.addWidget(plot)
-    plot.resize(width, 600)
-    plot.show()
-    qtbot.waitExposed(plot)
-    plot.plot_curves(_log_data())
-    _settle(qtbot)
-    # The legends are fitted by a timer after the last resize; a busy computer can still be there.
-    qtbot.waitUntil(lambda: not plot._legend_timer.isActive(), timeout=10000)
-    return plot
 
 
 # ---- tick labels ----------------------------------------------------------------------------
@@ -73,41 +50,6 @@ def test_a_left_axis_keeps_every_label(qapp):
     axis.set_real_ticks([(0.0, "0"), (0.5, "0.5"), (1.0, "1")])
     values = axis.tickValues(0.0, 1.0, 10)[0][1]
     assert axis.tickStrings(values, 1.0, 1.0) == ["0", "0.5", "1"]
-
-
-# ---- legends --------------------------------------------------------------------------------
-def _legend_labels(plot):
-    return [label for track in plot.plot_widgets if track.isVisible()
-            for _sample, label in track.legend.items]
-
-
-def test_legends_of_narrow_tracks_stay_inside_them(qtbot):
-    plot = _log(qtbot, 1000)
-    labels = _legend_labels(plot)
-    assert labels
-    cut = [label for label in labels if label.text != label.full_text]
-    assert cut, "at 1000 px for eight tracks some label has to be shortened"
-    for label in cut:
-        assert label.toolTip() == label.full_text         # the whole name is still there
-        assert label.text.endswith("\u2026") or label.full_text.startswith(label.text + " (")
-    inside = 0
-    for track in plot.plot_widgets:
-        if not (track.isVisible() and track.legend.items):
-            continue
-        if track.legend.boundingRect().width() <= track.getViewBox().width():
-            inside += 1
-        else:       # a track too narrow for any legend: its labels are down to one letter
-            assert all(len(label.text) == 2 and label.text.endswith("\u2026")
-                       for _sample, label in track.legend.items)
-    assert inside >= 3
-
-
-def test_legends_get_their_whole_labels_back_when_there_is_room(qtbot):
-    plot = _log(qtbot, 1000)
-    assert any(label.text != label.full_text for label in _legend_labels(plot))
-    plot.resize(4200, 600)
-    _settle(qtbot, 250)
-    assert all(label.text == label.full_text for label in _legend_labels(plot))
 
 
 # ---- Data Browser ---------------------------------------------------------------------------

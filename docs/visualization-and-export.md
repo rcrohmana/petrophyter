@@ -9,7 +9,9 @@ The PyQtGraph display provides:
 - OpenGL GPU-accelerated rendering
 - Six-track composite log display, and a seventh **Rock Type** track when the results hold rock types *(v1.8.0)*
 - Zoom, pan, and crosshair cursor
-- Draggable depth-region selection
+- One depth track at the left, with a draggable depth interval
+- A header above each track with the name, unit, line and scale of its curves
+- Core plugs on the porosity and permeability tracks, and a menu to hide tracks and curves
 - Formation-top overlays
 - Linked Y axes across all tracks
 - Updates throttled to approximately 30 FPS for smooth interaction *(optimized in v1.2)*

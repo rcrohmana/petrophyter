@@ -398,13 +398,15 @@ A six-track composite log with a shared depth axis, a seventh **Rock Type** trac
 - **Vertical scale:** **Fit well**, **1:200**, **1:500** or **1:1000**, from the depth at the top of the log. The scale on the screen is approximate: it relies on the size the screen reports.
 - **Show Formation Tops:** toggles the formation overlay in either engine; it is disabled, with a tooltip, when the well has no tops.
 - **Zone shading:** shades each zone in the log tracks.
-- **HCPV Show** and the HCPV mode: **Net Pay**, **Net Reservoir**, **Gross**, or **Fraction Only**. Both engines draw the track you choose. The controls are disabled, with a tooltip saying why, before the results hold HCPV curves, and the mode is disabled while **Show** is off.
+- **Core Points:** draws the core plugs of the well on the log (Interactive engine; see below). It is disabled, with a tooltip, when no core porosity or permeability is loaded.
+- **Tracks & Curves:** a menu with every track of the log and the curves on it. Clear a tick to hide a track or a curve; the menu stays open for the next one, and the other tracks take the room of a hidden track. **Show All** brings everything back. The button says how many are hidden. The choice is kept while the application is open, also for other wells; it changes the picture only, never the results or the exports. Interactive engine only.
+- **HCPV Show** and the HCPV mode: **Net Pay**, **Net Reservoir**, **Gross**, or **Fraction Only**. Both engines draw the track you choose. With **Show** off, the Interactive engine gives the room of the track to the others. The controls are disabled, with a tooltip saying why, before the results hold HCPV curves, and the mode is disabled while **Show** is off.
 
 The two engines differ as follows:
 
 | Engine | Description |
 |---|---|
-| **Interactive (pyqtgraph)** | Drawn with the GPU where one is available, in software otherwise (see **Rendering** below); the default when pyqtgraph is installed. Zoom and pan with the mouse wheel and drag, read depth and values at the crosshair cursor, and drag the depth region to select an interval. |
+| **Interactive (pyqtgraph)** | Drawn with the GPU where one is available, in software otherwise (see **Rendering** below); the default when pyqtgraph is installed. Zoom and pan with the mouse wheel and drag, read depth and values at the crosshair cursor, and drag the depth interval on the depth track to select an interval. |
 | **Classic (matplotlib)** | Static, export-quality plots with a navigation toolbar for pan, zoom, and save. |
 
 Both engines draw the same tracks on the same ranges: GR (0–150 API) with Vsh (0–1) on a second axis, porosity from 0.5 to 0 v/v, Sw from 0 to 1 with the primary Sw solid (**Sw — <model> (primary)**) and the other Sw methods dashed, resistivity on a log axis (0.2–2000 ohm.m), and permeability on a log axis (0.01–10 000 mD). A Wyllie-Rose-only run shows the Wyllie-Rose permeability.
@@ -419,7 +421,11 @@ Both engines draw the same tracks on the same ranges: GR (0–150 API) with Vsh 
 
 A long well is drawn with only as many points as the track has pixel rows (the lowest and highest value of the samples that share a row), and only near the visible depths, so a well of 100 000 samples moves as easily as a short one. Zoomed in, every sample is drawn. The readout under the pointer always reads the full curve.
 
-In the Interactive engine every track has axes with real values and units (for example **GR (API)** and **RT (ohm.m, log)**) and a legend. In a narrow track not every value of the scale is labelled, and a legend label that does not fit is shortened (point at it for the whole name); both come back when the track is wider. The readout under the log lists every curve at the cursor depth with its unit and wraps instead of cutting off. **Reset View** returns every track to its automatic range after you have zoomed or panned.
+**Track headers and depth track.** In the Interactive engine the depth values are written once, on the depth track at the left; its shaded interval can be dragged to select depths. Above each track, a header names its curves with their units and shows the line each is drawn with, between the values at the left and right edge of the track (**log** marks a logarithmic scale). Curves that follow one another on the same scale show the values once. After a horizontal zoom the header gives the values at the edges of what you see. In a narrow track a name is shortened and not every value under the track is labelled; point at the header for the full list.
+
+**Core plugs.** With **Core Points** on, core porosity is drawn as diamonds on the porosity track and core permeability on the permeability scale of the **RT/Perm** track, at any zoom. A hollow diamond at the edge of a track is a plug beyond its scale. With the pointer near a plug, the readout gives its depth and values, the difference between core porosity and PHIE, and core permeability divided by the log permeability. The log is matched to the plug as on the **Core** page of Diagnostics, within the distance set under **Core Matching**. The plugs are drawn at the depths of the file; nothing is shifted.
+
+In the Interactive engine, the readout under the log lists every curve at the cursor depth with its unit, except hidden curves and those of a hidden track, and wraps instead of cutting off. **Reset View** returns every track to its automatic range after you have zoomed or panned.
 
 Below the log, the **Crossplots** section shows a neutron-density crossplot and a porosity-permeability crossplot. It is open from the start; a click on its title folds it, and the choice is remembered. Use its depth filter and **Update Crossplots**, or leave **Sync with Log Depth** checked to follow the log's depth range: zooming or panning either engine, or dragging the depth region in the Interactive engine, moves the crossplots to the same interval a moment after the last change.
 

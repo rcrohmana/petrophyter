@@ -74,7 +74,9 @@ def test_theme_switch_recolors_chrome(qapp):
     assert _hex(v_line.pen.color()) == _hex(dark["crosshair"])
     assert _hex(h_line.pen.color()) == _hex(dark["crosshair"])
     assert _hex(w.depth_region.brush.color()) == _hex(dark["selection"])
-    assert _hex(plot.titleLabel.opts["color"]) == _hex(dark["text"])
+    depth_axis = w.depth_track.getAxis("left")
+    assert _hex(depth_axis.textPen().color()) == _hex(dark["text"])
+    assert w.headers[3].rows[0].color.name() == _hex(theme_colors.get_plot_color("RT", "dark"))
     assert _hex(w.curve_items["RT"].opts["pen"].color()) == _hex(
         theme_colors.get_plot_color("RT", "dark")
     )

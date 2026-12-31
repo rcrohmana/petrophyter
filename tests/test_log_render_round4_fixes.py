@@ -1,11 +1,9 @@
 """Round 4 of the review: a forced rendering choice keeps the fallback, the probe releases what
-it made, legends are fitted when the log is shown again, and the Classic log follows a theme."""
+it made, and the Classic log follows a theme."""
 import pytest
 from PyQt6.QtCore import QCoreApplication
 
 from tests.test_log_display_controls import _model
-from tests.test_log_picture_fixes import _legend_labels, _settle
-from tests.test_remediation_log_fold_fixes import _log_data
 from ui import rendering as rd
 from ui.rendering import AUTO, GPU, SOFTWARE, Probe, Rendering
 
@@ -72,38 +70,6 @@ def test_the_probe_destroys_the_surface_it_made(qtbot, monkeypatch, current):
     probe = rd.run_probe()
     assert probe.kind == ("gpu" if current is True else "none")
     assert calls == ["create", "done", "destroy"]     # released after the context let go of it
-
-
-# ---- legends --------------------------------------------------------------------------------
-def _legends_fit(plot):
-    for track in plot.plot_widgets:
-        if not (track.isVisible() and track.legend.items):
-            continue
-        if track.legend.boundingRect().width() > track.getViewBox().width():
-            # a track too narrow for any legend: its labels are down to one letter
-            assert all(len(label.text) == 2 for _sample, label in track.legend.items)
-
-
-def test_legends_drawn_while_the_log_is_hidden_are_fitted_when_it_is_shown(qtbot):
-    pytest.importorskip("pyqtgraph")
-    from ui.widgets.interactive_log import InteractiveLogPlot
-
-    plot = InteractiveLogPlot(n_tracks=8)
-    qtbot.addWidget(plot)
-    plot.resize(1000, 600)
-    plot.show()
-    qtbot.waitExposed(plot)
-    plot.plot_curves(_log_data())                 # first drawn in view: the tracks have their size
-    _settle(qtbot)
-    plot.hide()                                   # another tool is in front
-    plot.plot_curves(_log_data())                 # new legends, with the whole names
-    _settle(qtbot)
-    plot.show()                                   # at the size it had
-    qtbot.waitExposed(plot)
-    _settle(qtbot, 250)
-    assert any(label.text != label.full_text for label in _legend_labels(plot)
-               if getattr(label, "full_text", None) is not None)
-    _legends_fit(plot)
 
 
 # ---- the Classic log and the theme ----------------------------------------------------------

@@ -20,7 +20,10 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 
+import numpy as np
+
 from ..widgets.plot_widget import CompositeLogPlot, CrossPlot
+from ..widgets.check_menu import CheckMenu
 from ..widgets.zone_combo import ZoneCombo, current_zone_spans, zone_spans
 from ..widgets.interactive_log import InteractiveLogPlot, HAS_PYQTGRAPH
 from themes.colors import get_plot_chrome, get_plot_color
@@ -164,6 +167,22 @@ class LogDisplayTab(QWidget):
         self.hcpv_mode_combo.setToolTip("Select HCPV display mode")
         self.hcpv_mode_combo.currentIndexChanged.connect(self._on_hcpv_mode_changed)
         track_layout.addWidget(self.hcpv_mode_combo)
+        track_layout.addSpacing(SP["sm"])
+
+        # Core plugs on the porosity and permeability tracks
+        self.core_check = QCheckBox("Core Points")
+        self.core_check.setChecked(True)
+        self.core_check.toggled.connect(lambda _on: self._update_core_points())
+        track_layout.addWidget(self.core_check)
+        track_layout.addSpacing(SP["sm"])
+
+        # Which tracks and curves are shown
+        self.tracks_btn = QToolButton()
+        self.tracks_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.tracks_menu = CheckMenu(self.tracks_btn)
+        self.tracks_menu.aboutToShow.connect(self._fill_tracks_menu)
+        self.tracks_btn.setMenu(self.tracks_menu)
+        track_layout.addWidget(self.tracks_btn)
 
         track_layout.addStretch()
         self.advanced_btn = QToolButton()
@@ -194,6 +213,7 @@ class LogDisplayTab(QWidget):
             self.interactive_log.depth_region_changed.connect(
                 self._on_region_selection_changed
             )
+            self.interactive_log.visibility_changed.connect(self._on_visibility_changed)
         self.plot_stack.addWidget(self.interactive_log)
 
         # Page 1: Classic (matplotlib)
@@ -341,6 +361,7 @@ class LogDisplayTab(QWidget):
         else:
             self.plot_stack.setCurrentIndex(1)  # Always classic if no pyqtgraph
         self._update_advanced_tip()
+        self._refresh_control_states()
 
         # Refresh current view
         if self.model.calculated and self.model.results is not None:
@@ -427,8 +448,8 @@ class LogDisplayTab(QWidget):
         dpi = screen.physicalDotsPerInchY() if screen is not None else 0.0
         if not 40.0 <= dpi <= 400.0:            # a screen that reports no usable size
             dpi = float(self.logicalDpiY())
-        if self.is_interactive_mode() and self.interactive_log.plot_widgets:
-            pixels = self.interactive_log.plot_widgets[0].getViewBox().height()
+        if self.is_interactive_mode() and self.interactive_log.depth_track is not None:
+            pixels = self.interactive_log.depth_track.getViewBox().height()
         else:
             axes = self.classic_log.figure.axes
             share = axes[0].get_position().height if axes else 0.8
@@ -475,7 +496,9 @@ class LogDisplayTab(QWidget):
             return
 
         self._set_depth_boxes(top, bottom)
-        self._depth_moved(top, bottom)
+        # The boxes stop at the ends of the log: the whole log with the margin the view
+        # leaves around it is still the whole log.
+        self._depth_moved(self.top_spin.value(), self.bottom_spin.value())
         self._sync_crossplot(top, bottom)
 
         self.depth_selection_changed.emit(top, bottom)
@@ -535,6 +558,22 @@ class LogDisplayTab(QWidget):
 
         self.scale_combo.setEnabled(results is not None)
 
+        interactive = self.is_interactive_mode()
+        only = "Only the Interactive plot engine has this (Advanced)"
+        core = self.model.core_data
+        has_core = core is not None and bool(core.porosity_col or core.perm_col)
+        self.core_check.setEnabled(interactive and has_core)
+        self.core_check.setToolTip(
+            only if not interactive
+            else "Draw the core plugs on the porosity and permeability tracks" if has_core
+            else "No core porosity or permeability is loaded for this well")
+        self.tracks_btn.setEnabled(interactive and results is not None)
+        self.tracks_btn.setToolTip(
+            only if not interactive
+            else "Choose the tracks and curves to show" if results is not None
+            else "Run the analysis first")
+        self._name_tracks_button()
+
         self.show_hcpv_check.setEnabled(has_hcpv)
         self.show_hcpv_check.setToolTip(
             "Show or hide the HCPV track" if has_hcpv
@@ -549,6 +588,81 @@ class LogDisplayTab(QWidget):
                 "The results have no HCPV curves yet - run the analysis first")
         else:
             self.hcpv_mode_combo.setToolTip("Turn on HCPV Show to choose a mode")
+
+    # ---- tracks and curves ----
+    def _name_tracks_button(self):
+        hidden = self.interactive_log.hidden_count() if self.is_interactive_mode() else 0
+        self.tracks_btn.setText(
+            f"Tracks && Curves ({hidden} hidden)" if hidden else "Tracks && Curves")
+
+    def _on_visibility_changed(self):
+        self._name_tracks_button()
+        self._apply_zone_shading()          # the zone names go with the first track shown
+
+    def _fill_tracks_menu(self):
+        """A submenu for each track of the log: the track, then its curves."""
+        log, menu = self.interactive_log, self.tracks_menu
+        menu.clear()
+        for submenu in menu.findChildren(CheckMenu):
+            submenu.deleteLater()
+        for track, title, shown, curves in log.track_listing():
+            submenu = CheckMenu(title, menu)
+            menu.addMenu(submenu)
+            whole = submenu.addAction("Show track")
+            whole.setCheckable(True)
+            whole.setChecked(shown)
+            whole.toggled.connect(lambda on, t=track: log.set_track_shown(t, on))
+            if curves:
+                submenu.addSeparator()
+            for name, label, on in curves:
+                action = submenu.addAction(label)
+                action.setCheckable(True)
+                action.setChecked(on)
+                action.setEnabled(shown)
+                whole.toggled.connect(action.setEnabled)
+                action.toggled.connect(lambda on, n=name: log.set_curve_shown(n, on))
+        menu.addSeparator()
+        everything = menu.addAction("Show All")
+        everything.setEnabled(log.hidden_count() > 0)
+        everything.triggered.connect(log.show_all)
+
+    # ---- core plugs ----
+    def core_changed(self):
+        """Core data were loaded for the active well: its plugs are drawn, the view stays."""
+        self._refresh_control_states()
+        self._update_core_points()
+
+    def _core_points(self) -> dict:
+        """The plugs of the active well with the log at their depths, matched as Diagnostics
+        matches them (Core Matching)."""
+        core, results = self.model.core_data, self.model.results
+        if (core is None or results is None or not self.core_check.isChecked()
+                or "DEPTH" not in results.columns):
+            return {}
+        columns = results.columns
+        perm = next((c for c in ("PERM_TIMUR", "PERM_WR") if c in columns), None)
+        logs = {"porosity": "PHIE" if "PHIE" in columns else None, "permeability": perm}
+        values = {kind: results[c].to_numpy(dtype=float) if c else None
+                  for kind, c in logs.items()}
+        matched = core.get_matched_data(
+            results["DEPTH"].to_numpy(dtype=float), log_phie=values["porosity"],
+            log_perm=values["permeability"], max_dist_ft=self.model.core_max_dist)
+        points = {}
+        for kind, column, log_column in (("porosity", "CORE_POROSITY", "LOG_PHIE"),
+                                         ("permeability", "CORE_PERM", "LOG_PERM")):
+            if column not in matched.columns or "DEPTH" not in matched.columns:
+                continue
+            rows = matched[matched[column].notna() & matched["DEPTH"].notna()]
+            log = (rows[log_column].to_numpy(dtype=float) if log_column in rows.columns
+                   else np.full(len(rows), np.nan))
+            points[kind] = (rows["DEPTH"].to_numpy(dtype=float),
+                            rows[column].to_numpy(dtype=float), log, logs[kind])
+        return points
+
+    def _update_core_points(self):
+        if self.is_interactive_mode():
+            self.interactive_log.set_core_points(self._core_points())
+            self._name_tracks_button()
 
     def _on_hcpv_mode_changed(self, index: int):
         """Handle HCPV mode change."""
@@ -681,10 +795,11 @@ class LogDisplayTab(QWidget):
                     self._zone_items.append((plot, region))
             for name, top, bottom in spans:
                 if plots:
+                    plot = self.interactive_log.names_track()
                     label = pg.TextItem(name, color=chrome["text"], anchor=(1, 0))
-                    label.setPos(plots[0].getViewBox().viewRange()[0][1], top)
-                    plots[0].addItem(label, ignoreBounds=True)
-                    self._zone_items.append((plots[0], label))
+                    label.setPos(plot.getViewBox().viewRange()[0][1], top)
+                    plot.addItem(label, ignoreBounds=True)
+                    self._zone_items.append((plot, label))
         else:
             axes = self.classic_log.figure.axes
             if not axes:
@@ -757,6 +872,7 @@ class LogDisplayTab(QWidget):
             self.interactive_log.set_formation_tops(self.model.formation_tops)
         else:
             self.interactive_log.clear_formation_tops()
+        self._update_core_points()
 
     def _update_classic_log(self):
         """Update classic matplotlib viewer."""

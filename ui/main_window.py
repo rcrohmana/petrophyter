@@ -425,6 +425,7 @@ class MainWindow(QMainWindow):
         self.model.formation_tops_loaded.connect(self._on_tops_or_core_changed)
         self.model.formation_tops_loaded.connect(self._on_tops_of_results_changed)
         self.model.core_data_loaded.connect(self._on_tops_or_core_changed)
+        self.model.core_data_loaded.connect(self.log_tab.core_changed)
         # The export service already words the message ("Exported to ...").
         self.export_tab.export_succeeded.connect(
             lambda message: self.show_banner("success", message)

@@ -269,6 +269,21 @@ Figure/axes `bg_surface`, grid `border`, spines `border_strong`, text `text_seco
 Curve colors are untouched. The matplotlib toolbar icons come from `get_icon` and are
 re-applied in `PlotWidget.update_theme_colors()` so they recolor on theme change.
 
+**Interactive log** (`ui/widgets/interactive_log.py`, `ui/widgets/track_header.py`):
+
+- Nothing is drawn over the curves but formation and zone names, core plugs and the crosshair. What
+  a track holds stands in its `TrackHeader`, an item of the same layout column, so header and track
+  always have the same width. All headers have the height of the fullest one; more than eight rows
+  are counted in a last line and listed in the tooltip.
+- Depth values are on `depth_track` only. It owns the depth axis: the curve tracks are linked to it,
+  and it is never hidden. All plot areas start and end level.
+- A header row takes its colour, dash and width from the curve, and its values from what the track
+  shows now. A row on the scale of the row above does not repeat the values.
+- Core plugs use `CORE_POR` and `CORE_PERM` with an outline in the plot text colour, and are never
+  thinned out. One beyond the scale is hollow, at the edge.
+- Hidden tracks and curves are a matter of the view: they are counted on the Tracks & Curves button
+  and never reach the results. Its menus are `CheckMenu`s, which stay open while items are ticked.
+
 ### 4.11 About dialog
 
 App name uses `QLabel#AboutTitle` (11pt 600), version line `SubsectionLabel`, sections

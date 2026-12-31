@@ -27,7 +27,7 @@ from themes.icon_loader import get_icon
 from themes.tokens import PLOT_COLORS, SPACING as SP
 
 from . import track_specs as ts
-from .section import subsection_label
+from .section import QWIDGETSIZE_MAX, subsection_label
 from .lod import buckets_for, covered_window, envelope, rises
 from ..rendering import rendering
 
@@ -68,6 +68,8 @@ def _guard_gl_paint():
 
 
 if HAS_PYQTGRAPH:
+    from .track_header import FILL, LINE, MARKER, HeaderRow, TrackHeader
+
     _guard_gl_paint()
 
     class _Extent(pg.GraphicsObject):
@@ -213,7 +215,10 @@ class InteractiveLogPlot(QWidget):
     Interactive multi-track log display using pyqtgraph.
 
     Features:
-    - Multiple synchronized tracks sharing Y-axis (depth)
+    - Multiple synchronized tracks sharing Y-axis (depth), with one depth track at the left
+    - A header above each track: its curves with their unit, line and scale
+    - Core plugs on the porosity and permeability tracks
+    - Tracks and curves that can be hidden
     - Zoom/pan with mouse wheel and drag
     - Crosshair cursor with depth/value readout
     - Region depth selection (interval picking)
@@ -226,14 +231,40 @@ class InteractiveLogPlot(QWidget):
         float, float
     )  # (top, bottom) from region selection
     cursor_moved = pyqtSignal(float, dict)  # (depth, {curve: value})
+    visibility_changed = pyqtSignal()  # a track or curve was hidden or shown
 
+    TRACK_TITLES = ("GR/Vsh", "Porosity", "Sw", "RT/Perm", "Flags", "HCPV",
+                    "Rock Type", ts.SHF_RESID_TITLE)
+    # Kind of core plug -> (track, track spec, curve whose scale it uses, label, unit)
+    CORE_KINDS = {
+        "porosity": (1, "porosity", "PHIE", "Core porosity (v/v)", "v/v"),
+        "permeability": (3, "permeability", "PERM_TIMUR", "Core perm (mD)", "mD"),
+    }
+    CORE_COLORS = {"porosity": "CORE_POR", "permeability": "CORE_PERM"}
+    CORE_REACH_PX = 6    # the readout names a plug this near to the pointer
     RT_TRACK = 6  # index of the Rock Type track; never in the normalised-track list
+    HCPV_TRACK = 5  # shown only when it has a curve (HCPV Show)
     RESID_TRACK = 7  # Sw - Sw SHF residual; hidden unless SW_SHF_RESID is present
 
     def __init__(self, n_tracks: int = 6, parent=None):
         super().__init__(parent)
         self.n_tracks = n_tracks
-        self.plot_widgets = []
+        self.plot_widgets = []  # the curve tracks; the depth track is not one of them
+        self.depth_track = None  # owns the depth axis: every curve track follows it
+        self.headers = []  # the header above each curve track
+        self.depth_header = None
+        self._present = []  # per track, whether the results have something for it
+        self._hidden_tracks = set()  # hidden by the user; kept from one well to the next
+        self._hidden_curves = set()
+        self._track_of = {}  # curve name -> track index
+        self._scales = {}  # curve name -> (low, high, scale, x is the value itself)
+        self._rock_rows = []  # (label, colour) of the rock types drawn
+        self._extents = []  # (track, item) telling auto-range how far the curves reach
+        self._depth_limits = None
+        self._core = {}  # kind -> (depths, values, log values, log curve name)
+        self._core_items = {}
+        self._tops = []  # what set_formation_tops was given, as a list
+        self._names_plot = None  # the track the formation names are on
         self.curves_data = {}
         self.curve_items = {}
         self.curve_units = {}  # curve name -> unit, for the crosshair readout
@@ -293,10 +324,6 @@ class InteractiveLogPlot(QWidget):
         # =====================================================================
         self.graphics_layout = pg.GraphicsLayoutWidget()
         self._gpu = False
-        self._legend_timer = QTimer(self)       # legends are fitted once a resize has ended
-        self._legend_timer.setSingleShot(True)
-        self._legend_timer.setInterval(60)
-        self._legend_timer.timeout.connect(self._fit_legends)
         self._lod_timer = QTimer(self)
         self._lod_timer.setSingleShot(True)
         self._lod_timer.setInterval(0)
@@ -304,8 +331,7 @@ class InteractiveLogPlot(QWidget):
         self.set_gpu(rendering().use_gpu())
         rendering().changed.connect(self.set_gpu)
         self.graphics_layout.setBackground(self._chrome["figure"])
-        # Add bottom margin so axis labels don't get cut off by controls bar
-        self.graphics_layout.ci.layout.setContentsMargins(0, 0, 0, SP["xl"])
+        self.graphics_layout.ci.layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.graphics_layout, stretch=1)
 
         # Create tracks
@@ -352,62 +378,6 @@ class InteractiveLogPlot(QWidget):
         self._fit_pens()
         self.graphics_layout.viewport().update()
 
-    LEGEND_MARGIN = 8    # px kept free beside a legend inside its track
-
-    def _on_track_resized(self, *_):
-        self._legend_timer.start()
-
-    def showEvent(self, event):                                    # noqa: N802 (Qt name)
-        """Legends drawn while the log was hidden are fitted now: shown again at the same
-        size, no track is resized."""
-        super().showEvent(event)
-        if HAS_PYQTGRAPH:
-            self._legend_timer.start()
-
-    def _fit_legends(self):
-        """Shorten the legend labels that are wider than their track: first without the unit,
-        then cut with an ellipsis. The whole label stays in the tooltip, and comes back when
-        the track is wide enough."""
-        if not HAS_PYQTGRAPH or not self.isVisible():
-            return          # a widget that is not shown has no track widths yet
-        for plot in self.plot_widgets:
-            legend = getattr(plot, "legend", None)
-            if legend is None or not legend.items:
-                continue
-            labels = [label for _sample, label in legend.items]
-            for label in labels:
-                if getattr(label, "full_text", None) is None:
-                    label.full_text = label.text
-                    label.setToolTip(label.text)
-                if label.text != label.full_text:
-                    label.setText(label.full_text)
-
-            def text_width(label):
-                return label.item.boundingRect().width()
-
-            def shrink():
-                # A legend keeps the width it had: take it down to what its rows need now.
-                legend.layout.invalidate()
-                legend.resize(1, 1)
-                legend.layout.activate()
-                legend.updateSize()
-
-            shrink()
-            # What the legend needs beside its widest label: the sample, margins, spacing.
-            frame = legend.boundingRect().width() - max(text_width(label) for label in labels)
-            # In a track with no room at all the labels go down to one letter.
-            room = plot.getViewBox().width() - self.LEGEND_MARGIN - max(frame, 0.0)
-            for label in labels:
-                if text_width(label) <= room:
-                    continue
-                base = label.full_text.split(" (")[0]
-                label.setText(base)
-                keep = len(base)
-                while text_width(label) > room and keep > 1:
-                    keep -= 1
-                    label.setText(base[:keep] + "…")
-            shrink()
-
     def _fit_pens(self):
         """Curve lines for the drawing mode: as specified and smooth on the GPU; one pixel
         wide and not smoothed in software, where wider or smooth lines cost several times
@@ -433,7 +403,7 @@ class InteractiveLogPlot(QWidget):
         the pointer reads ``curves_data``, so it is exact at any zoom."""
         if not self._full or not self.plot_widgets:
             return
-        box = self.plot_widgets[0].getViewBox()
+        box = self.depth_track.getViewBox()
         low, high = sorted(box.viewRange()[1])
         rows = max(1, int(box.height()))
         if self._depth_rises:
@@ -469,18 +439,12 @@ class InteractiveLogPlot(QWidget):
             return
 
         self.graphics_layout.setBackground(self._chrome["figure"])
-        for plot in self.plot_widgets:
+        for plot in [self.depth_track, *self.plot_widgets]:
             plot.getViewBox().setBackgroundColor(self._chrome["axes"])
             for axis_name in ("left", "bottom", "top", "right"):
                 axis = plot.getAxis(axis_name)
                 axis.setPen(pg.mkPen(self._chrome["spine"]))
                 axis.setTextPen(pg.mkPen(self._chrome["text"]))
-        for plot in self.plot_widgets:
-            plot.titleLabel.setText(plot.titleLabel.text, color=self._chrome["text"])
-            legend = getattr(plot, "legend", None)
-            if legend is not None:
-                legend.setBrush(pg.mkBrush(self._chrome["axes"]))
-                legend.setLabelTextColor(self._chrome["text"])
         for line in self.formation_lines:
             line.setPen(
                 pg.mkPen(
@@ -489,6 +453,9 @@ class InteractiveLogPlot(QWidget):
                     style=Qt.PenStyle.DashLine,
                 )
             )
+        for label in self.formation_labels:
+            label.setColor(get_plot_color("FORMATION_TOP"))
+        self._depth_cross.setPen(self._cross_pen(dashed=True))
         for v_line, h_line in self.crosshairs:
             v_line.setPen(pg.mkPen(self._chrome["crosshair"], width=1))
             h_line.setPen(
@@ -512,100 +479,309 @@ class InteractiveLogPlot(QWidget):
         if self._resid_zero is not None:
             self._resid_zero.setPen(pg.mkPen(self._chrome["crosshair"], width=1))
         self._fit_pens()
+        self._draw_core_points()
+        self._refresh_headers()
+
+    def _cross_pen(self, dashed: bool = False):
+        style = Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine
+        return pg.mkPen(self._chrome["crosshair"], width=1, style=style)
+
+    def _add_plot(self, column: int):
+        """A plot in the track row whose plot area is as high as that of every other track:
+        its scale axes have a fixed height, and the header above it carries the names."""
+        plot = self.graphics_layout.addPlot(
+            row=1, col=column,
+            axisItems={"bottom": RealValueAxis("bottom"), "top": RealValueAxis("top")},
+        )
+        height = QFontMetricsF(QApplication.font()).height() + SP["xs"]
+        for side in ("bottom", "top"):
+            plot.getAxis(side).setHeight(height)
+        plot.hideAxis("top")
+        plot.showGrid(x=True, y=True, alpha=0.3)
+        plot.invertY(True)                             # depth increases downward
+        plot.getViewBox().setBackgroundColor(self._chrome["axes"])
+        return plot
+
+    def _create_depth_track(self):
+        """The depth scale, once for all tracks, with the draggable depth interval beside it.
+        It is always shown, so the depths and the zoom do not depend on any curve track."""
+        plot = self._add_plot(0)
+        axis_width = QFontMetricsF(QApplication.font()).horizontalAdvance("00000.00") + SP["sm"]
+        plot.getAxis("left").setWidth(axis_width)
+        plot.getAxis("bottom").setTicks([[]])
+        plot.getAxis("top").setTicks([[]])
+        plot.setMouseEnabled(x=False, y=True)
+        plot.setMenuEnabled(False)
+        plot.hideButtons()
+        plot.setXRange(0, 1, padding=0)
+        self.graphics_layout.ci.layout.setColumnFixedWidth(0, axis_width + SP["xl"])
+        self._depth_cross = pg.InfiniteLine(angle=0, movable=False,
+                                            pen=self._cross_pen(dashed=True))
+        plot.addItem(self._depth_cross, ignoreBounds=True)
+
+        self.depth_region = pg.LinearRegionItem(
+            orientation="horizontal", brush=_selection_brush(), movable=True)
+        self.depth_region.setZValue(-10)
+        # ignoreBounds: the default [0, 1] region must not pull auto-range to depth 0
+        plot.addItem(self.depth_region, ignoreBounds=True)
+        self.depth_region.sigRegionChanged.connect(self._on_region_changed)
+
+        # Bound methods, not lambdas: a lambda holding ``self`` makes a reference cycle with
+        # the view, and the collector then clears the plot items in an order Qt does not
+        # survive quietly.
+        box = plot.getViewBox()
+        box.sigRangeChanged.connect(self._on_view_range_changed)
+        box.sigRangeChanged.connect(self._schedule_lod)
+        box.sigResized.connect(self._schedule_lod)
+        self.depth_track = plot
+        self.depth_header = TrackHeader("Depth")
+        self.depth_header.set_rows([HeaderRow("MD (ft)", QColor(Qt.GlobalColor.transparent))])
+        self.graphics_layout.addItem(self.depth_header, row=0, col=0)
 
     def _create_tracks(self):
-        """Create the plot tracks."""
+        """Create the depth track, then the curve tracks, each under its header."""
         if not HAS_PYQTGRAPH:
             return
 
-        # Track titles
-        track_titles = ["GR/Vsh", "Porosity", "Sw", "RT/Perm", "Flags", "HCPV",
-                        "Rock Type", ts.SHF_RESID_TITLE]
-
+        self._create_depth_track()
         self.plot_widgets = []
-
         for i in range(self.n_tracks):
-            # Add plot to layout
-            plot = self.graphics_layout.addPlot(
-                row=0,
-                col=i,
-                axisItems={
-                    "bottom": RealValueAxis("bottom"),
-                    "top": RealValueAxis("top"),
-                },
-            )
-            plot.hideAxis("top")
-            plot.addLegend(offset=(4, 4))
-            # A bound method, not a lambda: a lambda that holds this widget would keep it and
-            # its tracks alive in a cycle.
-            plot.getViewBox().sigResized.connect(self._on_track_resized)
+            plot = self._add_plot(i + 1)
+            # The depth grid stays; the depth values are on the depth track only.
+            plot.getAxis("left").setStyle(showValues=False)
+            plot.getAxis("left").setWidth(1)
+            plot.setYLink(self.depth_track)
+            plot.getViewBox().sigXRangeChanged.connect(self._on_x_range_changed)
 
-            # Configure plot
-            plot.setTitle(
-                track_titles[i] if i < len(track_titles) else f"Track {i + 1}",
-                color=self._chrome["text"],
-            )
-            plot.showGrid(x=True, y=True, alpha=0.3)
-            plot.setLabel("left", "")
+            v_line = pg.InfiniteLine(angle=90, movable=False, pen=self._cross_pen())
+            h_line = pg.InfiniteLine(angle=0, movable=False, pen=self._cross_pen(dashed=True))
+            plot.addItem(v_line, ignoreBounds=True)
+            plot.addItem(h_line, ignoreBounds=True)
+            self.crosshairs.append((v_line, h_line))
 
-            # Invert Y-axis (depth increases downward)
-            plot.invertY(True)
-
-            # Set background via ViewBox
-            plot.getViewBox().setBackgroundColor(self._chrome["axes"])
-
-            # Link Y-axis to first track
-            if i > 0 and len(self.plot_widgets) > 0:
-                plot.setYLink(self.plot_widgets[0])
-
-            # Add crosshair
-            vLine = pg.InfiniteLine(
-                angle=90,
-                movable=False,
-                pen=pg.mkPen(self._chrome["crosshair"], width=1),
-            )
-            hLine = pg.InfiniteLine(
-                angle=0,
-                movable=False,
-                pen=pg.mkPen(
-                    self._chrome["crosshair"],
-                    width=1,
-                    style=Qt.PenStyle.DashLine,
-                ),
-            )
-            plot.addItem(vLine, ignoreBounds=True)
-            plot.addItem(hLine, ignoreBounds=True)
-            self.crosshairs.append((vLine, hLine))
-
-            # Add depth region selector to first track only
-            if i == 0:
-                self.depth_region = pg.LinearRegionItem(
-                    orientation="horizontal",
-                    brush=_selection_brush(),
-                    movable=True,
-                )
-                self.depth_region.setZValue(-10)  # Behind curves
-                # ignoreBounds: the default [0, 1] region must not pull auto-range to depth 0
-                plot.addItem(self.depth_region, ignoreBounds=True)
-                self.depth_region.sigRegionChanged.connect(self._on_region_changed)
-
-                # Connect zoom/pan to emit depth_changed
-                plot.getViewBox().sigRangeChanged.connect(self._on_view_range_changed)
-                # Bound methods, not lambdas: a lambda holding ``self`` makes a reference
-                # cycle with the view, and the collector then clears the plot items in an
-                # order Qt does not survive quietly.
-                plot.getViewBox().sigRangeChanged.connect(self._schedule_lod)
-                plot.getViewBox().sigResized.connect(self._schedule_lod)
-
-            if i == self.RT_TRACK:
-                plot.setVisible(False)  # until a result with ROCK_TYPE is plotted
-            if i == self.RESID_TRACK:
-                plot.setVisible(False)  # until a result with SW_SHF_RESID is plotted
+            title = self.TRACK_TITLES[i] if i < len(self.TRACK_TITLES) else f"Track {i + 1}"
+            header = TrackHeader(title)
+            self.graphics_layout.addItem(header, row=0, col=i + 1)
+            self.headers.append(header)
             self.plot_widgets.append(plot)
+            # Until a result with ROCK_TYPE or SW_SHF_RESID is plotted
+            self._present.append(i not in (self.RT_TRACK, self.RESID_TRACK))
+        self._show_present_tracks()
+        self._refresh_headers()
 
         # Connect mouse move signal ONCE (not per track) - critical for performance
-        if self.plot_widgets:
-            self.plot_widgets[0].scene().sigMouseMoved.connect(self._on_mouse_moved)
+        self.graphics_layout.scene().sigMouseMoved.connect(self._on_mouse_moved)
+
+    # ---- headers --------------------------------------------------------------------------
+    def _on_x_range_changed(self, *_):
+        self._refresh_headers()
+
+    def _edge_texts(self, track: int, name: str) -> tuple:
+        """The curve's values at the left and right edge of its track, as the track is now."""
+        low, high, scale, raw = self._scales[name]
+        view = self.plot_widgets[track].getViewBox().viewRange()[0]
+        home = self._home_x[track] if track < len(self._home_x) else None
+        if low is not None and (home is None or np.allclose(view, home, atol=1e-6)):
+            return ts.format_value(low), ts.format_value(high)
+        if raw:
+            edges = [10.0 ** x if scale == "log" else x for x in view]
+        else:
+            edges = [ts.denormalize(x, low, high, scale) for x in view]
+        return tuple(f"{edge:.3g}" for edge in edges)
+
+    def _header_rows(self, track: int) -> list:
+        rows = []
+        for name, item in self.curve_items.items():
+            if self._track_of.get(name) != track or name in self._hidden_curves:
+                continue
+            pen = item.opts["pen"]
+            left, right = self._edge_texts(track, name)
+            rows.append(HeaderRow(
+                self.curve_labels.get(name, name), QColor(pen.color()), pen.style(),
+                FILL if name in self._fills else LINE,
+                left, right, self._scales[name][2] == "log"))
+        if track == self.RT_TRACK:
+            rows += [HeaderRow(label, QColor(color), kind=FILL)
+                     for label, color in self._rock_rows]
+        for kind in self._core_items:
+            core_track, spec, curve, label, _unit = self.CORE_KINDS[kind]
+            if core_track == track and kind not in self._hidden_curves:
+                cs = ts.curve_spec(spec, curve)
+                self._scales[kind] = (cs.lo, cs.hi, cs.scale, False)
+                left, right = self._edge_texts(track, kind)
+                rows.append(HeaderRow(label, QColor(get_plot_color(self.CORE_COLORS[kind])),
+                                      kind=MARKER, left=left, right=right,
+                                      log=cs.scale == "log"))
+        return rows
+
+    def _refresh_headers(self):
+        """Write every header again and give all of them the height of the fullest one."""
+        if not self.headers:
+            return
+        for track, header in enumerate(self.headers):
+            header.set_rows(self._header_rows(track))
+        shown = [h for i, h in enumerate(self.headers) if self.track_shown(i)]
+        height = max(h.needed_height() for h in [self.depth_header, *shown])
+        for header in [self.depth_header, *self.headers]:
+            if header.minimumHeight() != height or header.maximumHeight() != height:
+                header.setFixedHeight(height)
+            header.update()
+
+    # ---- tracks and curves that are shown --------------------------------------------------
+    def track_shown(self, track: int) -> bool:
+        return bool(self._present[track]) and track not in self._hidden_tracks
+
+    def track_listing(self) -> list:
+        """[(track, title, shown, [(curve, label, shown)])] of the tracks with something to
+        show, for the Tracks & Curves menu."""
+        out = []
+        for track, header in enumerate(self.headers):
+            if not self._present[track]:
+                continue
+            curves = [(name, self.curve_labels.get(name, name), name not in self._hidden_curves)
+                      for name in self.curve_items if self._track_of.get(name) == track]
+            curves += [(kind, self.CORE_KINDS[kind][3], kind not in self._hidden_curves)
+                       for kind in self._core_items if self.CORE_KINDS[kind][0] == track]
+            out.append((track, header.title, track not in self._hidden_tracks, curves))
+        return out
+
+    def hidden_count(self) -> int:
+        """How many of the tracks and curves of this well are hidden."""
+        return sum((not shown) + sum(not on for _n, _l, on in curves)
+                   for _track, _title, shown, curves in self.track_listing())
+
+    def set_track_shown(self, track: int, shown: bool):
+        (self._hidden_tracks.discard if shown else self._hidden_tracks.add)(track)
+        self._visibility_changed()
+
+    def set_curve_shown(self, name: str, shown: bool):
+        (self._hidden_curves.discard if shown else self._hidden_curves.add)(name)
+        self._visibility_changed()
+
+    def show_all(self):
+        self._hidden_tracks.clear()
+        self._hidden_curves.clear()
+        self._visibility_changed()
+
+    def _visibility_changed(self):
+        if not HAS_PYQTGRAPH:
+            return
+        self._show_present_tracks()
+        self._show_curves()
+        self._set_extents()
+        self._refresh_headers()
+        self._draw_tops()
+        self.visibility_changed.emit()
+
+    def _show_present_tracks(self):
+        for track, plot in enumerate(self.plot_widgets):
+            plot.setVisible(self.track_shown(track))
+            self.headers[track].setVisible(self.track_shown(track))
+            # A hidden track gives its width to the others.
+            layout, shown = self.graphics_layout.ci.layout, self.track_shown(track)
+            layout.setColumnStretchFactor(track + 1, 1 if shown else 0)
+            layout.setColumnMinimumWidth(track + 1, 0)
+            layout.setColumnMaximumWidth(track + 1, QWIDGETSIZE_MAX if shown else 0)
+
+    def _show_curves(self):
+        for name, item in self.curve_items.items():
+            shown = name not in self._hidden_curves
+            item.setVisible(shown)
+            if name in self._fills:
+                self._fills[name][1].setVisible(shown)
+        for kind, item in self._core_items.items():
+            item.setVisible(kind not in self._hidden_curves)
+
+    def names_track(self):
+        """The track that carries the names of formations and zones: the first one shown."""
+        for track, plot in enumerate(self.plot_widgets):
+            if self.track_shown(track):
+                return plot
+        return self.depth_track
+
+    def _set_extents(self):
+        """Tell auto-range how far the full curves reach: the drawn ones are cut to the
+        visible depths. The depth track frames the well, whatever the other tracks hold."""
+        for plot, item in self._extents:
+            plot.removeItem(item)
+        self._extents = []
+        if self._depth_limits is None:
+            return
+        top, base = self._depth_limits
+        spans = [(self.depth_track, 0.0, 1.0)]
+        for track, plot in enumerate(self.plot_widgets):
+            reach = [values[np.isfinite(values)] for name, (values, _d) in self._full.items()
+                     if self._track_of.get(name) == track and name not in self._hidden_curves]
+            reach = np.concatenate(reach) if reach else np.array([])
+            if len(reach):
+                spans.append((plot, float(reach.min()), float(reach.max())))
+        for plot, low, high in spans:
+            item = _Extent(low, high, top, base)
+            plot.addItem(item)
+            self._extents.append((plot, item))
+
+    # ---- core plugs ------------------------------------------------------------------------
+    def set_core_points(self, points: dict):
+        """Draw core plugs on the log. ``points``: kind ("porosity" or "permeability") ->
+        (depths, values, log values at those depths, name of the log curve). Every plug is
+        drawn at any zoom; one beyond the scale of the track is a hollow marker at its edge."""
+        if not HAS_PYQTGRAPH or not self.plot_widgets:
+            return
+        self._core = {
+            kind: (np.asarray(depth, dtype=float), np.asarray(values, dtype=float),
+                   np.asarray(log, dtype=float), curve)
+            for kind, (depth, values, log, curve) in (points or {}).items() if len(depth)}
+        self._draw_core_points()
+        self._refresh_headers()
+
+    def _draw_core_points(self):
+        for kind, item in self._core_items.items():
+            self.plot_widgets[self.CORE_KINDS[kind][0]].removeItem(item)
+        self._core_items = {}
+        for kind, (depth, values, _log, _curve) in self._core.items():
+            track, spec, curve, _label, _unit = self.CORE_KINDS[kind]
+            if track >= len(self.plot_widgets):
+                continue
+            cs = ts.curve_spec(spec, curve)
+            x = ts.normalize(values, cs.lo, cs.hi, cs.scale)
+            color = pg.mkBrush(get_plot_color(self.CORE_COLORS[kind]))
+            hollow = pg.mkBrush(None)
+            item = pg.ScatterPlotItem(
+                x=np.clip(x, 0.0, 1.0), y=depth, symbol="d", size=SP["sm"] + 2,
+                pen=pg.mkPen(self._chrome["text"], width=1),
+                brush=[color if 0.0 <= v <= 1.0 else hollow for v in x])
+            item.setZValue(10)
+            item.setVisible(kind not in self._hidden_curves)
+            self.plot_widgets[track].addItem(item, ignoreBounds=True)
+            self._core_items[kind] = item
+
+    def core_readout(self, depth: float) -> str:
+        """The core plug nearest to ``depth``, when it is near on the screen, with its
+        difference from the log curve; for permeability, core divided by log."""
+        kinds = [kind for kind in self._core_items if kind not in self._hidden_curves
+                 and self.track_shown(self.CORE_KINDS[kind][0])]
+        if not kinds:
+            return ""
+        nearest = min((float(d) for kind in kinds for d in self._core[kind][0]),
+                      key=lambda d: abs(d - depth))
+        box = self.depth_track.getViewBox()
+        low, high = box.viewRange()[1]
+        reach = self.CORE_REACH_PX * abs(high - low) / max(box.height(), 1.0)
+        if abs(nearest - depth) > max(reach, 0.25):
+            return ""
+        parts = []
+        for kind in kinds:
+            depths, values, logs, curve = self._core[kind]
+            unit = self.CORE_KINDS[kind][4]
+            for i in np.flatnonzero(depths == nearest):
+                text = f"{kind} {values[i]:.3f} {unit}"
+                if np.isfinite(logs[i]):
+                    if kind == "porosity":
+                        text += f" (core − {curve} {values[i] - logs[i]:+.3f})"
+                    elif logs[i] > 0:
+                        text += f" (core / {curve} {values[i] / logs[i]:.3g})"
+                parts.append(text)
+        return f"Core {nearest:.1f} ft: " + ", ".join(parts)
 
     def _on_mouse_moved(self, pos):
         """Handle mouse movement for crosshair (throttled for performance)."""
@@ -619,7 +795,7 @@ class InteractiveLogPlot(QWidget):
         self._last_mouse_update = current_time
 
         # Find which plot contains the mouse
-        for i, plot in enumerate(self.plot_widgets):
+        for i, plot in enumerate([*self.plot_widgets, self.depth_track]):
             if plot.isVisible() and plot.sceneBoundingRect().contains(pos):
                 mousePoint = plot.getViewBox().mapSceneToView(pos)
                 depth = mousePoint.y()
@@ -630,17 +806,25 @@ class InteractiveLogPlot(QWidget):
                     if j == i:
                         vLine.setPos(x_val)
                     hLine.setPos(depth)
+                self._depth_cross.setPos(depth)
 
                 # Update depth label
                 self.depth_label.setText(f"Depth: {depth:.1f} ft")
 
                 # Get values at this depth
                 values = self._get_values_at_depth(depth)
-                if values:
-                    self.value_label.setText(self.format_readout(values, depth))
+                shown = {k: v for k, v in values.items() if self._in_readout(k)}
+                # Also when nothing is left: the values of another depth must not stay.
+                self.value_label.setText(self.format_readout(shown, depth))
 
                 self.cursor_moved.emit(depth, values)
                 break
+
+    def _in_readout(self, name: str) -> bool:
+        """Whether the readout names this curve: not when it or its track is hidden. Columns
+        that are on no track (HAFWL, VPYR and the like) are always named."""
+        track = self.RT_TRACK if name in ("ROCK_TYPE", "FZI") else self._track_of.get(name)
+        return name not in self._hidden_curves and (track is None or self.track_shown(track))
 
     def format_readout(self, values: dict, depth: float = None) -> str:
         """Readout of every curve with its unit; the label wraps, nothing is cut."""
@@ -651,6 +835,9 @@ class InteractiveLogPlot(QWidget):
         if "ROCK_TYPE" in values:
             rt_text = ts.rock_type_readout(values, self._rock_source_at(depth))
             text = f"{text} | {rt_text}" if text else rt_text
+        core = self.core_readout(depth) if depth is not None and self._core_items else ""
+        if core:
+            text = f"{text} | {core}" if text else core
         return text
 
     def _rock_source_at(self, depth) -> str:
@@ -693,10 +880,8 @@ class InteractiveLogPlot(QWidget):
                     pen=pg.mkPen(None),
                 )
             )
-        for rock_type in sorted({b[2] for b in bands if b[2] >= 1}):
-            color = get_rock_type_color(rock_type, n_types)
-            plot.plot([], [], pen=None, symbol="s", symbolBrush=color,
-                      symbolPen=pg.mkPen(None), name=f"RT {rock_type}")
+        self._rock_rows = [(f"RT {rock_type}", get_rock_type_color(rock_type, n_types))
+                           for rock_type in sorted({b[2] for b in bands if b[2] >= 1})]
         plot.setXRange(0, 1, padding=0)
         plot.getAxis("bottom").setTicks([[]])
         self.curves_data["ROCK_TYPE"] = (depth, rt)
@@ -720,12 +905,16 @@ class InteractiveLogPlot(QWidget):
         label = "Sw − Sw SHF (v/v)"
         pen = _curve_pen("SW_SHF_RESID")
         self.curve_items["SW_SHF_RESID"] = plot.plot(
-            raw.astype(float), depth, pen=pen, name=label
+            raw.astype(float), depth, pen=pen
         )
+        self._track_of["SW_SHF_RESID"] = self.RESID_TRACK
+        self._scales["SW_SHF_RESID"] = (lo, hi, "linear", True)
         self._color_keys["SW_SHF_RESID"] = "SW_SHF_RESID"
         self._full["SW_SHF_RESID"] = (raw.astype(float), np.asarray(depth, dtype=float))
         self._widths["SW_SHF_RESID"] = pen.widthF()
         plot.setXRange(lo, hi, padding=0)
+        plot.getAxis("bottom").set_real_ticks(
+            [(float(v), ts.format_value(float(v))) for v in np.linspace(lo, hi, 5)])
         self.curves_data["SW_SHF_RESID"] = (depth, raw)
         self.curve_units["SW_SHF_RESID"] = "v/v"
         self.curve_labels["SW_SHF_RESID"] = label
@@ -758,18 +947,23 @@ class InteractiveLogPlot(QWidget):
         self._rt_source = None
         has_rt = "ROCK_TYPE" in data.columns and len(self.plot_widgets) > self.RT_TRACK
         if len(self.plot_widgets) > self.RT_TRACK:
-            self.plot_widgets[self.RT_TRACK].setVisible(has_rt)
+            self._present[self.RT_TRACK] = has_rt
         has_resid = (
             "SW_SHF_RESID" in data.columns and len(self.plot_widgets) > self.RESID_TRACK
         )
         if len(self.plot_widgets) > self.RESID_TRACK:
-            self.plot_widgets[self.RESID_TRACK].setVisible(has_resid)
+            self._present[self.RESID_TRACK] = has_resid
 
         # Default configuration if not provided
         if curve_config is None:
             curve_config = self._default_curve_config(data.columns.tolist())
+        if len(self.plot_widgets) > self.HCPV_TRACK:
+            self._present[self.HCPV_TRACK] = any(
+                curve[0] in data.columns for curve in curve_config.get(self.HCPV_TRACK, ()))
+        self._show_present_tracks()
 
         sw_model = ts.primary_sw_model(data)
+        tops_used = False  # some track has a second scale, at its top
 
         # Plot each track
         for track_idx, curves in curve_config.items():
@@ -814,11 +1008,14 @@ class InteractiveLogPlot(QWidget):
                 self.curves_data[curve_name] = (depth, raw)
                 self.curve_units[curve_name] = opts.get("unit", "")
                 self.curve_labels[curve_name] = label
+                self._track_of[curve_name] = track_idx
+                self._scales[curve_name] = (None, None, "linear", True)
 
                 if "lo" in opts and "hi" in opts:
                     # Normalised display; the axis carries the real scale.
                     scale = opts.get("scale", "linear")
                     curve_data = ts.normalize(curve_data, opts["lo"], opts["hi"], scale)
+                    self._scales[curve_name] = (opts["lo"], opts["hi"], scale, False)
                     spec_normalised = True
                     axes_used.setdefault(
                         opts.get("axis", "bottom"),
@@ -827,10 +1024,13 @@ class InteractiveLogPlot(QWidget):
                 elif log_scale:
                     # Legacy log display (curves without a track spec)
                     curve_data = np.log10(np.maximum(curve_data, 0.001))
+                    self._scales[curve_name] = (None, None, "log", True)
                 elif value_range is not None:
                     # Normalize to 0-1 range for display
                     vmin, vmax = value_range
                     curve_data = (curve_data - vmin) / (vmax - vmin)
+                    self._scales[curve_name] = (float(vmin), float(vmax), "linear", False)
+                    axes_used.setdefault("bottom", (vmin, vmax, "linear", ""))
 
                 if opts.get("shade"):
                     # Flag drawn as a translucent filled band (0 to the flag value)
@@ -862,18 +1062,26 @@ class InteractiveLogPlot(QWidget):
                 pen = pg.mkPen(color, width=width, style=style)
                 if dashed:
                     self._dashed.add(curve_name)
-                curve_item = plot.plot(curve_data, depth, pen=pen, name=label,
+                curve_item = plot.plot(curve_data, depth, pen=pen,
                                        antialias=self._gpu)
                 self.curve_items[curve_name] = curve_item
                 self._full[curve_name] = (curve_data, np.asarray(depth, dtype=float))
                 self._widths[curve_name] = width
 
             self._apply_track_axes(plot, axes_used)
+            tops_used = tops_used or "top" in axes_used
 
             # Set X range for normalized tracks (0-1)
             if spec_normalised or track_idx in [0, 1, 2, 4]:
                 plot.setXRange(0, 1, padding=0.02)
 
+        if tops_used:
+            # The room of the second scale on every track, so all plot areas start level.
+            for plot in [self.depth_track, *self.plot_widgets]:
+                axis = plot.getAxis("top")
+                if not axis.isVisible():
+                    axis.setTicks([[]])
+                    plot.showAxis("top", True)
         if has_rt:
             self._plot_rock_type(data, depth)
         if has_resid:
@@ -895,25 +1103,11 @@ class InteractiveLogPlot(QWidget):
         self._depth_span = float(finite.max() - finite.min()) if len(finite) else 0.0
         self._depth_rises = rises(depth)
         self._lod_state = None
-        if len(finite):
-            # The drawn curves are cut to the visible depths, so each track gets an item that
-            # tells auto-range how far the full curves reach.
-            for track_idx, plot in enumerate(self.plot_widgets):
-                reach = [v for name, (v, _d) in self._full.items()
-                         if self.curve_items[name].getViewBox() is plot.getViewBox()]
-                reach = np.concatenate(reach) if reach else np.array([])
-                reach = reach[np.isfinite(reach)]
-                if track_idx == 0 and not len(reach):
-                    # The first track's auto-range sets the depths of all: frame the well
-                    # even when this track has nothing to draw.
-                    reach = np.array([0.0, 1.0])
-                if len(reach):
-                    plot.addItem(_Extent(float(reach.min()), float(reach.max()),
-                                         float(finite.min()), float(finite.max())))
+        self._depth_limits = (float(finite.min()), float(finite.max())) if len(finite) else None
+        self._show_curves()
+        self._set_extents()
         self._fit_pens()
         self._lod_timer.start()
-        self._fit_legends()
-        self._legend_timer.start()      # again once the tracks have their width
 
         self._home_x = [
             None if plot.getViewBox().autoRangeEnabled()[0] is not False
@@ -921,12 +1115,11 @@ class InteractiveLogPlot(QWidget):
             for plot in self.plot_widgets
         ]
 
-        # Auto-range Y only on first track (others are linked)
-        if self.plot_widgets:
-            self.plot_widgets[0].enableAutoRange(axis="y")
-            # Disable Y auto-range on linked tracks to prevent conflicts
-            for plot in self.plot_widgets[1:]:
-                plot.disableAutoRange(axis="y")
+        # Auto-range Y only on the depth track (the others follow it)
+        self.depth_track.enableAutoRange(axis="y")
+        for plot in self.plot_widgets:
+            plot.disableAutoRange(axis="y")
+        self._refresh_headers()
 
     @staticmethod
     def _theme_key(name: str, color) -> str:
@@ -937,7 +1130,7 @@ class InteractiveLogPlot(QWidget):
         return None
 
     def _apply_track_axes(self, plot, axes_used: dict):
-        """Give a track's axes real-value ticks and labels (or reset them)."""
+        """Give a track's axes real-value ticks (or reset them)."""
         for side in ("bottom", "top"):
             axis = plot.getAxis(side)
             if not isinstance(axis, RealValueAxis):
@@ -946,6 +1139,8 @@ class InteractiveLogPlot(QWidget):
                 lo, hi, scale, label = axes_used[side]
                 axis.set_real_ticks(ts.axis_ticks(lo, hi, scale))
                 plot.setLabel(side, label)
+                axis.showLabel(False)       # the header above the track says it
+                axis.setTicks(None)
                 if side == "top":
                     plot.showAxis("top", True)
             else:
@@ -1134,16 +1329,22 @@ class InteractiveLogPlot(QWidget):
             plot.addItem(hLine, ignoreBounds=True)
             self.crosshairs[i] = (vLine, hLine)
 
-            # Re-add depth region to first track
-            if i == 0 and self.depth_region is not None:
-                plot.addItem(self.depth_region, ignoreBounds=True)
-
         for plot in self.plot_widgets:
             for side in ("bottom", "top"):
                 axis = plot.getAxis(side)
                 if isinstance(axis, RealValueAxis):
                     axis.set_real_ticks(None)
             plot.hideAxis("top")
+        self.depth_track.hideAxis("top")
+        for plot, item in self._extents:
+            plot.removeItem(item)
+        self._extents = []
+        self._depth_limits = None
+        self._home_x = []
+        self._core, self._core_items = {}, {}
+        self._rock_rows = []
+        self._track_of.clear()
+        self._scales.clear()
         self.curves_data.clear()
         self.curve_items.clear()
         self._color_keys.clear()
@@ -1158,6 +1359,7 @@ class InteractiveLogPlot(QWidget):
         self._rt_source = None
         self._depth_array = None
         self.clear_formation_tops()
+        self._refresh_headers()
 
     def reset_view(self):
         """Return every track to its X range as drawn and to the full depth range."""
@@ -1169,8 +1371,8 @@ class InteractiveLogPlot(QWidget):
                 plot.enableAutoRange(axis="x")
             else:
                 plot.setXRange(*x_range, padding=0)
-        # Y only on the first track: the others are linked to it.
-        self.plot_widgets[0].enableAutoRange(axis="y")
+        # Y only on the depth track: the others are linked to it.
+        self.depth_track.enableAutoRange(axis="y")
 
     def set_depth_range(self, top: float, bottom: float, padding=None):
         """Set the visible depth range. ``padding`` 0 shows exactly that range; None leaves
@@ -1179,7 +1381,7 @@ class InteractiveLogPlot(QWidget):
             return
 
         self._updating_region = True
-        self.plot_widgets[0].setYRange(top, bottom, padding=padding)
+        self.depth_track.setYRange(top, bottom, padding=padding)
         if self.depth_region:
             self.depth_region.setRegion([top, bottom])
         self._updating_region = False
@@ -1270,13 +1472,14 @@ class InteractiveLogPlot(QWidget):
                         }
                     )
 
-        if not tops_list:
-            return
+        self._tops = tops_list
+        self._draw_tops()
 
-        # Add lines and labels to first track
-        plot = self.plot_widgets[0]
-
-        for top in tops_list:
+    def _draw_tops(self):
+        """The formation lines and names, on the first track that is shown."""
+        self._remove_tops()
+        plot = self._names_plot = self.names_track()
+        for top in self._tops:
             name = top.get("name", "")
             top_depth = top.get("top_depth", 0)
 
@@ -1304,23 +1507,15 @@ class InteractiveLogPlot(QWidget):
 
     def clear_formation_tops(self):
         """Clear all formation tops overlay."""
-        if not HAS_PYQTGRAPH or not self.plot_widgets:
-            return
+        self._tops = []
+        if HAS_PYQTGRAPH and self.plot_widgets:
+            self._remove_tops()
 
-        plot = self.plot_widgets[0]
-
-        for line in self.formation_lines:
-            try:
-                plot.removeItem(line)
-            except:
-                pass
-
-        for label in self.formation_labels:
-            try:
-                plot.removeItem(label)
-            except:
-                pass
-
+    def _remove_tops(self):
+        for item in [*self.formation_lines, *self.formation_labels]:
+            # A cleared plot has let go of its items already.
+            if self._names_plot is not None and item in self._names_plot.items:
+                self._names_plot.removeItem(item)
         self.formation_lines.clear()
         self.formation_labels.clear()
 

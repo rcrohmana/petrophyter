@@ -1,4 +1,4 @@
-"""U6: Interactive engine axes, legends and readout (items and ticks, never pixels)."""
+"""U6: Interactive engine axes, track headers and readout (items and ticks, never pixels)."""
 
 import numpy as np
 import pandas as pd
@@ -34,8 +34,8 @@ def plot(qtbot):
     return widget
 
 
-def _legend_labels(track):
-    return [label.text for _, label in track.legend.items]
+def _header_labels(plot, track):
+    return plot.headers[track].labels()
 
 
 def _tick_labels(axis):
@@ -58,7 +58,7 @@ def test_gr_vsh_axes_labels_and_ticks(plot):
     assert _tick_labels(bottom) == ["0", "30", "60", "90", "120", "150"]
     assert track.getAxis("top").isVisible()
     assert top.labelText == "VSH (v/v)"
-    assert _legend_labels(track) == ["GR (API)", "VSH (v/v)"]
+    assert _header_labels(plot, 0) == ["GR (API)", "VSH (v/v)"]
 
 
 def test_resistivity_log_ticks_and_permeability_top_axis(plot):
@@ -93,9 +93,7 @@ def test_porosity_range_is_reversed_half_to_zero(plot):
 
 def test_sw_track_primary_label_and_dashed_secondary(plot):
     plot.plot_curves(_results())
-    track = plot.plot_widgets[2]
-
-    assert _legend_labels(track) == ["Sw — Simandoux (primary)", "Sw — Archie"]
+    assert _header_labels(plot, 2) == ["Sw — Simandoux (primary)", "Sw — Archie"]
     # SW_SIMAN equals SW, so it is not drawn a second time
     assert "SW_SIMAN" not in plot.curve_items
     assert plot.curve_items["SW"].opts["pen"].style().name == "SolidLine"
@@ -106,7 +104,7 @@ def test_wyllie_rose_only_run_shows_perm_wr(plot):
     plot.plot_curves(_results())
     assert "PERM_WR" in plot.curve_items
     assert "PERM_COATES" not in plot.curve_items
-    assert "PERM_WR (mD)" in _legend_labels(plot.plot_widgets[3])
+    assert "PERM_WR (mD)" in _header_labels(plot, 3)
 
 
 def test_axes_reset_when_data_is_cleared(plot):
@@ -115,7 +113,7 @@ def test_axes_reset_when_data_is_cleared(plot):
     track3 = plot.plot_widgets[3]
     assert track3.getAxis("bottom").real_ticks() == []
     assert not track3.getAxis("top").isVisible()
-    assert _legend_labels(track3) == []
+    assert _header_labels(plot, 3) == []
 
 
 def test_readout_lists_all_curves_with_units_and_wraps(plot):
