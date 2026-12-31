@@ -298,7 +298,7 @@ class ShfTab(QWidget):
             "These are typical values. Edit them or confirm them for your reservoir fluids.")
         set_status(self.defaults_badge, "warning")
         badge_row.addWidget(self.defaults_badge, 1)
-        self.confirm_button = QPushButton("Confirm")
+        self.confirm_button = QPushButton("Keep typical values")
         self.confirm_button.setToolTip("Keep the typical values for this project.")
         badge_row.addWidget(self.confirm_button)
         v.addLayout(badge_row)

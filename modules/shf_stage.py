@@ -203,7 +203,7 @@ def fluids_default_issue(fluids, pay_active: bool) -> Tuple[str, str, Optional[s
     if pay_active:
         return ("SHF_FLUIDS_DEFAULT",
                 "Saturation-height Sw is used for pay with the built-in fluid densities and "
-                f"interfacial tension ({what}). Enter your reservoir values or press Confirm on "
+                f"interfacial tension ({what}). Enter your reservoir values or press Keep typical values on "
                 "the Saturation-Height tab.", "warning")
     return ("SHF_FLUIDS_DEFAULT",
             f"Saturation height uses the built-in fluid densities and interfacial tension "

@@ -1117,6 +1117,23 @@ class AppModel(QObject):
             self._rt_hash_cache = cached
         return cached[1]
 
+    @staticmethod
+    def enhanced_rt(ds: WellDataset) -> Optional[dict]:
+        """The mapped deep curve when it looks vertically enhanced (array induction), else None."""
+        from modules.lrlc.array_curves import detect_enhanced
+
+        curve = (ds.curve_mapping or {}).get("RT")
+        if not curve or curve == "None":
+            return None
+        parser = getattr(ds, "las_parser", None)
+        report = getattr(ds, "merge_report", None) if getattr(ds, "merged", False) else None
+        info = (getattr(report, "curve_info", None) or getattr(parser, "curve_info", None) or {})
+        header = []
+        for item in getattr(getattr(parser, "las", None), "params", None) or []:
+            header += [str(getattr(item, "value", "") or ""), str(getattr(item, "descr", "") or "")]
+        found = detect_enhanced(curve, (info.get(curve) or {}).get("description"), header)
+        return found.as_dict() if found else None
+
     def _lrlc_params(self, ds: WellDataset) -> dict:
         """LRLC settings for one well; only carried while the feature is on.
 
@@ -1148,7 +1165,9 @@ class AppModel(QObject):
         for marker in CURVE_MARKERS:
             if assigned.get(marker):
                 curves[marker] = assigned[marker]
+        found = self.enhanced_rt(ds)
         return {
+            **({"rt_enhanced": found} if found else {}),      # words a warning; not hashed
             "enabled": True,
             "screening": dict(lrlc.get("screening") or {}),
             "rt_cutoff": dict(lrlc.get("rt_cutoff") or {}),

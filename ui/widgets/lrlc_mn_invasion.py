@@ -11,8 +11,9 @@ import logging
 from typing import Any, Dict, List, Optional
 
 import numpy as np
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -244,10 +245,22 @@ class MnInvasionMixin:
         fit.addWidget(self.mn_fit_table)
         self.mn_fit_stats = note("")
         fit.addWidget(self.mn_fit_stats)
+        self.mn_fix_rw_button = QPushButton("Fix Rw")
+        self.mn_fix_rw_button.setToolTip(
+            "Write the automatic Rw of the last run as a manual value of this zone (or well). The "
+            "automatic Rw is estimated with m, so a new m would move it.")
+        self.mn_fix_rw_button.clicked.connect(self._on_fix_rw)
+        self.mn_fix_rw_button.setVisible(False)
+        fix = QHBoxLayout()
+        fix.addWidget(self.mn_fix_rw_button)
+        fix.addStretch(1)
+        fit.addLayout(fix)
         fit.addStretch(1)
         self.mn_plot = MnFitPlot()
         self.mn_plot.setMinimumHeight(300)
         v.addLayout(_side_by_side(fit, self.mn_plot))
+
+        self._build_n_fit(v)
 
         v.addWidget(_heading("Manual"))
         mform = _make_form()
@@ -282,8 +295,92 @@ class MnInvasionMixin:
         v.addWidget(self.mn_box)
         self._reset_mn_fit()
 
+    # ------------------------------------------------------------------- fit of n
+    def _build_n_fit(self, v: QVBoxLayout):
+        v.addWidget(_subheading("Fit n to a reference Sw"))
+        v.addWidget(note("n cannot be fitted from the logs alone: the reference is a water saturation "
+                         "that does not come from the resistivity."))
+        row = QHBoxLayout()
+        self.n_source_combo = QComboBox()
+        for key, text in svc.N_SOURCES:
+            self.n_source_combo.addItem(text, key)
+        self.n_source_combo.currentIndexChanged.connect(lambda _i: self._reset_n_fit())
+        row.addWidget(self.n_source_combo)
+        self.n_fit_button = QPushButton("Fit n")
+        self.n_fit_button.clicked.connect(self._on_n_fit)
+        row.addWidget(self.n_fit_button)
+        self.n_apply_button = QPushButton("Apply n")
+        self.n_apply_button.setToolTip("Write n to this zone (or well), as on the Sw Parameters page.")
+        self.n_apply_button.clicked.connect(self._on_n_apply)
+        row.addWidget(self.n_apply_button)
+        row.addStretch(1)
+        v.addLayout(row)
+        self.n_fit_status = note("")
+        v.addWidget(self.n_fit_status)
+
+    def _reset_n_fit(self):
+        self._n_proposal = None
+        self.n_fit_status.setText("")
+        self.n_fit_status.setVisible(False)
+        self._state_n_fit()
+
+    def _state_n_fit(self):
+        has_run = self.ds is not None and getattr(self.ds, "results", None) is not None
+        self.n_fit_button.setEnabled(bool(has_run) and self.model is not None)
+        prop = getattr(self, "_n_proposal", None)
+        self.n_apply_button.setEnabled(bool(prop is not None and prop.ok))
+
+    def _on_n_fit(self):
+        if self.model is None or self.ds is None:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            prop = svc.n_fit_proposal(self.model, self.ds, self.zone, self.n_source_combo.currentData())
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._n_proposal = prop
+        fit = prop.fit
+        if fit is None or not fit.apply_allowed:
+            text = prop.reason if fit is None else f"No n proposed: {fit.message}"
+        else:
+            ex = fit.excluded
+            text = (f"n {fmt(fit.n, 3)}" + (f" (standard error {fmt(fit.se, 3)})" if fit.se is not None else "")
+                    + f" for {prop.model_name}; the zone now uses {fmt(prop.n_current, 3)}. "
+                    f"{fit.n_used} samples, reference Sw {fit.sw_range[0]:.2f} to {fit.sw_range[1]:.2f}, "
+                    f"Sw misfit {fmt(fit.rmse, 3)} rms, bias {fmt(round(fit.bias, 3) + 0.0, 3)}"
+                    + (f", {ex['no_model']} samples without a log Sw left out" if ex.get("no_model") else "")
+                    + ". " + " ".join(fit.notes))
+        self.n_fit_status.setText(" ".join([text.strip()] + prop.notes))
+        self.n_fit_status.setVisible(True)
+        set_status(self.n_fit_status, "success" if prop.ok else "warning")
+        self._state_n_fit()
+
+    def _on_n_apply(self):
+        prop = getattr(self, "_n_proposal", None)
+        if prop is None or not prop.ok or not svc.apply_n_fit(self.model, self.ds, prop.zone, prop.fit):
+            return
+        key = self.ds.key
+        self._reset_n_fit()
+        self.n_fit_status.setText("n written. Run the analysis to use it.")
+        self.n_fit_status.setVisible(True)
+        set_status(self.n_fit_status, "success")
+        self.stale_requested.emit([key])
+
+    def _on_fix_rw(self):
+        prop = getattr(self, "_mn_proposal", None)
+        if prop is None or prop.rw_mode != "auto" or not svc.fix_rw(self.model, self.ds, prop.zone, prop.rw):
+            return
+        self.mn_fix_rw_button.setVisible(False)
+        prop.rw_mode = "manual"
+        prop.notes = [t for t in prop.notes if "automatically" not in t]
+        self._show_mn_proposal(prop)
+        self.mn_fit_inputs.setText(self.mn_fit_inputs.text() + "Rw is now fixed at this value.")
+        self.stale_requested.emit([self.ds.key])
+
     def _reset_mn_fit(self):
         self._mn_proposal = None
+        self.mn_fix_rw_button.setVisible(False)
+        self._reset_n_fit()
         self.mn_fit_table.setRowCount(0)
         self.mn_fit_table.setVisible(False)
         self.mn_fit_status.setText("")
@@ -299,6 +396,7 @@ class MnInvasionMixin:
         self._state_mn_fit()
 
     def _state_mn_fit(self):
+        self._state_n_fit()
         has_run = self.ds is not None and getattr(self.ds, "results", None) is not None
         self.mn_fit_button.setEnabled(bool(has_run) and self.model is not None)
         if not has_run:
@@ -344,6 +442,9 @@ class MnInvasionMixin:
         self._show_mn_proposal(prop)
 
     def _show_mn_proposal(self, prop):
+        self.mn_fix_rw_button.setVisible(prop.status == "fit" and prop.rw_mode == "auto")
+        if prop.status == "fit":
+            self.mn_fix_rw_button.setText(f"Fix Rw at {fmt(prop.rw, 4)}")
         self.mn_fit_table.setRowCount(0)
         self.mn_fit_stats.setText("")
         if prop.status != "fit":

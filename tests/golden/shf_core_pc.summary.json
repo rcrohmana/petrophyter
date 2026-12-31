@@ -64,7 +64,7 @@
    "code": "SHF_FLUIDS_DEFAULT",
    "severity": "warning",
    "target": "diagnostics",
-   "text": "Saturation-height Sw is used for pay with the built-in fluid densities and interfacial tension (water 1.03 g/cc, oil 0.75 g/cc, 26 dyne/cm). Enter your reservoir values or press Confirm on the Saturation-Height tab.",
+   "text": "Saturation-height Sw is used for pay with the built-in fluid densities and interfacial tension (water 1.03 g/cc, oil 0.75 g/cc, 26 dyne/cm). Enter your reservoir values or press Keep typical values on the Saturation-Height tab.",
    "zone": null
   },
   {
@@ -417,7 +417,7 @@
   "Saturation height: 5 samples have no usable permeability or porosity; their saturation-height Sw is blank.",
   "Pay Sw: saturation height, 5 samples from resistivity.",
   "Saturation-height Sw is used for pay with permeability PERM_TIMUR, which is calculated from the resistivity Sw (through Swirr), so the pay Sw is not independent of resistivity. Check the pay against the resistivity Sw, or use a core-based permeability.",
-  "Saturation-height Sw is used for pay with the built-in fluid densities and interfacial tension (water 1.03 g/cc, oil 0.75 g/cc, 26 dyne/cm). Enter your reservoir values or press Confirm on the Saturation-Height tab."
+  "Saturation-height Sw is used for pay with the built-in fluid densities and interfacial tension (water 1.03 g/cc, oil 0.75 g/cc, 26 dyne/cm). Enter your reservoir values or press Keep typical values on the Saturation-Height tab."
  ],
  "zones": []
 }

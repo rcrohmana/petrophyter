@@ -239,6 +239,8 @@ def decon_block(info: Optional[dict], guard_decisions: Optional[dict], has_label
         warned = STEP_NAME in (getattr(dec, "warned_steps", []) or [])
         if blocked and reason == "shoulder":
             status = "guard_dropped_shoulder"
+        elif blocked and reason == "enhanced":
+            status = "guard_dropped_enhanced"
         elif blocked:
             status = "guard_dropped_laminated"
         elif counts.get("no_hires") and not stats.get("n_valid"):
@@ -253,6 +255,8 @@ def decon_block(info: Optional[dict], guard_decisions: Optional[dict], has_label
             guard_counts["guard_dropped_laminated"] += n_rows
         elif status == "guard_dropped_shoulder":
             guard_counts["guard_dropped_shoulder"] += n_rows
+        elif status == "guard_dropped_enhanced":        # counted only when it happens
+            guard_counts["guard_dropped_enhanced"] = guard_counts.get("guard_dropped_enhanced", 0) + n_rows
         if warned:
             guard_counts["guard_warned"] += n_rows
         if dec is not None and any(code == "LRLC_GUARD_NO_TS" for code, *_ in (dec.issues or [])):

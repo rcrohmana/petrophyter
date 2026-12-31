@@ -15,6 +15,8 @@ Rules:
       too, only G1 is reported (one message per zone and step).
   G5  a step of kind "radial" (the invasion step) and the mapped RT marked invasion corrected
       (any zone): dropped (guard on) or only warned about (guard off).
+  G6  a step of kind "vertical" and the mapped RT marked vertically enhanced (any zone): as G4.
+      Only one message per zone and step: G1 before G4 before G6.
 
 The texts name a step by its label (``StepSpec.label``), not by its internal name.
 """
@@ -34,7 +36,7 @@ class GuardResult(GuardDecision):
     """A ``GuardDecision`` that also remembers what the guard did (for the summary)."""
     blocked_steps: List[str] = field(default_factory=list)
     sbc_rt: bool = False
-    # step name -> "laminated" (G1) or "shoulder" (G4), for dropped and (guard off) warned steps
+    # step name -> "laminated" (G1), "shoulder" (G4) or "enhanced" (G6), for dropped and (guard off) warned steps
     reasons: Dict[str, str] = field(default_factory=dict)
     warned_steps: List[str] = field(default_factory=list)
 
@@ -85,12 +87,14 @@ def resolved_note(row: dict) -> str:
 
 
 def _why(reason):
-    """``(why, tail)`` of a guard sentence for a reason: ``"laminated"``, ``"shoulder"`` or
-    ``"invasion"``."""
+    """``(why, tail)`` of a guard sentence for a reason: ``"laminated"``, ``"shoulder"``,
+    ``"enhanced"`` or ``"invasion"``."""
     if reason == "laminated":
         return "laminated", "; use the laminated-sand correction."
     if reason == "invasion":
         return "RT is marked invasion corrected", "."
+    if reason == "enhanced":
+        return "RT is marked vertically enhanced", "."
     return "RT is marked shoulder-bed corrected", "."
 
 
@@ -117,7 +121,7 @@ def _vertical_rule(spec, enabled, shown, label, reason, kept, blocked, warned, r
 
 def evaluate_guard(zone_key, specs, ctx: ChainContext, *, zone_states: Dict[str, dict],
                    guard_settings: dict, rt_sbc_marked: bool = False,
-                   rt_ic_marked: bool = False) -> GuardResult:
+                   rt_ic_marked: bool = False, rt_ve_marked: bool = False) -> GuardResult:
     state = (zone_states or {}).get(zone_key) or {}
     enabled = bool(guard_settings.get("enabled", True))
     label = _zone_label(zone_key)
@@ -140,6 +144,9 @@ def evaluate_guard(zone_key, specs, ctx: ChainContext, *, zone_states: Dict[str,
                            reasons, issues)
         elif rt_sbc_marked:
             _vertical_rule(spec, enabled, shown, label, "shoulder", kept, blocked, warned,
+                           reasons, issues)
+        elif rt_ve_marked:
+            _vertical_rule(spec, enabled, shown, label, "enhanced", kept, blocked, warned,
                            reasons, issues)
 
     if rt_ic_marked:        # G5: an invasion-corrected curve is not raw Rt for the radial step

@@ -237,7 +237,7 @@ class LrlcService:
     @staticmethod
     def set_rt_marker(model, ds, marker: str, marked: bool) -> bool:
         """Declare the well's mapped RT curve shoulder-bed corrected (``RT_SBC``) or invasion
-        corrected (``RT_IC``), or remove the mark.
+        corrected (``RT_IC``) or vertically enhanced (``RT_VE``), or remove the mark.
 
         True when the stored marker changed; False when there is no well, no mapped RT curve to
         mark, or nothing to change.
@@ -664,6 +664,183 @@ def apply_variable_m_fit(model, level: str, zone: Optional[str], fit, phi_source
               "m_coef": [round(float(c), 6) for c in fit.coef],
               "phi_source": str(phi_source).lower()}
     return LrlcService.apply_remediation(model, level, zone, values, ds)
+
+
+@dataclass
+class NFitProposal:
+    """A fit of the saturation exponent for one zone (nothing is stored)."""
+
+    status: str                                  # fit / no_results / refused
+    reason: str = ""
+    fit: Any = None                              # NFitResult when a fit was attempted
+    zone: Optional[str] = None
+    source: str = "core"                         # core / shf
+    model_name: str = ""                         # the zone's primary Sw method
+    n_current: Optional[float] = None
+    notes: List[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return self.fit is not None and bool(self.fit.apply_allowed)
+
+
+N_SOURCES = (("core", "Core Sw"), ("shf", "Saturation-height Sw (core Pc fit)"))
+CORE_PAIR_TOL_FT = 0.5
+_TOTAL_SW = {"Waxman-Smits": "SWT_WS", "Dual-Water": "SWT_DW"}
+
+
+def _core_sw_on_log(ds, depth) -> Optional[np.ndarray]:
+    """Core Sw on the log rows (nearest sample within ``CORE_PAIR_TOL_FT``; the mean when two cores
+    share a row), or None when the core file has no water saturation."""
+    core = getattr(ds, "core_data", None)
+    data = getattr(core, "data", None)
+    if data is None or "CORE_SW" not in data.columns or core.depth_col not in data.columns:
+        return None
+    total, count = np.zeros(len(depth)), np.zeros(len(depth))
+    for d, sw in zip(data[core.depth_col].to_numpy(dtype=float), data["CORE_SW"].to_numpy(dtype=float)):
+        if not (math.isfinite(d) and math.isfinite(sw)):
+            continue
+        gap = np.abs(depth - d)
+        i = int(np.nanargmin(gap))
+        if gap[i] <= CORE_PAIR_TOL_FT:
+            total[i] += sw
+            count[i] += 1
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(count > 0, total / count, np.nan)
+
+
+def n_fit_proposal(model, ds=None, zone: Optional[str] = None, source: str = "core") -> NFitProposal:
+    """Fit ``n`` of the zone's primary Sw model to core Sw or to the saturation-height Sw.
+
+    The Sw at a trial ``n`` comes from the pipeline's own evaluation with the inputs of the current
+    parameters (Rt after the corrections, Rw and Rsh at temperature, ``a``, ``m``, the sand basis),
+    so the results must be up to date. Core Sw is a total saturation: with Waxman-Smits and
+    Dual-Water it is compared with the model's total Sw. Writes nothing.
+    """
+    from modules.lrlc.n_fit import fit_n
+    from modules.issue_codes import IssueLog
+    from modules.ml.inputs import measured_only
+    from modules.shf import BASIS_LOG
+    from modules.shf_stage import perm_from_resistivity
+    from modules.uncertainty import UncertaintyExcluded, _primary_sw_values, freeze_well
+    from services.analysis_service import snapshot_well
+
+    ds = ds if ds is not None else model.active_well
+    prop = NFitProposal(status="no_results", zone=zone or None, source=source,
+                        reason="Run the analysis first.")
+    res = getattr(ds, "results", None) if ds is not None else None
+    if res is None or len(res) == 0 or "DEPTH" not in res.columns:
+        return prop
+    if getattr(ds, "stale", False):
+        prop.reason = "The results are out of date; run the analysis first."
+        return prop
+    prop.status = "refused"
+    depth = res["DEPTH"].to_numpy(dtype=float)
+    if source == "shf":
+        info = (getattr(ds, "summary", None) or {}).get("shf") or {}
+        if "SW_SHF" not in res.columns or not info:
+            prop.reason = "The last run has no saturation-height Sw."
+            return prop
+        if any(f.get("basis") == BASIS_LOG for f in (info.get("fits") or {}).values()):
+            prop.reason = ("The saturation-height fit was made on the log Sw, which already contains n, so "
+                           "fitting n to it is circular. Use a fit on core capillary pressure.")
+            return prop
+        ref = res["SW_SHF"].to_numpy(dtype=float)
+        if "HAFWL" in res.columns:                  # Sw is 1 below the contact, whatever n is
+            ref = np.where(res["HAFWL"].to_numpy(dtype=float) > 0, ref, np.nan)
+        if perm_from_resistivity(info.get("perm_source"), res) is not None:
+            prop.notes.append(f"The saturation height reads {info.get('perm_source')}, which was calculated "
+                              "from the resistivity Sw, so the reference is not fully independent.")
+    else:
+        ref = _core_sw_on_log(ds, depth)
+        if ref is None:
+            prop.reason = "The core data of this well has no water saturation column."
+            return prop
+    if zone:
+        ref = np.where(_zone_labels(res) == zone, ref, np.nan)
+    if "PHIE" in res.columns:           # a fit leaves out samples that rest on a modelled curve
+        ref = np.where(np.isfinite(measured_only(res, res["PHIE"].to_numpy(dtype=float))), ref, np.nan)
+    if not np.isfinite(ref).any():
+        prop.reason = "No sample of the zone has a reference Sw and a porosity."
+        return prop
+    snap = snapshot_well(model, ds)
+    try:
+        frozen = freeze_well(snap.key, snap.display_name, snap.data, snap.curve_mapping, snap.params,
+                             snap.formation_tops, snap.ml)
+    except UncertaintyExcluded as exc:
+        prop.reason = f"The Sw model cannot be evaluated: {exc}."
+        return prop
+    if len(frozen.dz) != len(res):
+        prop.reason = "The results do not match the loaded data; run the analysis first."
+        return prop
+    parts, names, current = [], [], []
+    for seg in frozen.segments:
+        rows = np.flatnonzero(np.isfinite(ref[seg.positions]))
+        if not rows.size or not seg.has_rt:
+            continue
+        if seg.n_values is not None and np.ptp(seg.n_values[rows]) > 1e-9:
+            prop.reason = ("The n model of the zone is n = d0 + d1 Vsh. Set it to the constant n of the zone "
+                           "first.")
+            return prop
+        name = seg.params["sw_primary_method"]
+        selected = seg.params["sw_methods"]
+        if name not in selected:
+            prop.reason = f"The primary Sw method {name} is not among the selected methods."
+            return prop
+        names.append(name)
+        current.append(float(seg.params["n"]))
+        parts.append((seg, rows))
+    if not parts:
+        prop.reason = "The zone has no resistivity where the reference Sw is."
+        return prop
+    if len(set(names)) > 1:
+        prop.reason = "The zones use different Sw methods: choose one zone."
+        return prop
+    prop.model_name, prop.n_current = names[0], current[0] if len(set(current)) == 1 else None
+    total = _TOTAL_SW.get(prop.model_name) if source == "core" else None
+    log = IssueLog()
+
+    def sw_at(n):
+        out = []
+        for seg, rows in parts:
+            sw = _primary_sw_values(seg, frozen.curve_mapping, {**seg.params, "n": float(n)}, seg.rw,
+                                    seg.rsh, log, rt_values=seg.rt_sw, qv_values=seg.qv_values,
+                                    basis=seg.sand_basis, m_values=seg.m_values)
+            if total:
+                sw = np.asarray(seg.calc.results[total], dtype=float)
+            out.append(sw[rows])
+        return np.concatenate(out)
+
+    prop.fit = fit_n(sw_at, np.concatenate([ref[seg.positions][rows] for seg, rows in parts]))
+    prop.status, prop.reason = "fit", ""
+    if total:
+        prop.notes.append("Core Sw is compared with the total Sw of the model.")
+    if any(str(seg.rw_quality or "") for seg, _ in parts):
+        prop.notes.append("Rw is estimated automatically; the estimate can move when m or n change, so fix Rw "
+                          "before you rely on the fit.")
+    return prop
+
+
+def apply_n_fit(model, ds, zone: Optional[str], fit) -> bool:
+    """Write a usable ``n`` to the well (or its zone) as a manual value; True when written."""
+    if ds is None or fit is None or not getattr(fit, "apply_allowed", False):
+        return False
+    model.set_entry("n", "manual", round(float(fit.n), 3), scope="well",
+                    zone=normalize_zone(zone) if zone else None, well=ds, source="n_fit",
+                    method="Fit of n to a reference Sw", date=datetime.date.today().isoformat())
+    model.mark_dirty()
+    return True
+
+
+def fix_rw(model, ds, zone: Optional[str], rw) -> bool:
+    """Write the automatic ``Rw`` of the last run as a manual value, so that it no longer follows m."""
+    if ds is None or not _is_num(rw) or rw <= 0:
+        return False
+    model.set_entry("rw", "manual", float(f"{rw:.5g}"), scope="well",
+                    zone=normalize_zone(zone) if zone else None, well=ds, source="fixed_auto",
+                    method="Automatic Rw of the last run, fixed", date=datetime.date.today().isoformat())
+    model.mark_dirty()
+    return True
 
 
 def aux_curve_name(ds, role: str) -> Optional[str]:

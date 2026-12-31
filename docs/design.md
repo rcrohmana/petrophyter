@@ -677,7 +677,7 @@ a dialog is never opened inside it.
 | A setting changed by the user | written at once, no button | Parameters window, LRLC Screening and Remediation | Apply / Discard for plain settings |
 
 Exceptions, because the meaning differs: **Register model** (adds a trained model to the
-project), **Set here** / **Inherit** (choose the scope a value lives at), **Confirm**
+project), **Set here** / **Inherit** (choose the scope a value lives at), **Keep typical values**
 (fluid defaults: states that typical values are right, writes no result), **Apply to**
 (the scope selector of Remediation). "Stale" stays an internal name in code.
 

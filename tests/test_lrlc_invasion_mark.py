@@ -65,7 +65,7 @@ def test_without_the_mark_or_without_a_radial_step_nothing_happens():
 # ---- the marker and the plan ---------------------------------------------------------------
 def test_markers_and_the_service(three_wells):  # noqa: F811
     model, keys = three_wells
-    assert CURVE_MARKERS == ("RT_SBC", "RT_IC")
+    assert CURVE_MARKERS == ("RT_SBC", "RT_IC", "RT_VE")
     ds = model.project.get(keys[0])
     ds.curve_mapping["RT"] = "RT"
     assert LrlcService.set_rt_ic(model, ds, True) is True

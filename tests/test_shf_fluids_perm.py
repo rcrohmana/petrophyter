@@ -107,7 +107,7 @@ def test_built_in_fluids_are_a_warning_when_pay_uses_the_shf_sw(log):
     assert issue["severity"] == "warning"
     assert issue["text"] == (
         f"Saturation-height Sw is used for pay with the built-in fluid densities and "
-        f"interfacial tension ({BUILT_IN}). Enter your reservoir values or press Confirm on "
+        f"interfacial tension ({BUILT_IN}). Enter your reservoir values or press Keep typical values on "
         "the Saturation-Height tab.")
 
 

@@ -1,7 +1,8 @@
 """Scientific reference registry (pure Python, no Qt).
 
 Every field not known from the research is None: nothing is invented. Only entries with
-status "verified" have been checked against the original; the rest carry the details as
+status "verified" have been checked against a primary record (the publisher, OnePetro, Crossref
+or the document itself, at the DOI or URL of the entry); the rest carry the details as
 recalled and are shown as "citation details to be confirmed".
 
 ``python -m modules.references --bib [path]`` writes the BibTeX file (docs/references.bib).
@@ -86,9 +87,9 @@ _ENTRIES = [
        status="verified", kind="patent", groups=(G_ELASTIC, G_SCREEN)),
     _r("gao2022", "Gao et al.", 2022,
        "Identification of low-resistivity-low-contrast pay zones in the feature space with a "
-       "multi-layer perceptron",
+       "multi-layer perceptron based on conventional well log data",
        "Petroleum Science", volume="19", number="2", pages="570-580",
-       doi="10.1016/j.petsci.2021.12.012", groups=(G_ML, G_SCREEN)),
+       doi="10.1016/j.petsci.2021.12.012", status="verified", groups=(G_ML, G_SCREEN)),
     _r("zhao2022", "Zhao et al.", 2022,
        "Genetic mechanisms and identification of low-resistivity pay zones, Pengyang area, "
        "Ordos Basin",
@@ -115,14 +116,17 @@ _ENTRIES = [
     _r("morris1967", "Morris and Biggs", 1967,
        "Using Log-Derived Values of Water Saturation and Porosity",
        "SPWLA 8th Annual Logging Symposium", pages="Paper X", kind="inproceedings",
-       groups=(G_BVW,)),
+       url="https://onepetro.org/SPWLAALS/proceedings-abstract/SPWLA-1967/SPWLA-1967/17853",
+       status="verified", groups=(G_BVW,)),
     _r("crain_handbook", "Crain", None, "Crain's Petrophysical Handbook",
        "Accessible Petrophysics Ltd (online)", url="https://www.spec2000.net", kind="misc",
-       groups=(G_BVW,)),
+       status="verified", groups=(G_BVW,)),
     _r("archie1942", "Archie", 1942,
        "The Electrical Resistivity Log as an Aid in Determining Some Reservoir "
        "Characteristics", "Transactions of the AIME", volume="146", number="1", pages="54-62",
        doi="10.2118/942054-G", status="verified", groups=(G_PICKETT, G_RTCUT, G_SATMOD)),
+    # Stays "to verify": papers cite it consistently, but no record of the journal itself was found
+    # (searched 2026-12-31: Crossref, the publisher, library catalogues).
     _r("simandoux1963", "Simandoux", 1963,
        "Mesures dielectriques en milieu poreux, application a la mesure des saturations en "
        "eau, etude du comportement des massifs argileux",
@@ -130,8 +134,9 @@ _ENTRIES = [
        pages="193-215", groups=(G_RTCUT, G_SATMOD)),
     _r("poupon1971", "Poupon and Leveaux", 1971,
        "Evaluation of Water Saturation in Shaly Formations",
-       "SPWLA 12th Annual Logging Symposium", kind="inproceedings",
-       groups=(G_RTCUT, G_SATMOD)),
+       "SPWLA 12th Annual Logging Symposium", pages="Paper O", kind="inproceedings",
+       url="https://onepetro.org/SPWLAALS/SPWLA-1971/conference/SPWLA-1971",
+       status="verified", groups=(G_RTCUT, G_SATMOD)),
     _r("waxman1968", "Waxman and Smits", 1968, "Electrical Conductivities in Oil-Bearing Shaly "
        "Sands", "Society of Petroleum Engineers Journal", volume="8", number="2",
        pages="107-122", doi="10.2118/1863-A", status="verified", groups=(G_RTCUT, G_SATMOD)),
@@ -140,7 +145,10 @@ _ENTRIES = [
        "Shaly Sands", "Society of Petroleum Engineers Journal", volume="24", number="2",
        pages="153-168", doi="10.2118/6859-PA", status="verified",
        groups=(G_RTCUT, G_SATMOD)),
-    _r("ipa1998", "IPA", 1998, None, "Block A-18 JDA study", kind="misc", groups=(G_SCREEN,)),
+    _r("deakin1998", "Deakin and Manan", 1998,
+       "Petrophysical data integration increases reserves in low contrast pay",
+       "Proceedings of the Indonesian Petroleum Association, 26th Annual Convention",
+       doi="10.29118/IPA.1574.13", kind="inproceedings", status="verified", groups=(G_SCREEN,)),
     _r("thomas1975", "Thomas and Stieber", 1975,
        "The Distribution of Shale in Sandstones and Its Effect Upon Porosity",
        "SPWLA 16th Annual Logging Symposium", pages="Paper T", kind="inproceedings",
@@ -152,7 +160,7 @@ _ENTRIES = [
        "AAPG Asia Pacific Region Geosciences Technology Workshop, Bangkok (Search and "
        "Discovery Article #90253)", kind="misc",
        url="https://www.searchanddiscovery.com/abstracts/pdf/2016/90253gtw/abstracts/ndx_tolioe.pdf",
-       groups=(G_SCREEN,)),
+       status="verified", groups=(G_SCREEN,)),
     _r("poupon1954", "Poupon, Loy and Tixier", 1954,
        "A Contribution to Electrical Log Interpretation in Shaly Sands",
        "Journal of Petroleum Technology", volume="6", number="6", pages="27-34",
@@ -176,8 +184,6 @@ _ENTRIES = [
        url=("https://onepetro.org/SPWLAALS/proceedings/SPWLA-1976/All-SPWLA-1976/"
             "SPWLA-1976-HH/19948"),
        status="verified", groups=(G_SATMOD,)),
-    _r("ongc2025", "ONGC", 2025, None, "SPG India, Dhaman Formation", kind="misc",
-       groups=(G_SCREEN,)),
     _r("hill1979", "Hill, Shirley and Klein", 1979,
        "Bound Water in Shaly Sands - Its Relation to Qv and Other Formation Properties",
        "The Log Analyst", volume="20", number="3", pages="3-19",
@@ -190,7 +196,13 @@ _ENTRIES = [
        kind="inproceedings",
        url="https://onepetro.org/SPWLAALS/proceedings/SPWLA-1981/All-SPWLA-1981/SPWLA-1981-Z/18769",
        status="verified", groups=(G_SATMOD,)),
-    _r("rasmus1986", "Rasmus", 1986, None, None, kind="misc", groups=(G_SATMOD,)),
+    _r("rasmus1986", "Rasmus", 1986,
+       "A Summary of the Effects of Various Pore Geometries and Their Wettabilities on Measured "
+       "and In-Situ Values of Cementation and Saturation Exponents",
+       "SPWLA 27th Annual Logging Symposium", pages="Paper PP", kind="inproceedings",
+       url=("https://onepetro.org/SPWLAALS/proceedings-pdf/SPWLA-1986/All-SPWLA-1986/"
+            "SPWLA-1986-PP/2030319/spwla-1986-pp.pdf"),
+       status="verified", groups=(G_SATMOD,)),
     _r("borai1987", "Borai", 1987,
        "A New Correlation for the Cementation Factor in Low-Porosity Carbonates",
        "SPE Formation Evaluation", volume="2", number="4", pages="495-499",
@@ -232,29 +244,50 @@ _ENTRIES = [
        kind="inproceedings",
        url="https://www.ipa.or.id/en/publications/low-resistive-sandstone-reservoirs-in-the-attaka-field",
        status="verified", groups=(G_DECON,)),
-    _r("leverett1941", "Leverett", 1941, None, "Trans. AIME", volume="142", pages="152-169",
-       groups=(G_SHF,)),
-    _r("skelt1995", "Skelt and Harrison", 1995, None, "SPWLA 36th Annual Logging Symposium",
-       kind="inproceedings", groups=(G_SHF,)),
-    _r("harrison2001", "Harrison and Jing", 2001, None, "SPE 71326", kind="inproceedings",
-       groups=(G_SHF,)),
-    _r("tudge2010", "Tudge", 2010, None, "University of Leicester", kind="misc",
-       groups=(G_LAM,)),
-    # Machine learning (P4). Entered without volume, pages or DOI: each is filled in only after
-    # it is confirmed against the record.
-    _r("breiman2001", "Breiman", 2001, "Random forests", "Machine Learning", groups=(G_ML,)),
-    _r("friedman2001", "Friedman", 2001,
-       "Greedy function approximation: a gradient boosting machine", "Annals of Statistics",
+    _r("leverett1941", "Leverett", 1941, "Capillary Behavior in Porous Solids",
+       "Transactions of the AIME", volume="142", number="1", pages="152-169",
+       doi="10.2118/941152-G", status="verified", groups=(G_SHF,)),
+    _r("skelt1995", "Skelt and Harrison", 1995,
+       "An Integrated Approach to Saturation Height Analysis",
+       "SPWLA 36th Annual Logging Symposium", pages="Paper NNN", kind="inproceedings",
+       url=("https://onepetro.org/SPWLAALS/proceedings-abstract/SPWLA-1995/SPWLA-1995/"
+            "SPWLA-1995-NNN/19174"),
+       status="verified", groups=(G_SHF,)),
+    _r("harrison2001", "Harrison and Jing", 2001,
+       "Saturation Height Methods and Their Impact on Volumetric Hydrocarbon in Place Estimates",
+       "SPE Annual Technical Conference and Exhibition", pages="SPE 71326", kind="inproceedings",
+       doi="10.2118/71326-MS", status="verified", groups=(G_SHF,)),
+    _r("tudge2010", "Tudge", 2010,
+       "Low Resistivity Pay; the Role of Chlorite in Controlling Resistivity Responses",
+       "University of Leicester", kind="phdthesis",
+       url=("https://figshare.le.ac.uk/articles/thesis/Low_Resisitivity_Pay_the_Role_of_"
+            "Chlorite_in_Controlling_Resistivity_Responses/10128188"),
+       status="verified", groups=(G_SCREEN,)),
+    # Machine learning (P4).
+    _r("breiman2001", "Breiman", 2001, "Random forests", "Machine Learning",
+       volume="45", number="1", pages="5-32", doi="10.1023/A:1010933404324", status="verified",
        groups=(G_ML,)),
-    _r("hoerl1970", "Hoerl and Kennard", 1970, None, "Technometrics", groups=(G_ML,)),
+    _r("friedman2001", "Friedman", 2001,
+       "Greedy function approximation: a gradient boosting machine", "The Annals of Statistics",
+       volume="29", number="5", pages="1189-1232", doi="10.1214/aos/1013203451",
+       status="verified", groups=(G_ML,)),
+    _r("hoerl1970", "Hoerl and Kennard", 1970,
+       "Ridge Regression: Biased Estimation for Nonorthogonal Problems", "Technometrics",
+       volume="12", number="1", pages="55-67", doi="10.1080/00401706.1970.10488634",
+       status="verified", groups=(G_ML,)),
     _r("pedregosa2011", "Pedregosa et al.", 2011, "Scikit-learn: machine learning in Python",
-       "Journal of Machine Learning Research", groups=(G_ML,)),
+       "Journal of Machine Learning Research", volume="12", pages="2825-2830",
+       url="https://jmlr.org/papers/v12/pedregosa11a.html", status="verified", groups=(G_ML,)),
     _r("roberts2017", "Roberts et al.", 2017,
        "Cross-validation strategies for data with temporal, spatial, hierarchical, or "
-       "phylogenetic structure", "Ecography", groups=(G_ML,)),
+       "phylogenetic structure", "Ecography", volume="40", number="8", pages="913-929",
+       doi="10.1111/ecog.02881", status="verified", groups=(G_ML,)),
     # Flow zone indicator, the target of the rock-type classifier (no rock-typing group exists).
-    _r("amaefule1993", "Amaefule et al.", 1993, None, "SPE paper on hydraulic flow units",
-       kind="inproceedings", groups=(G_ML,)),
+    _r("amaefule1993", "Amaefule et al.", 1993,
+       "Enhanced Reservoir Description: Using Core and Log Data to Identify Hydraulic (Flow) "
+       "Units and Predict Permeability in Uncored Intervals/Wells",
+       "SPE Annual Technical Conference and Exhibition", pages="SPE 26436",
+       doi="10.2118/26436-MS", kind="inproceedings", status="verified", groups=(G_ML,)),
 ]
 
 REFERENCES: Dict[str, Reference] = {e.key: e for e in _ENTRIES}

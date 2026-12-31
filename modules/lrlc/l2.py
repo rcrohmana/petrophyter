@@ -88,6 +88,7 @@ class L2Plan:
     any_active: bool = False        # a remediation is active in at least one zone of the well
     rt_sbc: bool = False            # the mapped RT is marked shoulder-bed corrected
     rt_ic: bool = False             # the mapped RT is marked invasion corrected
+    rt_ve: bool = False             # the mapped RT is marked vertically enhanced
 
     @property
     def l2_on(self) -> bool:
@@ -100,6 +101,7 @@ def make_plan(lrlc: dict, well_keys, rt_curve: str) -> L2Plan:
     py = block(lrlc, "pyrite")
     marker = (lrlc.get("curves") or {}).get("RT_SBC")
     marker_ic = (lrlc.get("curves") or {}).get("RT_IC")
+    marker_ve = (lrlc.get("curves") or {}).get("RT_VE")
     return L2Plan(
         ts_on=bool(block(lrlc, "thomas_stieber")["enabled"]),
         vpyr_on=bool(py["enabled"]) or any(
@@ -107,7 +109,8 @@ def make_plan(lrlc: dict, well_keys, rt_curve: str) -> L2Plan:
         qv_on=any(prm.get("qv_source") == "estimate" for prm in prms),
         any_active=any(zone_active(prm) for prm in prms),
         rt_sbc=bool(marker) and marker == rt_curve,
-        rt_ic=bool(marker_ic) and marker_ic == rt_curve)
+        rt_ic=bool(marker_ic) and marker_ic == rt_curve,
+        rt_ve=bool(marker_ve) and marker_ve == rt_curve)
 
 
 def segment_active(lrlc: dict, keys) -> bool:
@@ -360,7 +363,8 @@ def build_guard(env: SegEnv, derived: Dict[str, np.ndarray], decisions: dict, st
         zone_states = {k: zone_state(v, gs) for k, v in stats.items()}
         states.update(zone_states)
     bound = partial(evaluate_guard, zone_states=zone_states, guard_settings=gs,
-                    rt_sbc_marked=env.plan.rt_sbc, rt_ic_marked=env.plan.rt_ic)
+                    rt_sbc_marked=env.plan.rt_sbc, rt_ic_marked=env.plan.rt_ic,
+                    rt_ve_marked=env.plan.rt_ve)
 
     def guard(zone, specs, ctx):
         dec = bound(zone, specs, ctx)

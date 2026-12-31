@@ -135,6 +135,7 @@ class CoreDataHandler:
     GRAIN_DENSITY_ALIASES = ['grain density', 'grain density (g/cm³)', 'grain_density', 
                              'rhog', 'rho_grain', 'matrix density']
     CEC_ALIASES = ('cec', 'cec (meq/100g)', 'cation exchange capacity', 'cec_meq')
+    SW_ALIASES = ('core_sw', 'sw', 'core water saturation', 'water saturation')
     NUMBER_ALIASES = ['number', 'no', 'sample', 'sample_no', 'id', 'sample id']
     
     # Conversion constants
@@ -147,6 +148,7 @@ class CoreDataHandler:
         self.perm_col: Optional[str] = None
         self.grain_density_col: Optional[str] = None
         self.cec_col: Optional[str] = None
+        self.sw_col: Optional[str] = None
         self.depth_unit: str = 'M'  # Will be converted to FT to match log data
         self.depth_unit_detected: bool = False
         self.depth_unit_warning: Optional[str] = None
@@ -191,6 +193,7 @@ class CoreDataHandler:
         self.perm_col = None
         self.grain_density_col = None
         self.cec_col = None
+        self.sw_col = None
         self.depth_unit = 'M'
         self.depth_unit_detected = False
         self.depth_unit_warning = None
@@ -232,7 +235,8 @@ class CoreDataHandler:
                 'porosity': pick('porosity', self.POROSITY_ALIASES),
                 'permeability': pick('permeability', self.PERM_ALIASES),
                 'grain_density': pick('grain_density', self.GRAIN_DENSITY_ALIASES),
-                'cec': pick('cec', self.CEC_ALIASES)}
+                'cec': pick('cec', self.CEC_ALIASES),
+                'sw': pick('sw', self.SW_ALIASES)}
         if 'well' in ov:
             well_col, well_kind = ov['well'], 'name'
             if well_col is not None:
@@ -241,7 +245,7 @@ class CoreDataHandler:
         else:
             well_col, well_kind = find_well_column(df, self._find_column)
         if well_col in (cols['depth'], cols['porosity'], cols['permeability'],
-                        cols['grain_density'], cols['cec']):
+                        cols['grain_density'], cols['cec'], cols['sw']):
             well_col, well_kind = None, 'name'
         cols['well'], cols['well_kind'] = well_col, well_kind
         return cols
@@ -272,7 +276,7 @@ class CoreDataHandler:
                 'percent' / 'fraction' for every well, or ``{well: scale}``
             sheet: sheet index or name (Excel bytes only)
             columns: explicit column override ``{well|depth|porosity|permeability|
-                grain_density|cec: header name or None}``; names match case-insensitively,
+                grain_density|cec|sw: header name or None}``; names match case-insensitively,
                 None = no such column
 
         Returns:
@@ -350,6 +354,7 @@ class CoreDataHandler:
         self.perm_col = cols['permeability']
         self.grain_density_col = cols['grain_density']
         self.cec_col = cols['cec']
+        self.sw_col = cols['sw']
         self.well_col, self.well_kind = cols['well'], cols['well_kind']
 
         # Validate that we have at least one property to validate
@@ -386,6 +391,8 @@ class CoreDataHandler:
                               ('grain_density', self.grain_density_col))}
         if self.cec_col:  # optional role: listed only when present
             self.columns_detected['cec'] = original.get(self.cec_col)
+        if self.sw_col:
+            self.columns_detected['sw'] = original.get(self.sw_col)
         if self.well_col:
             self.fill_down_applicable = merged_cell_pattern_applies(
                 wells_txt, depth_num.tolist())
@@ -419,7 +426,8 @@ class CoreDataHandler:
         if self.well_col:
             df[self.well_col] = wells_txt
         # Convert numeric columns
-        for col in (self.porosity_col, self.perm_col, self.grain_density_col, self.cec_col):
+        for col in (self.porosity_col, self.perm_col, self.grain_density_col, self.cec_col,
+                    self.sw_col):
             if col:
                 df[col] = pd.to_numeric(df[col], errors='coerce')
         df['__line__'] = lines
@@ -438,6 +446,9 @@ class CoreDataHandler:
         # Optional CEC (meq/100 g), exposed under a fixed name.
         if self.cec_col:
             df['CEC'] = df[self.cec_col].to_numpy(dtype=float)
+        # Optional core water saturation, exposed as a fraction under a fixed name.
+        if self.sw_col:
+            df['CORE_SW'] = self._core_sw_fraction(df)
 
         self.data = df
 
@@ -525,7 +536,8 @@ class CoreDataHandler:
             df.loc[df.index[mask], col] = np.nan
 
         for col, name in ((self.porosity_col, 'porosity'), (self.perm_col, 'permeability'),
-                          (self.grain_density_col, 'grain density'), (self.cec_col, 'CEC')):
+                          (self.grain_density_col, 'grain density'), (self.cec_col, 'CEC'),
+                          (self.sw_col, 'core Sw')):
             if not col:
                 continue
             values = df[col].to_numpy(dtype=float)
@@ -543,13 +555,30 @@ class CoreDataHandler:
             values = df[self.cec_col].to_numpy(dtype=float)
             blank(self.cec_col, np.isfinite(values) & (values < 0.0),
                   'negative_cec', "negative CEC")
+        if self.sw_col:
+            values = df[self.sw_col].to_numpy(dtype=float)
+            blank(self.sw_col, np.isfinite(values) & ((values < 0.0) | (values > 100.0)),
+                  'bad_core_sw', "core Sw out of range")
         labels = {'null_sentinel': "null sentinel value(s)",
                   'negative_porosity': "negative porosity value(s)",
                   'nonpositive_perm': "non-positive permeability value(s)",
-                  'negative_cec': "negative CEC value(s)"}
+                  'negative_cec': "negative CEC value(s)",
+                  'bad_core_sw': "core Sw value(s) out of range"}
         for reason, n in counts.items():
             self.notes.append(f"{n} {labels[reason]} excluded.")
         return df
+
+    def _core_sw_fraction(self, df: pd.DataFrame) -> np.ndarray:
+        """Core Sw as a fraction; percent is decided per well from the median, as for porosity.
+        A value above 1 in a well read as a fraction is not usable (NaN)."""
+        values = df[self.sw_col].to_numpy(dtype=float).copy()
+        keys = self._group_keys(df)
+        for key in dict.fromkeys(keys):
+            mask = keys == key
+            finite = values[mask][np.isfinite(values[mask])]
+            if finite.size and float(np.median(finite)) > 1.0:
+                values[mask] = values[mask] / 100.0
+        return np.where(values > 1.0, np.nan, values)
 
     def _convert_porosity(self, df: pd.DataFrame, requested) -> pd.DataFrame:
         """Decide percent vs fraction per well and convert (whole file without a well column).

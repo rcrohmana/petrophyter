@@ -17,6 +17,7 @@ from modules.lrlc import l2
 from modules.lrlc.invasion import GENERIC_LABEL, resolve_tool
 from modules.lrlc.config import (
     AUX_ROLES, L2_PARAM_KEYS, L3_PARAM_KEYS, L4_PARAM_KEYS, LRLC_DEFAULTS, LRLC_PARAM_DEFAULTS)
+from modules.lrlc.array_curves import enhanced_text
 from modules.lrlc.decon_step import decon_block, thin_bed_issue, thin_bed_stats
 from modules.lrlc.movable import bvw, movable_zone_rows, water_free_flag
 from modules.lrlc.rt_cutoff import rt_cutoff, zone_scalar
@@ -224,6 +225,15 @@ def apply_lrlc_stage(calc, data, p, run: LrlcRun, *, rt_curve, zone_keys, sw_inp
                              "sample; no zone value.", zone=None if label == WELL_ZONE else label)
             else:
                 run.cut_rows.append(row)
+
+
+def _decon_enhanced_rt(run: LrlcRun, dec_block: dict, warnings) -> None:
+    """One warning when the deconvolution ran on a deep curve that looks already enhanced."""
+    found = run.lrlc.get("rt_enhanced")
+    if (not found or (run.plan is not None and run.plan.rt_ve)      # marked: the guard speaks
+            or not any(row["status"] == "ran" for row in dec_block["zones"])):
+        return
+    warnings.add("LRLC_DECON_ENHANCED_RT", f"Deconvolution: {enhanced_text(found)}")
 
 
 def _decon_thin_beds(info: dict, dec_block: dict, warnings) -> None:
@@ -442,6 +452,7 @@ def lrlc_summary(run: LrlcRun, results: pd.DataFrame, rt, vsh, phie, labels, dz,
     dec_block = decon_block(run.decon_info, run.guard_decisions, run.has_labels)
     if dec_block is not None:
         out["decon"] = dec_block
+        _decon_enhanced_rt(run, dec_block, warnings)
         _decon_thin_beds(run.decon_info, dec_block, warnings)
     if elastic is not None and elastic.ran:
         out["elastic"] = elastic.summary

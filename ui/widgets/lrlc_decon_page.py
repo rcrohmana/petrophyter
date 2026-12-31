@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from modules.lrlc.array_curves import enhanced_text
 from modules.lrlc.config import LRLC_PARAM_DEFAULTS, LRLC_RANGES
 from modules.lrlc.guard import resolved_note
 from modules.lrlc.decon import (
@@ -247,6 +248,14 @@ class DeconMixin:
         self.dec_invasion_note = note("Radial invasion also runs on this zone: medium and "
                                       "shallow stay measured.")
         v.addWidget(self.dec_invasion_note)
+
+        self.dec_enhanced_note = note("", "warning")
+        v.addWidget(self.dec_enhanced_note)
+        self.dec_enhanced_check = self._setting_check(
+            v, "rt_ve", "The deep curve is already vertically enhanced")
+        self.dec_enhanced_check.setToolTip(
+            "Declare the mapped RT curve already enhanced, as array induction curves are. With the "
+            "shoulder-bed guard on, Deconvolution is then not applied in any zone.")
 
         # Main inputs.
         form = _make_form()
@@ -718,8 +727,15 @@ class DeconMixin:
             else:
                 lines.append("The mapped RT is marked shoulder-bed corrected: Deconvolution on a "
                              "corrected curve corrects the thin beds twice (guard off).")
-        blocked = enabled and (bool(names) or marked)
-        return " ".join(lines), bool(names), blocked, enabled and marked
+        enhanced = self.dec_enhanced_check.isChecked()
+        if enhanced and not marked and (self.zone is None or not names):
+            lines.append("The deep curve is marked vertically enhanced: with the guard on, "
+                         "Deconvolution is not applied. Clear the check below or switch the guard "
+                         "off." if enabled else
+                         "The deep curve is marked vertically enhanced: Deconvolution enhances it "
+                         "twice (guard off).")
+        blocked = enabled and (bool(names) or marked or enhanced)
+        return " ".join(lines), bool(names), blocked, enabled and (marked or enhanced)
 
     def _dec_row_state(self, steps) -> str:
         if "decon" not in steps:
@@ -823,6 +839,11 @@ class DeconMixin:
             NO_REFERENCE if source == "auto" else
             f"No high-resolution reference curve: {source} is not available (map HIRES or RXO, "
             "or RHOB / GR).")
+        found = self.model.enhanced_rt(self.ds) if self.model is not None and self.ds is not None else None
+        show = bool(found) and not self.dec_enhanced_check.isChecked()
+        self.dec_enhanced_note.setText(enhanced_text(found) if show else "")
+        self.dec_enhanced_note.setVisible(show)
+        self.dec_enhanced_check.setEnabled(self._dec_has_rt())
         text, link, blocked, locked = self._dec_guard()
         self.dec_guard_label.setText(text)
         self.dec_guard_label.setVisible(bool(text))
@@ -830,7 +851,7 @@ class DeconMixin:
         check = self.step_checks["decon"]
         check.setEnabled(not locked or check.isChecked())
         check.setToolTip("Blocked by the shoulder-bed guard: the mapped RT is marked shoulder-bed "
-                         "corrected." if locked and not check.isChecked() else "")
+                         "corrected or vertically enhanced." if locked and not check.isChecked() else "")
         steps = self._displayed_steps()
         self.dec_invasion_note.setVisible("invasion" in steps)
 
@@ -852,8 +873,10 @@ class DeconMixin:
         self.dec_sensitivity_intro.setVisible(bool(lines))
         if from_run and block and self._dec_proposal is None:
             if dropped and not records:
-                why = "RT is marked shoulder-bed corrected" if any(
-                    r["status"] == "guard_dropped_shoulder" for r in dropped) else "laminated"
+                statuses = {r["status"] for r in dropped}
+                why = ("RT is marked shoulder-bed corrected" if "guard_dropped_shoulder" in statuses
+                       else "RT is marked vertically enhanced"
+                       if "guard_dropped_enhanced" in statuses else "laminated")
                 self.dec_status_label.setText(f"Last run: Deconvolution was not applied ({why}).")
                 set_status(self.dec_status_label, "warning")
             elif records and not self._dec_running:

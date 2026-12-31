@@ -9,12 +9,21 @@
   or a file with several. Formation temperature and the height above the free water level then use it. A
   mapped TVD curve still comes first.
 - **`TVD_CALC`** in the results, the exports and both log displays when a survey is used.
-- **Session format 2.12**, only for projects with a deviation survey.
+- **Session format 2.12**, only for projects with a deviation survey or the new mark below.
+- **Array induction curves and Deconvolution**: the run warns when Deconvolution is applied to a deep curve
+  that looks already vertically enhanced (array or high-resolution induction). A new check, **The deep curve
+  is already vertically enhanced**, makes the shoulder-bed guard drop the step in every zone.
+- **Fit of the saturation exponent `n`** on the variable m and n page, to core water saturation or to a
+  saturation-height Sw fitted on core capillary pressure. The core import reads a water saturation column.
+- **Fix Rw** on the fit of `m`: keeps an automatic Rw at its present value, so a new `m` does not move it.
+- **Keep typical values** is the new name of the **Confirm** button at the fluid defaults.
+- **References**: 17 more entries were checked against their primary records and completed. Only Simandoux
+  (1963) is still marked to verify. One entry that nothing cited and that could not be found was removed.
 - Tests of the Sw exponents allow the last-digit differences between builds of numpy.
 
 **Calculation changes.** Only wells with a deviation survey in use change: their formation temperature,
-saturation-height Sw and what depends on them are on TVD instead of measured depth. Every other well keeps
-its results.
+saturation-height Sw and what depends on them are on TVD instead of measured depth. The new mark and a fitted
+`n` change results only where you set or apply them. Every other well keeps its results.
 
 ## v2.2.0 (Build 20261226) — Current Release
 

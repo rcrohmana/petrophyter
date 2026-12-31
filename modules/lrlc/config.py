@@ -24,9 +24,10 @@ AUX_ROLES = ("RM", "RS", "RXO", "PEF", "DTS", "HIRES")
 # Marker keys stored beside the roles in ``WellDataset.lrlc_curves`` (not curve roles):
 # ``RT_SBC`` names the log curve the user declares shoulder-bed corrected, ``RT_IC`` the one
 # declared invasion corrected.
-CURVE_MARKERS = ("RT_SBC", "RT_IC")
+CURVE_MARKERS = ("RT_SBC", "RT_IC", "RT_VE")
 L2_CURVE_MARKERS = ("RT_SBC",)          # markers of session format 2.6
 L5_CURVE_MARKERS = ("RT_IC",)           # markers of session format 2.9
+L6_CURVE_MARKERS = ("RT_VE",)           # markers of session format 2.12
 
 LEVEL_BUILTIN = "built-in"
 LEVEL_PROJECT_DEFAULT = "project default"
@@ -784,6 +785,16 @@ def lrlc_l5_configured(project) -> bool:
         return False
     return any(any((getattr(ds, "lrlc_curves", None) or {}).get(marker)
                    for marker in L5_CURVE_MARKERS) for ds in wells)
+
+
+def lrlc_l6_configured(project) -> bool:
+    """True when a well marks its mapped RT as vertically enhanced (session 2.12)."""
+    try:
+        wells = list(project)
+    except TypeError:
+        return False
+    return any(any((getattr(ds, "lrlc_curves", None) or {}).get(marker)
+                   for marker in L6_CURVE_MARKERS) for ds in wells)
 
 
 # ---------------------------------------------------------------------------

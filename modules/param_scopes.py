@@ -855,5 +855,7 @@ def zones_with_entries(*zone_maps: Optional[Dict]) -> List[str]:
 def params_hash(params: Dict) -> str:
     """Stable hash of effective parameters, for per-well stale tracking (§5.5)."""
     params = {k: v for k, v in params.items() if k != "tvd_survey_off"}     # words a note only
+    if isinstance(params.get("lrlc"), dict) and "rt_enhanced" in params["lrlc"]:    # a warning only
+        params["lrlc"] = {k: v for k, v in params["lrlc"].items() if k != "rt_enhanced"}
     payload = json.dumps(params, sort_keys=True, default=str)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()

@@ -147,11 +147,13 @@ SETTING_LABELS = {
     "rt_fallback": "step fallback",
     "rt_sbc": "RT shoulder-bed mark (this well)",
     "rt_ic": "RT invasion-corrected mark (this well)",
+    "rt_ve": "RT vertically enhanced mark (this well)",
     "guard_enabled": "shoulder-bed guard (project)",
 }
 SETTING_SECTION = {"ts_enabled": "laminated", "vpyr_enabled": "pyrite", "rt_fallback": "rt_source",
-                   "rt_sbc": "rt_source", "rt_ic": "rt_source", "guard_enabled": "rt_source"}
-SETTING_MARKERS = {"rt_sbc": "RT_SBC", "rt_ic": "RT_IC"}
+                   "rt_sbc": "rt_source", "rt_ic": "rt_source", "rt_ve": "decon",
+                   "guard_enabled": "rt_source"}
+SETTING_MARKERS = {"rt_sbc": "RT_SBC", "rt_ic": "RT_IC", "rt_ve": "RT_VE"}
 PROJECT_SETTINGS = ("ts_enabled", "vpyr_enabled", "guard_enabled")
 WRITE_DELAY_MS = 400
 SCOPE_NOTE = {
@@ -745,7 +747,7 @@ class RemediationForm(MnInvasionMixin, DeconMixin, QWidget):
     def _setting_widget(self, name):
         return {"ts_enabled": self.ts_check, "vpyr_enabled": self.vpyr_check,
                 "rt_fallback": self.fallback_combo, "rt_sbc": self.sbc_check,
-                "rt_ic": self.ic_check,
+                "rt_ic": self.ic_check, "rt_ve": self.dec_enhanced_check,
                 "guard_enabled": self.guard_check}[name]
 
     def _show_setting(self, name, value):

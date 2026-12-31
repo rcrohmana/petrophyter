@@ -19,7 +19,7 @@ from models.app_model import MERGE_GAP_RANGE, MERGE_STEP_RANGE, clamp_merge_valu
 from modules.shf_config import merge_shf, shf_in_use
 from modules.lrlc.config import (
     clean_curves, clean_well_lrlc, lrlc_in_use, lrlc_l2_configured, lrlc_l3_configured,
-    lrlc_l4_configured, lrlc_l5_configured,
+    lrlc_l4_configured, lrlc_l5_configured, lrlc_l6_configured,
     merge_lrlc)
 from modules.ml.config import merge_ml, merge_ml_inputs, ml_in_use
 from modules.uncertainty import UncertaintyConfig, config_from_dict, config_to_dict
@@ -201,7 +201,7 @@ def _clean_contacts(raw) -> Dict:
 def session_version_for(project_or_model) -> str:
     """The highest version among the features the project uses.
 
-    "2.12" when a well has a deviation survey;
+    "2.12" when a well has a deviation survey or marks its mapped RT as vertically enhanced;
     "2.11" when the project holds an ML model spec, ML rock-type propagation, or a well fill
     (2.10 is not used);
     "2.9" when a well marks its mapped RT as invasion corrected;
@@ -219,7 +219,7 @@ def session_version_for(project_or_model) -> str:
     rock = (bool(getattr(project_or_model, "rock_typing_enabled", False))
             or bool(getattr(project, "rock_types", None)))
     surveyed = any(getattr(ds, "survey", None) for ds in getattr(project, "wells", None) or ())
-    ladder = ((surveyed, "2.12"), (ml_in_use(project), "2.11"), (lrlc_l5_configured(project), "2.9"), (lrlc_l4_configured(project), "2.8"), (lrlc_l3_configured(project), "2.7"), (lrlc_l2_configured(project), "2.6"), (lrlc_in_use(project), "2.5"), (shf_in_use(project), "2.4"), (_uncertainty_configured(project), "2.3"),
+    ladder = ((surveyed or lrlc_l6_configured(project), "2.12"), (ml_in_use(project), "2.11"), (lrlc_l5_configured(project), "2.9"), (lrlc_l4_configured(project), "2.8"), (lrlc_l3_configured(project), "2.7"), (lrlc_l2_configured(project), "2.6"), (lrlc_in_use(project), "2.5"), (shf_in_use(project), "2.4"), (_uncertainty_configured(project), "2.3"),
               (rock, "2.2"))
     return max((v for on, v in ladder if on), key=version_tuple, default="2.1")
 
