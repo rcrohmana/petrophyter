@@ -2,7 +2,9 @@
 
 # Version History
 
-## Unreleased
+## v2.3.2 (Build 20261231)
+
+In the source code only: there is no installer for this version. The latest installer is v2.3.1.
 
 The Interactive log of Log Display looks and works more like a printed well log. No calculation and no session
 format changes.
