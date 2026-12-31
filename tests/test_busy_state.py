@@ -18,8 +18,8 @@ from ui.main_window import MainWindow
 REAL_CONFIRM_QUIT = MainWindow._confirm_quit
 
 LOAD_KEYS = (
-    "new_project", "open_las", "open_tops", "open_core", "open_tops_multi",
-    "open_core_multi", "load_session", "run_analysis", "run_all",
+    "new_project", "open_las", "open_tops", "open_core", "open_pc",
+    "open_survey", "load_session", "run_analysis", "run_all",
 )
 ALWAYS_ENABLED = ("save_session", "toggle_browser", "theme_light", "theme_dark",
                   "about", "user_guide", "params_window")
@@ -63,7 +63,7 @@ def _assert_busy(window, keys, tip):
 
 def _assert_idle(window, tips):
     for key in ("new_project", "open_las", "open_tops", "open_core", "load_session",
-                "run_analysis", "run_all", "open_tops_multi", "open_core_multi"):
+                "run_analysis", "run_all", "open_pc", "open_survey"):
         assert window.actions_[key].isEnabled(), key
     for key, tip in tips.items():
         assert window.actions_[key].statusTip() == tip, key

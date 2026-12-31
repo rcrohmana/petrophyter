@@ -39,18 +39,19 @@ from themes.icon_loader import get_icon
 from themes.tokens import METRICS, SPACING as SP
 from ui.widgets.section import section_label
 
-# (key, title, menu, icon) in page-list order. MainWindow builds its menus from this.
+# (key, title, group, icon) in page-list order, which is the order of the calculation.
+# MainWindow builds its menu from this.
 PAGES = (
     ("scope", "Analysis Scope", "Analysis", "crosshair"),
     ("curves", "Curve Mapping", "Analysis", "spline"),
-    ("core", "Core Matching", "Analysis", "cylinder"),
-    ("uncertainty", "Uncertainty", "Analysis", "sigma"),
-    ("porosity", "Porosity Method", "Parameters", "percent"),
     ("vshale", "VShale", "Parameters", "mountain"),
-    ("cutoffs", "Cutoffs", "Parameters", "scissors"),
     ("rock", "Rock Properties", "Parameters", "hexagon"),
+    ("porosity", "Porosity Method", "Parameters", "percent"),
     ("sat", "Saturation Models", "Parameters", "droplets"),
     ("perm", "Permeability", "Parameters", "waves-horizontal"),
+    ("core", "Core Matching", "Parameters", "cylinder"),
+    ("cutoffs", "Cutoffs", "Parameters", "scissors"),
+    ("uncertainty", "Uncertainty", "Uncertainty", "sigma"),
 )
 # Pages reached from the Parameters window only (not in the main menus).
 EXTRA_PAGES = (
@@ -69,6 +70,7 @@ class ParametersWindow(QDialog):
     calculate_perm_clicked = pyqtSignal()
     revert_applied = pyqtSignal(str)   # well key whose last-run parameters were restored
     apply_perm_clicked = pyqtSignal()
+    run_requested = pyqtSignal()       # Run Analysis of the footer
     uncertainty_config_changed = pyqtSignal()   # Monte Carlo setup edited (not a scoped parameter)
 
     def __init__(self, model, parent=None):
@@ -203,6 +205,7 @@ class ParametersWindow(QDialog):
         close_btn.clicked.connect(self.hide)
         # U12: what changed since the active well's last run, and Revert
         self.changes_label = QLabel("")
+        self.changes_label.setWordWrap(True)      # beside three buttons at the smallest width
         self.changes_label.setVisible(False)
         self.revert_btn = QPushButton("Revert to last run")
         self.revert_btn.setToolTip(
@@ -210,10 +213,16 @@ class ParametersWindow(QDialog):
             "are shared, so other wells get them back too.")
         self.revert_btn.clicked.connect(self._on_revert)
         self.revert_btn.setVisible(False)
+        # The same command as Run > Run Analysis (F5); the accent button stays in the toolbar.
+        self.run_btn = QPushButton(get_icon("play"), "Run Analysis")
+        self.run_btn.setAutoDefault(False)      # Enter in a number box must not start a run
+        self.run_btn.setEnabled(False)
+        self.run_btn.clicked.connect(lambda: self.run_requested.emit())
         footer = QHBoxLayout()
         footer.setContentsMargins(SP["md"], SP["sm"], SP["md"], SP["sm"])
         footer.addWidget(self.changes_label, 1)
         footer.addWidget(self.revert_btn)
+        footer.addWidget(self.run_btn)
         footer.addStretch()
         footer.addWidget(close_btn)
         main = QHBoxLayout()
@@ -272,11 +281,17 @@ class ParametersWindow(QDialog):
         for control in self._controls.values():
             control.refresh_theme()
         self.zone_grid.refresh_theme()
+        self.run_btn.setIcon(get_icon("play"))
         self.banner.refresh_theme()
 
     def refresh_uncertainty(self):
         """Show the project's Monte Carlo setup (session load, New Project)."""
         self.uncertainty_page.load_from_config()
+
+    def set_run_state(self, enabled: bool, reason: str = ""):
+        """Follow Run > Run Analysis; ``reason`` says why it is disabled."""
+        self.run_btn.setEnabled(enabled)
+        self.run_btn.setToolTip("Run the analysis of the active well (F5)" if enabled else reason)
 
     def set_core_available(self, available: bool):
         self.core_unit_combo.setEnabled(available)

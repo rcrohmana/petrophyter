@@ -230,7 +230,8 @@ rejects other kinds. Non-modal. Two shapes of the one widget:
   shown or hidden. A text taller than 132 px scrolls inside the card. The buttons
   (**Earlier (n)**, the action) are on a second row, shown only when there is one, and go
   one under the other when the card is too narrow for both. A
-  success card with no action leaves after 10 s, not while the pointer is on it; a
+  success card with no action, or whose action is only a shortcut to a tool
+  (`leaves=True`: Open Log Display after a run), leaves after 10 s, not while the pointer is on it; a
   warning or info card stays until it is closed or replaced. No shadow: the 1px border of
   its kind is what lifts it from the list.
 - **Strip** (default): one slot in a layout, above the content it is about. Used at the top
@@ -296,9 +297,13 @@ separated by plain hairline rules. License-table HTML takes its border color fro
   chosen per node kind: Open LAS on well and LAS nodes, Curve Mapping on
   curve nodes, Open Tops and Analysis Scope on tops, Open Core and Core Matching on core,
   Run Analysis on results. Double-clicking a "Not loaded" tops or core node, or a curve
-  node, emits `action_requested(str)` (`open_tops`, `open_core`, `page_curves`).
+  node, emits `action_requested(str)` (`open_tops`, `open_core`, `page_curves`); the
+  Results group or a result opens the log (`tool_log`), loaded core its Diagnostics page
+  (`diag_core`). A double click that opens a tool does not fold the group. On a well that is
+  not active, Open Tops and Open Core make it the active well first.
 - A formation with zone parameters (project · zone or this well's well · zone) carries a
-  marker and a tooltip listing them. Double-clicking a formation emits
+  marker and a tooltip listing them. Double-clicking a formation without them emits
+  `show_zone:<ZONE>` (Log Display at its depths); with them it emits
   `action_requested("edit_zone:<ZONE>")`; the main window sets the Well scope with that
   zone and opens the Zones page.
 
@@ -309,12 +314,15 @@ separated by plain hairline rules. License-table HTML takes its border color fro
   (`scope`) every time it is opened from **Parameters Window**; a page's own menu action
   opens that page. A page is shown from its top. While the window is open, **Parameters
   Window** only raises it.
-- Left: 180px page list under non-selectable group labels ANALYSIS / PARAMETERS / SCOPES;
+- Left: 180px page list under non-selectable group labels ANALYSIS / PARAMETERS / UNCERTAINTY / SCOPES;
   selected row `accent_subtle` with a 2px `accent` left bar. Right: stacked
-  pages in a scroll area. Footer: one `Close` (Standard); no Primary button.
-- Pages (key: title): `scope` Analysis Scope, `curves` Curve Mapping, `core` Core
-  Matching, `uncertainty` Uncertainty, `porosity` Porosity Method, `vshale` VShale, `cutoffs` Cutoffs, `rock` Rock
-  Properties, `sat` Saturation Models, `perm` Permeability. Gas correction is a section
+  pages in a scroll area. Footer: what changed since the last run, Revert to last run, Run
+  Analysis (`play`) and Close, all Standard; no Primary button. Run Analysis follows the menu
+  action (state, and the reason as its tooltip) and is never the default button.
+- Pages (key: title): `scope` Analysis Scope, `curves` Curve Mapping, `vshale` VShale,
+  `rock` Rock Properties, `porosity` Porosity Method, `sat` Saturation Models, `perm`
+  Permeability, `core` Core Matching, `cutoffs` Cutoffs, `uncertainty` Uncertainty: the order of
+  the calculation. Gas correction is a section
   of `porosity` (it corrects PHIE), not a page. The `PAGES` tuple is the source of truth; each page is reachable from one menu action
   (`test_parameter_menus_cover_pages`, in `tests/test_main_window_chrome.py`).
   `EXTRA_PAGES` adds `zones` Zones under a SCOPES group label (no menu action).
@@ -348,7 +356,7 @@ separated by plain hairline rules. License-table HTML takes its border color fro
 - Live apply: no OK/Cancel/Apply. Edits emit `parameters_updated`. Calculate buttons
   use the `calculator` icon, "Apply Calculated" buttons the `check` icon. Calculate
   results show as status text under the button, never in a popup.
-- Run Analysis stays the only accent control; F5 works while this window has focus.
+- Run Analysis of the toolbar stays the only accent control; F5 works while this window has focus.
 
 ### 4.14 Load Summary dialog (`ui/widgets/load_summary_dialog.py`)
 
@@ -363,9 +371,8 @@ wells whose identities differ. A single file loads directly without the dialog.
 ### 4.15 Multi-well import dialog (`ui/widgets/well_import_dialog.py`)
 
 Modal task dialog (1180x680) that assigns a tops or core file with a well column to the loaded
-wells. Opened by File > Open Formation Tops (Multi-Well)... / Open Core Data (Multi-Well)...
-(`layers` / `database` icons), the same two entries in the Data Browser well menu, and by the
-single-well tops and core loaders when the file has a well column. The file is parsed before
+wells. Opened by File > Open Formation Tops... / Open Core Data... / Open Pc Data... and the
+same entries elsewhere when the file has a well column; each kind of data has one entry. The file is parsed before
 the dialog opens; a file without a well column or one that cannot be parsed never reaches it
 (banner or `QMessageBox.warning`). The dialog only edits an `ImportPlan` (`modules/well_import.py`)
 and never touches the model; the main window applies `dialog.plan` after OK. Title
@@ -526,8 +533,14 @@ user choice.
 - **The main window** is at least `window_min_width` x `window_min_height` (1100 x 700), so
   it fits a 1366 x 768 screen; a tool that needs more than its share scrolls or folds
   (section 4.4). LAS files dropped anywhere on the window are opened as File > Open LAS
-  File(s) opens them (`MainWindow.dropEvent`); a drag without a `.las` file, or one made
-  while Open is disabled, is refused.
+  File(s) opens them (`MainWindow.dropEvent`). Without a `.las` file, one `.json` is loaded as a
+  session and one table (`.csv`, `.tsv`, `.txt`, `.xlsx`) shows a menu of what it can be opened
+  as; its kind is not guessed. Anything else, and a drag made while Open is disabled or a task
+  runs, is refused.
+- **Status bar.** The QC score, the out-of-date label and the number of errors and warnings of the last run
+  are `StatusChip`s: labels with a hand pointer that open Data QC, run the analysis and open
+  Diagnostics > Issues. The Open LAS File(s) button of the toolbar has a menu (`MenuButtonPopup`)
+  with the other data entries of File.
 - **Only what the user opens is open.** A new workspace opens `DEFAULT_OPEN` (Data QC); a
   tool that is not open has no tab and no window. This keeps the sub-window view free of
   windows below the fold that the user never asked for. A saved layout brings back the
@@ -538,6 +551,9 @@ user choice.
   whose remembered place is not fully inside the visible part of the workspace to a free
   cascade place inside it, and puts a tool opened into an empty workspace at the top left
   corner. A window that is in view is never moved by opening it again.
+- **Open a tool** (`plus`): a ghost button at the right end of the tab bar, in tabbed view only,
+  lists the tools by group with the open ones marked. The `QMdiArea` has no corner widget, so the
+  workspace places the button and keeps the tab bar shorter by its width.
 - The former `QTabWidget` presentation has no menu entry. The environment variable
   `PETROPHYTER_WORKSPACE=tabs` still selects it, as a support fallback and for the tests.
 - **Layout as data.** `layout_state()` gives the view, the open tools, the open tool, the
@@ -693,9 +709,10 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 |---|---|
 | `folder-open` | Open LAS, Data Browser empty-state link |
 | `file-plus` | New Project |
+| `plus` | Open a tool, at the right end of the tab bar |
 | `folder-input` | Load Session |
 | `save` | Save Session; matplotlib toolbar save |
-| `play` | Run Analysis |
+| `play` | Run Analysis (toolbar, menu, Parameters window) |
 | `download` | Save merged LAS, CSV and Excel export |
 | `layers` | Formation tops |
 | `database` | Core data |
@@ -730,7 +747,7 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `copy` | Copy Citation |
 | `house`, `arrow-left`, `arrow-right`, `move`, `zoom-in`, `settings-2` | matplotlib toolbar (home, back, forward, pan, zoom, subplots) |
 
-That is 54 files. **Status dots are not Lucide icons**: they are painted by
+That is 55 files. **Status dots are not Lucide icons**: they are painted by
 `dot_pixmap` (see 4.7).
 
 **Adding an icon:** add the name to `ICONS` in `scripts/fetch_lucide_icons.py`, run the

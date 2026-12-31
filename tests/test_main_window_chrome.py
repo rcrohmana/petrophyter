@@ -149,7 +149,7 @@ def test_params_page_headers_not_selectable(window):
     from PyQt6.QtCore import Qt
     lst = window.params_window.page_list
     headers = [lst.item(i) for i in range(lst.count()) if not lst.item(i).data(Qt.ItemDataRole.UserRole + 1)]
-    assert [h.text() for h in headers] == ["ANALYSIS", "PARAMETERS", "SCOPES"]
+    assert [h.text() for h in headers] == ["ANALYSIS", "PARAMETERS", "UNCERTAINTY", "SCOPES"]
     assert all(not (h.flags() & Qt.ItemFlag.ItemIsSelectable) for h in headers)
 
 

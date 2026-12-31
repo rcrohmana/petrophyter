@@ -92,7 +92,7 @@ def test_clean_run_shows_success_without_review(window, qtbot):
     _ran(window, qtbot)
     assert _kind(window) == "success"
     assert window.banner.message_label.text().startswith("Analysis complete — Net Pay")
-    assert not window.banner.action_btn.isVisibleTo(window.banner)
+    assert window.banner.action_btn.text() == "Open Log Display"      # started on Data QC
 
 
 def test_auto_rsh_unavailable_gives_a_warning_banner_with_review(window, qtbot):

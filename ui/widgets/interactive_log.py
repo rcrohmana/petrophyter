@@ -1172,13 +1172,14 @@ class InteractiveLogPlot(QWidget):
         # Y only on the first track: the others are linked to it.
         self.plot_widgets[0].enableAutoRange(axis="y")
 
-    def set_depth_range(self, top: float, bottom: float):
-        """Set the visible depth range."""
+    def set_depth_range(self, top: float, bottom: float, padding=None):
+        """Set the visible depth range. ``padding`` 0 shows exactly that range; None leaves
+        a small margin."""
         if not HAS_PYQTGRAPH or not self.plot_widgets:
             return
 
         self._updating_region = True
-        self.plot_widgets[0].setYRange(top, bottom)
+        self.plot_widgets[0].setYRange(top, bottom, padding=padding)
         if self.depth_region:
             self.depth_region.setRegion([top, bottom])
         self._updating_region = False

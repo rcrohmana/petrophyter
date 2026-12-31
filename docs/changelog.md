@@ -2,6 +2,25 @@
 
 # Version History
 
+## Unreleased
+
+Shorter ways through the daily work. No calculation and no session format changes.
+
+- **Parameters window**: the pages follow the order of the calculation, and **Run Analysis** is in the footer.
+- **Status bar**: click the QC score, the out-of-date label or the new number of errors and warnings to open Data QC, run
+  the analysis or open Diagnostics on its Issues page.
+- **After a run without warnings** the note offers **Open Log Display** while you are on Data QC.
+- **Data Browser**: a double-click on a result opens Log Display, on a formation shows its depths there, and on
+  loaded core opens the Core page of Diagnostics.
+- **Zone** and **Vertical scale** (Fit well, 1:200, 1:500, 1:1000) in Log Display; **Zone** also in Petrophysics
+  and Export.
+- **One entry for each kind of data**: the three **(Multi-Well)…** entries of the File menu are gone. **Open
+  Formation Tops…**, **Open Core Data…** and **Open Pc Data…** open the same import dialog when the file has a
+  well column. The arrow of **Open LAS File(s)…** in the toolbar lists all of them.
+- **Open a tool** with the **+** button at the end of the tabs.
+- **Drop** a session or a table on the window, besides LAS files.
+- One test of the log legends no longer depends on how busy the computer is.
+
 ## v2.3.0 (Build 20261231) — Current Release
 
 See the [release notes](releases/v2.3.0.md) for a summary.

@@ -21,11 +21,11 @@ import math
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QRect, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QRect, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QRegion
 from PyQt6.QtWidgets import (
     QApplication, QFrame, QMdiArea, QMdiSubWindow, QProxyStyle, QScrollArea, QStackedLayout,
-    QStyle, QStyleOptionTitleBar, QTabBar, QTabWidget, QWidget,
+    QMenu, QStyle, QStyleOptionTitleBar, QTabBar, QTabWidget, QToolButton, QWidget,
 )
 
 from themes.colors import get_color
@@ -240,6 +240,21 @@ class Workspace(QWidget):
         self._timer.timeout.connect(self.refresh_visible)
         self._tabs.currentChanged.connect(self._on_tab_changed)
         self._mdi.subWindowActivated.connect(self._on_window_activated)
+        # Tabbed view: a button at the right end of the tab bar lists the tools. A QMdiArea has
+        # no corner widget, so the button lies over the area and the tab bar leaves it room.
+        self.open_button = QToolButton(self._mdi)
+        self.open_button.setObjectName("OpenToolButton")
+        self.open_button.setProperty("variant", "ghost")
+        self.open_button.setToolTip("Open a tool")
+        self.open_button.setAccessibleName("Open a tool")
+        self.open_button.setIconSize(QSize(16, 16))
+        self.open_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._open_menu = QMenu(self.open_button)
+        self._open_menu.aboutToShow.connect(self._fill_open_menu)
+        self.open_button.setMenu(self._open_menu)
+        self._tab_bar: Optional[QTabBar] = None
+        self._mdi.installEventFilter(self)
+        self.layout_changed.connect(self._place_open_button)
         self._frame_style = _flat_window_style()
         self._apply_view()
         self.refresh_theme()
@@ -351,7 +366,51 @@ class Workspace(QWidget):
         self._mdi.setHorizontalScrollBarPolicy(policy)
         self._mdi.setVerticalScrollBarPolicy(policy)
 
+    # ---- the button that opens a tool ----
+    def _fill_open_menu(self):
+        """Every tool by group, as in the Interpretation menu, then Export; open ones ticked."""
+        menu = self._open_menu
+        menu.clear()
+        for index, group in enumerate((*TOOL_GROUPS, "file")):
+            if index:
+                menu.addSeparator()
+            for tool in TOOLS:
+                if tool.group != group or tool.id not in self._widgets:
+                    continue
+                action = menu.addAction(get_icon(tool.icon), tool.title)
+                action.setCheckable(True)
+                action.setChecked(self.is_open(tool.id))
+                action.triggered.connect(lambda _=False, t=tool.id: self.open(t))
+
+    def _place_open_button(self):
+        """At the right end of the tab bar, which is made shorter by its width. With every
+        tool closed there is no tab bar and the button stays where it was."""
+        shown = not self._classic and self._view == VIEW_TABBED
+        self.open_button.setVisible(shown)
+        if not shown:
+            return
+        bar = self._mdi.findChild(QTabBar, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        if bar is not self._tab_bar:
+            self._tab_bar = bar
+            if bar is not None:
+                bar.installEventFilter(self)
+        height = self.open_button.sizeHint().height()
+        if bar is not None and bar.isVisibleTo(self._mdi) and bar.height() > 0:
+            height = bar.height()
+        width = max(height, self.open_button.sizeHint().width())
+        self.open_button.setGeometry(self._mdi.width() - width, 0, width, height)
+        self.open_button.raise_()
+        if bar is not None and bar.width() > self._mdi.width() - width:
+            bar.resize(self._mdi.width() - width, bar.height())
+
+    def eventFilter(self, obj, event):                   # noqa: N802 (Qt name)
+        if (event.type() in (QEvent.Type.Resize, QEvent.Type.Show)
+                and (obj is self._mdi or obj is self._tab_bar)):
+            self._place_open_button()
+        return super().eventFilter(obj, event)
+
     def refresh_theme(self):
+        self.open_button.setIcon(get_icon("plus"))
         self._mdi.setBackground(QBrush(QColor(get_color("bg_base"))))
         # Icons are coloured for the theme when they are made, so they are set again.
         for tool_id, window in self._windows.items():

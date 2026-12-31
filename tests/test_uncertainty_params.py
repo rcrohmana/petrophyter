@@ -39,7 +39,7 @@ def cfg(window):
 def test_page_registered(window):
     from ui.parameters_window import PAGES
 
-    assert ("uncertainty", "Uncertainty", "Analysis", "sigma") in PAGES
+    assert ("uncertainty", "Uncertainty", "Uncertainty", "sigma") in PAGES
     assert "page_uncertainty" in window.actions_
     window.actions_["page_uncertainty"].trigger()
     assert window.params_window.current_page() == "uncertainty"

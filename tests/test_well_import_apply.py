@@ -86,30 +86,25 @@ def set_clean(window):
 # ---------------------------------------------------------------------------
 # Entry points
 # ---------------------------------------------------------------------------
-def test_multi_well_actions_need_a_loaded_well(window, tmp_path):
-    for name in ("open_tops_multi", "open_core_multi"):
-        assert not window.actions_[name].isEnabled()
-    window._load_single_las(_write(tmp_path, "a.las", well="BKS-01"))
-    for name in ("open_tops_multi", "open_core_multi"):
-        assert window.actions_[name].isEnabled()
+def test_each_kind_of_data_has_one_entry(window):
     labels = [a.text() for a in window._menus["file"].actions()]
-    assert "Open Formation Tops (Multi-Well)…" in labels
-    assert "Open Core Data (Multi-Well)…" in labels
+    for text in ("Open Formation Tops…", "Open Core Data…", "Open Pc Data…"):
+        assert labels.count(text) == 1
+    assert not any("Multi-Well" in text for text in labels)
 
 
-def test_well_context_menu_offers_the_multi_well_actions(three_wells):
+def test_well_context_menu_offers_tops_and_core(three_wells):
     browser = three_wells.data_browser
     root = browser.tree.model().index(0, 0)
     menu = browser._build_menu(root)
     texts = [a.text() for a in menu.actions()]
-    assert "Open Formation Tops (Multi-Well)…" in texts
-    assert "Open Core Data (Multi-Well)…" in texts
+    assert "Open Formation Tops…" in texts and "Open Core Data…" in texts
 
 
 def test_menu_action_opens_the_dialog_and_assigns(three_wells, tmp_path, monkeypatch, dialogs):
     path = tops_file(tmp_path)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (path, "")))
-    three_wells.actions_["open_tops_multi"].trigger()
+    three_wells.actions_["open_tops"].trigger()
     assert len(dialogs.seen) == 1 and dialogs.seen[0].kind == "tops"
     assert [fm.name for fm in well(three_wells, "BKS-01").formation_tops.formations] == ["Upper", "Lower"]
 

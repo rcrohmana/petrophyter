@@ -200,7 +200,7 @@ def test_the_ui_stays_responsive_during_a_restore(window, sessions, monkeypatch,
 
 
 def test_actions_are_disabled_while_restoring(window, sessions, monkeypatch, qtbot):
-    locked = ("open_las", "open_tops", "open_core", "open_tops_multi", "open_core_multi",
+    locked = ("open_las", "open_tops", "open_core", "open_pc", "open_survey",
               "save_session", "run_analysis", "run_all")
     gate = threading.Event()
     slow_builder(monkeypatch, gate)
@@ -212,11 +212,11 @@ def test_actions_are_disabled_while_restoring(window, sessions, monkeypatch, qtb
     window._refresh_run_action()                   # other refreshes must not re-enable Run
     window._refresh_import_actions()
     assert not window.actions_["run_all"].isEnabled()
-    assert not window.actions_["open_tops_multi"].isEnabled()
+    assert not window.actions_["open_survey"].isEnabled()
     gate.set()
     qtbot.waitUntil(lambda: idle(window), timeout=TIMEOUT)
     for key in ("open_las", "open_tops", "open_core", "load_session", "save_session",
-                "open_tops_multi", "open_core_multi", "run_analysis", "run_all"):
+                "open_pc", "open_survey", "run_analysis", "run_all"):
         assert window.actions_[key].isEnabled(), key
 
 

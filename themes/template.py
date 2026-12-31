@@ -96,6 +96,13 @@ QTabWidget::pane { border: none; border-top: 1px solid $border; background-color
 QTabBar { background: transparent; }
 /* The workspace: tool windows of a QMdiArea in tabbed view look like the tab widget */
 QMdiArea QTabBar { border-bottom: 1px solid $border; }
+/* Opens a tool; continues the line under the tab bar */
+QToolButton#OpenToolButton { border-bottom: 1px solid $border; border-radius: 0; padding: 0 $space_sm; }
+QToolButton#OpenToolButton::menu-indicator { image: none; width: 0; }
+/* The arrow of a button with a menu beside its command (Open LAS File(s)) */
+QToolButton::menu-button { border: none; width: 16px; }
+QToolButton::menu-button:hover { background-color: $bg_pressed; }
+QToolButton::menu-arrow { image: url($qss_icons/chevron-down.svg); width: 12px; height: 12px; }
 QTabBar::tab { background: transparent; border: none; padding: $space_sm $space_lg;
                color: $text_secondary; border-bottom: 2px solid transparent; }
 /* The pages of a report (Diagnostics): many short titles side by side */

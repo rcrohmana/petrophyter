@@ -50,10 +50,11 @@ def test_dropped_las_files_are_opened_like_the_menu_does(window, monkeypatch, tm
                                               str(b).replace("\\", "/").lower()]
 
 
-def test_a_drop_without_las_files_is_refused(window, monkeypatch, tmp_path):
+def test_a_drop_of_other_files_is_refused(window, monkeypatch, tmp_path):
     opened = []
     monkeypatch.setattr(window, "_on_las_files_selected", opened.append)
-    for mime in (_mime(str(tmp_path / "notes.txt")), QMimeData()):
+    for mime in (_mime(str(tmp_path / "notes.docx")), QMimeData(),
+                 _mime(str(tmp_path / "a.csv"), str(tmp_path / "b.csv"))):     # one table at a time
         assert not _drop(window, mime, QDragEnterEvent).isAccepted()
         assert not _drop(window, mime).isAccepted()
     assert opened == []

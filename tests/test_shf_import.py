@@ -290,15 +290,12 @@ def pc_signal(window):
     return calls
 
 
-def test_pc_actions_exist_and_follow_the_loaded_wells(window, tmp_path):
-    assert "open_pc" in window.actions_ and "open_pc_multi" in window.actions_
+def test_pc_has_one_action(window):
+    assert "open_pc_multi" not in window.actions_
     assert window.actions_["open_pc"].isEnabled()
-    assert not window.actions_["open_pc_multi"].isEnabled()
-    window._load_single_las(_write(tmp_path, "a.las", well="BKS-01"))
-    assert window.actions_["open_pc_multi"].isEnabled()
     labels = [a.text() for a in window._menus["file"].actions()]
-    assert "Open Pc Data…" in labels and "Open Pc Data (Multi-Well)…" in labels
-    assert "open_pc" in window._LOAD_ACTIONS and "open_pc_multi" in window._LOAD_ACTIONS
+    assert "Open Pc Data…" in labels and not any("Multi-Well" in t for t in labels)
+    assert "open_pc" in window._LOAD_ACTIONS
 
 
 def test_menu_action_opens_the_dialog_and_assigns(three_wells, tmp_path, monkeypatch, dialogs,
@@ -306,7 +303,7 @@ def test_menu_action_opens_the_dialog_and_assigns(three_wells, tmp_path, monkeyp
     path = write(tmp_path, PC)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (path, "")))
     core_before = three_wells.model.core_data
-    three_wells.actions_["open_pc_multi"].trigger()
+    three_wells.actions_["open_pc"].trigger()
     assert len(dialogs.seen) == 1 and dialogs.seen[0].kind == "pc"
     first, second = well(three_wells, "BKS-01"), well(three_wells, "BKS-02")
     assert list(first.pc_data.curves()) == ["P1", "P2"]

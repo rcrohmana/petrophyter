@@ -51,6 +51,7 @@ from modules.fingerprint import fingerprint_file
 from services.restore_service import RestoreWorker
 from .widgets.about_dialog import AboutDialog
 from .widgets.notification_banner import NotificationBanner
+from .widgets.status_chip import StatusChip
 from .parameters_window import PAGES, ParametersWindow
 from .workspace import TOOL_GROUPS, TOOLS, VIEW_TABBED, VIEW_WINDOWS, Workspace
 from .start_page import StartPage
@@ -357,13 +358,23 @@ class MainWindow(QMainWindow):
         self.status_progress.setFixedWidth(120)
         self.status_progress.setTextVisible(False)
         self.status_progress.setVisible(False)
-        self.qc_chip = QLabel()
+        self.qc_chip = StatusChip()
+        self.qc_chip.setToolTip("Quality score of the active well. Click to open Data QC")
+        self.qc_chip.clicked.connect(lambda: self.workspace.open("qc"))
         self.qc_chip.setObjectName("QcChip")
         self.qc_chip.setVisible(False)
-        self.stale_label = QLabel("Out of date: run the analysis (F5)")
+        self.issues_chip = StatusChip()
+        self.issues_chip.setObjectName("IssuesChip")
+        self.issues_chip.setToolTip(
+            "Warnings of the active well's last run. Click to open them in Diagnostics")
+        self.issues_chip.clicked.connect(self._on_issues_chip)
+        self.issues_chip.setVisible(False)
+        self.stale_label = StatusChip("Out of date: run the analysis (F5)")
+        self.stale_label.clicked.connect(self._run_from_shortcut)
         self.stale_label.setObjectName("StaleLabel")
         self.stale_label.setVisible(False)
         self.statusBar.addPermanentWidget(self.stale_label)
+        self.statusBar.addPermanentWidget(self.issues_chip)
         self.statusBar.addPermanentWidget(self.status_progress)
         self.statusBar.addPermanentWidget(self.qc_chip)
         self._restoring = False
@@ -379,6 +390,7 @@ class MainWindow(QMainWindow):
             self.params_window.curve_mapping_widget.mapping_changed,
         ):
             signal.connect(lambda *_: self.data_browser.rebuild())
+        self.params_window.run_requested.connect(self._run_from_shortcut)
         self.params_window.calculate_rw_rsh_clicked.connect(self._on_calculate_rw_rsh)
         self.params_window.calculate_shale_clicked.connect(self._on_calculate_shale)
         self.params_window.apply_shale_clicked.connect(self._on_apply_shale)
@@ -411,6 +423,7 @@ class MainWindow(QMainWindow):
         for signal in (self.model.parameters_changed, self.model.scoped_params_changed):
             signal.connect(self._on_parameter_edited)
         self.model.formation_tops_loaded.connect(self._on_tops_or_core_changed)
+        self.model.formation_tops_loaded.connect(self._on_tops_of_results_changed)
         self.model.core_data_loaded.connect(self._on_tops_or_core_changed)
         # The export service already words the message ("Exported to ...").
         self.export_tab.export_succeeded.connect(
@@ -522,13 +535,24 @@ class MainWindow(QMainWindow):
             self.theme_manager.set_theme(name)
 
     # ------------------------------------------------------------ drag and drop
-    @staticmethod
-    def _dropped_las_files(mime) -> list:
-        """The local ``.las`` files of a drag, in the order they were dragged."""
+    _TABLE_SUFFIXES = (".csv", ".tsv", ".txt", ".xlsx")
+
+    @classmethod
+    def _dropped_files(cls, mime) -> tuple:
+        """``(kind, paths)`` of the local files of a drag: ``las`` (any number; other files in
+        the drag are left out), else one ``session`` or one ``table``; ``("", [])`` for the
+        rest."""
         if mime is None or not mime.hasUrls():
-            return []
+            return "", []
         paths = [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
-        return [p for p in paths if p.lower().endswith(".las")]
+        las = [p for p in paths if p.lower().endswith(".las")]
+        if las:
+            return "las", las
+        if len(paths) == 1 and paths[0].lower().endswith(".json"):
+            return "session", paths
+        if len(paths) == 1 and paths[0].lower().endswith(cls._TABLE_SUFFIXES):
+            return "table", paths
+        return "", []
 
     def _can_open_dropped(self) -> bool:
         action = self.actions_.get("open_las")
@@ -539,7 +563,7 @@ class MainWindow(QMainWindow):
                     or self.ml_tab.service.is_busy())
 
     def dragEnterEvent(self, event):                     # noqa: N802 (Qt name)
-        if self._dropped_las_files(event.mimeData()) and self._can_open_dropped():
+        if self._dropped_files(event.mimeData())[0] and self._can_open_dropped():
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -548,14 +572,55 @@ class MainWindow(QMainWindow):
         self.dragEnterEvent(event)
 
     def dropEvent(self, event):                          # noqa: N802 (Qt name)
-        """Open the dropped LAS files exactly as File > Open LAS File(s) does. Other files in
-        the same drag are left out; while an analysis runs nothing is accepted."""
-        files = self._dropped_las_files(event.mimeData())
-        if not files or not self._can_open_dropped():
+        """Open what was dropped as its entry in the File menu does: LAS files, a session, or
+        a table, whose kind is asked for in a menu. While something runs nothing is accepted."""
+        kind, files = self._dropped_files(event.mimeData())
+        if not kind or not self._can_open_dropped():
             event.ignore()
             return
         event.acceptProposedAction()
-        self._on_las_files_selected(files)
+        if kind == "las":
+            self._on_las_files_selected(files)
+            return
+        # A question or a menu waits for the user; the drag must have ended by then, or the
+        # program the file comes from waits too.
+        pos = self.mapToGlobal(event.position().toPoint())
+        self._after_drop(lambda: self._open_dropped(kind, files[0], pos))
+
+    def _after_drop(self, call):
+        timer = QTimer(self)                # a child timer goes with the window
+        timer.setSingleShot(True)
+        timer.timeout.connect(call)
+        timer.timeout.connect(timer.deleteLater)
+        timer.start(0)
+
+    def _open_dropped(self, kind: str, path: str, pos):
+        if not self._can_open_dropped():
+            return
+        if kind == "session":
+            self._load_session_file(path)
+            return
+        self._drop_menu = self._table_menu(path)
+        self._drop_menu.popup(pos)
+
+    def _table_menu(self, path: str) -> QMenu:
+        """What a dropped table can be opened as. The file is not read to guess its kind."""
+        menu = QMenu(self)
+        title = menu.addAction(f"Open {os.path.basename(path)} as".replace("&", "&&"))
+        title.setEnabled(False)
+        menu.addSeparator()
+        for key, text, opener in (
+                ("open_tops", "Formation Tops", self._on_tops_file_selected),
+                ("open_core", "Core Data", self._on_core_file_selected),
+                ("open_pc", "Pc Data", self._on_pc_file_selected),
+                ("open_survey", "Deviation Survey", self._on_survey_file_selected)):
+            entry = menu.addAction(self.actions_[key].icon(), text)
+            entry.triggered.connect(lambda _=False, f=opener: self._open_table(f, path))
+        return menu
+
+    def _open_table(self, opener, path: str):
+        if self._can_open_dropped() and self._require_active_well("tables"):
+            opener(path)
 
     def _open_las_dialog(self):
         """Open LAS file dialog."""
@@ -860,12 +925,6 @@ class MainWindow(QMainWindow):
         act("open_survey", "Open Deviation Survey…", "spline", None, self._open_survey_dialog)
         act("survey_settings", "Deviation Survey of Active Well…", "spline", None,
             self._on_survey_settings)
-        act("open_tops_multi", "Open Formation Tops (Multi-Well)…", "layers", None,
-            self._open_tops_multi_dialog)
-        act("open_core_multi", "Open Core Data (Multi-Well)…", "database", None,
-            self._open_core_multi_dialog)
-        act("open_pc_multi", "Open Pc Data (Multi-Well)…", "database", None,
-            self._open_pc_multi_dialog)
         act("save_merged", "Save Merged LAS…", "download", None, self._on_download_merged)
         act("exit", "Exit", "log-out", None, self.close)
         act("save_session", "Save Session…", "save", "Ctrl+S", self._on_save_session)
@@ -942,9 +1001,6 @@ class MainWindow(QMainWindow):
         for key in ("run_analysis", "run_all", "toggle_browser", "params_window", "lrlc_workbench"):
             self.actions_[key].setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
         self.actions_["page_core"].setEnabled(False)
-        self.actions_["open_tops_multi"].setEnabled(False)
-        self.actions_["open_core_multi"].setEnabled(False)
-        self.actions_["open_pc_multi"].setEnabled(False)
         self.actions_["open_survey"].setEnabled(False)
         self.actions_["survey_settings"].setEnabled(False)
         group = QActionGroup(self)
@@ -967,7 +1023,6 @@ class MainWindow(QMainWindow):
         file_menu = bar.addMenu("&File")
         self._menus["file"] = file_menu
         for key in ("new_project", None, "open_las", "open_tops", "open_core", "open_pc",
-                    "open_tops_multi", "open_core_multi", "open_pc_multi",
                     "open_survey", "survey_settings", None,
                     "save_session", "save_session_as", "load_session", None,
                     "tool_export", "save_merged", None, "exit"):
@@ -979,7 +1034,7 @@ class MainWindow(QMainWindow):
         parameters.addAction(self.actions_["params_window"])
         group = None
         for key, _title, page_group, _icon in PAGES:
-            if page_group != group or key == "rock":     # "rock": Basic | Advanced split
+            if page_group != group:
                 parameters.addSeparator()
                 group = page_group
             parameters.addAction(self.actions_[f"page_{key}"])
@@ -1059,7 +1114,16 @@ class MainWindow(QMainWindow):
         toolbar.setFloatable(False)
         toolbar.setIconSize(QSize(18, 18))
         toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        toolbar.addAction(self.actions_["open_las"])
+        # The button opens LAS files; its arrow lists every kind of file, as in the File menu.
+        self.open_button = QToolButton()
+        self.open_button.setDefaultAction(self.actions_["open_las"])
+        self.open_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.open_button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        open_menu = QMenu(self.open_button)
+        for key in ("open_las", "open_tops", "open_core", "open_pc", "open_survey"):
+            open_menu.addAction(self.actions_[key])
+        self.open_button.setMenu(open_menu)
+        toolbar.addWidget(self.open_button)
         toolbar.addAction(self.actions_["save_session"])
         params_button = QToolButton()
         params_button.setDefaultAction(self.actions_["params_window"])
@@ -1116,8 +1180,18 @@ class MainWindow(QMainWindow):
         else:
             self.show_banner(kind, message)
 
-    def show_banner(self, kind: str, message: str, action_text: str = None, on_action=None):
-        self.banner.show_message(kind, message, action_text, on_action)
+    def show_banner(self, kind: str, message: str, action_text: str = None, on_action=None,
+                    leaves: bool = False):
+        self.banner.show_message(kind, message, action_text, on_action, leaves=leaves)
+
+    def _show_run_success(self, message: str, on_screen: bool):
+        """The note after a run without warnings. On Data QC, which shows no results, it has a
+        shortcut to the log of the active well; it never moves the user by itself."""
+        if on_screen and self.workspace.current() == "qc":
+            self.show_banner("success", message, "Open Log Display",
+                             lambda: self.workspace.open("log"), leaves=True)
+        else:
+            self.show_banner("success", message)
 
     def _show_params_window(self):
         """Open the Parameters window on its first page. One that is already open only comes
@@ -1218,6 +1292,11 @@ class MainWindow(QMainWindow):
         if active is not None and not self._restoring:
             self._recompute_stale([active])
 
+    def _on_tops_of_results_changed(self):
+        """New tops of a well that was run: its log and the Zone lists are drawn again."""
+        if self.model.calculated:
+            self.workspace.mark_dirty("log", "petro", "export")
+
     def _sync_stale_label(self):
         """Show the stale label for the active well's flag."""
         from themes.helpers import set_status
@@ -1229,9 +1308,33 @@ class MainWindow(QMainWindow):
             pw = getattr(self, "params_window", None)
             lines = pw.change_lines() if pw is not None else []
             self.stale_label.setToolTip(
-                "Changes since the last run:\n" + "\n".join(lines) if lines else "")
+                ("Changes since the last run:\n" + "\n".join(lines) + "\n" if lines else "")
+                + "Click to run the analysis")
         self.stale_label.setVisible(stale)
+        self._sync_issues_chip()
         self.data_browser.set_results_stale(stale)
+
+    def _sync_issues_chip(self):
+        """The number of warnings and errors of the active well's last run."""
+        from themes.helpers import set_status
+
+        active = self.model.active_well
+        counts = issue_counts(collect_issues(active)) if active is not None else {}
+        parts = [f"{n} {kind}" + ("" if n == 1 else "s")
+                 for kind in ("error", "warning") if (n := counts.get(kind, 0))]
+        self.issues_chip.setText(", ".join(parts))
+        set_status(self.issues_chip, "error" if counts.get("error") else "warning")
+        self.issues_chip.setVisible(bool(parts))
+
+    def _on_issues_chip(self):
+        if self.model.active_well is not None:
+            self._review_issues(self.model.project.active_key)
+
+    def _run_from_shortcut(self):
+        """Run Analysis asked for outside the menu: the status bar and the Parameters window."""
+        action = self.actions_["run_analysis"]
+        if action.isEnabled():              # trigger() ignores isEnabled()
+            action.trigger()
 
     # ---- well identity / depth sanity helpers ---------------------------
 
@@ -1339,8 +1442,8 @@ class MainWindow(QMainWindow):
 
     # Actions that could replace the data under a running worker, per busy kind.
     _LOAD_ACTIONS = (
-        "open_las", "open_tops", "open_core", "open_pc", "open_tops_multi", "open_core_multi",
-        "open_pc_multi", "open_survey", "survey_settings", "run_analysis", "run_all",
+        "open_las", "open_tops", "open_core", "open_pc", "open_survey", "survey_settings",
+        "run_analysis", "run_all",
     )
     _BUSY_ACTIONS = {
         "load": ("new_project", "load_session") + _LOAD_ACTIONS,
@@ -1812,6 +1915,7 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "run_reason"):
             return
         self.run_reason.setText(text)
+        self.params_window.set_run_state(self.actions_["run_analysis"].isEnabled(), text)
         self._run_reason_action.setVisible(bool(text))
 
     @_restoring_guard
@@ -1881,6 +1985,7 @@ class MainWindow(QMainWindow):
         self.banner.clear_history()     # notes of the wells that are gone
         self.update_qc_chip(None)
         self.stale_label.setVisible(False)
+        self.issues_chip.setVisible(False)
         self.data_browser.set_results_stale(False)
         self.data_browser.rebuild()
         self.params_window.reset_ui()
@@ -2108,18 +2213,6 @@ class MainWindow(QMainWindow):
 
     # ---- multi-well import (one file, many wells) ----
 
-    def _open_tops_multi_dialog(self):
-        """Pick a tops file holding the tops of several wells."""
-        self._open_multi_dialog("tops", "Open Formation Tops (Multi-Well)")
-
-    def _open_core_multi_dialog(self):
-        """Pick a core file holding the samples of several wells."""
-        self._open_multi_dialog("core", "Open Core Data (Multi-Well)")
-
-    def _open_pc_multi_dialog(self):
-        """Pick a Pc file holding the curves of several wells."""
-        self._open_multi_dialog("pc", "Open Pc Data (Multi-Well)")
-
     # ---- deviation survey ----
 
     def _open_survey_dialog(self):
@@ -2200,21 +2293,10 @@ class MainWindow(QMainWindow):
             "Deviation survey removed" if removed
             else f"Deviation survey stored for {len(changed)} well(s)")
 
-    def _open_multi_dialog(self, kind: str, title: str):
-        from PyQt6.QtWidgets import QFileDialog
-
-        file, _ = QFileDialog.getOpenFileName(
-            self, title, "", "Tables (*.txt *.csv *.tsv *.xlsx);;All Files (*)"
-        )
-        if file:
-            self._import_multi_well(kind, file)
-
     def _refresh_import_actions(self, *_):
         if self._busy:
             return  # _set_busy(None) refreshes
-        enabled = len(self.model.project) > 0
-        for key in ("open_tops_multi", "open_core_multi", "open_pc_multi", "open_survey"):
-            self.actions_[key].setEnabled(enabled)
+        self.actions_["open_survey"].setEnabled(len(self.model.project) > 0)
         active = self.model.project.active
         self.actions_["survey_settings"].setEnabled(bool(active is not None and active.survey))
 
@@ -2546,6 +2628,8 @@ class MainWindow(QMainWindow):
         if ds is None:
             return
         ds.error = _sanitize_error_detail(message) or "Analysis failed"
+        if key == self.model.project.active_key:
+            self._sync_issues_chip()
         self.model.project.well_updated.emit(key)
 
     def _on_batch_finished(self, report: dict):
@@ -2626,7 +2710,7 @@ class MainWindow(QMainWindow):
                 self.show_banner("warning", f"{head} — {message}",
                                  "Review", lambda k=ok[0]: self._review_issues(k))
             else:
-                self.show_banner("success", f"{head} — {message}")
+                self._show_run_success(f"{head} — {message}", ok[0] == project.active_key)
             return
         text = f"Analysis complete for {len(ok)} wells"
         if skipped:
@@ -2637,7 +2721,7 @@ class MainWindow(QMainWindow):
             self.show_banner("warning", text, "Review",
                              lambda k=next(iter(warned)): self._review_issues(k))
         else:
-            self.show_banner("success", text)
+            self._show_run_success(text, project.active_key in ok)
 
     def _review_issues(self, key: str):
         """Banner "Review": the Diagnostics tab on ``key``, at its Run issues."""
@@ -2744,6 +2828,13 @@ class MainWindow(QMainWindow):
             self._edit_zone(key.split(":", 1)[1])
         elif key.startswith("lrlc_zone:"):
             self.show_lrlc("diagnosis", zone=key.split(":", 1)[1])
+        elif key.startswith("show_zone:"):
+            self.workspace.open("log")
+            self.workspace.refresh_visible()     # a log that waits for its redraw is drawn first
+            self.log_tab.show_zone(key.split(":", 1)[1])
+        elif key == "diag_core":
+            self.workspace.open("diag")
+            self.diag_tab.open_page("core")
         elif key.startswith("ml_well:"):
             self.show_ml(well_key=key.split(":", 1)[1])
         elif key in self.actions_ and self.actions_[key].isEnabled():

@@ -1,5 +1,5 @@
 """Read-only Data Browser tree (spec §2.4, §6.13): one root per well of the project."""
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPersistentModelIndex, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QStandardItem, QStandardItemModel
 from PyQt6.QtWidgets import (
     QAbstractItemView, QHeaderView, QLabel, QMenu, QStackedWidget, QTreeView,
@@ -24,7 +24,7 @@ _STATUS_DOTS = {
     "stale": "warning", "error": "error",
 }
 _CONTEXT_ACTIONS = {
-    "well": ("open_las", "open_tops_multi", "open_core_multi"),
+    "well": ("open_las", "open_tops", "open_core"),
     "lasgrp": ("open_las",),
     "las": ("open_las",),
     "curves": ("page_curves",),
@@ -456,7 +456,10 @@ class DataBrowserPanel(QWidget):
             menu.addSeparator()
         for action_key in _CONTEXT_ACTIONS.get(kind, ()):
             action = self._actions.get(action_key)
-            if action is not None:
+            if action is not None and kind == "well" and action_key != "open_las" \
+                    and key and key != self.model.project.active_key:
+                menu.addAction(self._for_well(action, key, menu))
+            elif action is not None:
                 menu.addAction(action)
         if kind == "top":
             zone = normalize_zone(index.sibling(index.row(), 0).data(Qt.ItemDataRole.DisplayRole))
@@ -466,6 +469,15 @@ class DataBrowserPanel(QWidget):
                     lambda _=False, z=zone: self.action_requested.emit(f"lrlc_zone:{z}"))
                 menu.addAction(lrlc)
         return menu
+
+    def _for_well(self, action, key, menu) -> QAction:
+        """``action`` for a well that is not active: a file without a well column goes to the
+        active well, so the well that was clicked becomes active first."""
+        entry = QAction(action.icon(), action.text(), menu)
+        entry.setEnabled(action.isEnabled())
+        entry.triggered.connect(
+            lambda _=False: (self._request_set_active(key), action.trigger()))
+        return entry
 
     def _show_context_menu(self, pos):
         index = self.tree.indexAt(pos)
@@ -480,6 +492,20 @@ class DataBrowserPanel(QWidget):
             self.well_selected.emit(key)
         if not menu.isEmpty():
             menu.exec(self.tree.viewport().mapToGlobal(pos))
+
+    def _keep_expanded(self, index):
+        """The double click opens a tool; it must not also fold or unfold the group."""
+        item, was = QPersistentModelIndex(index), self.tree.isExpanded(index)
+
+        def restore():
+            if item.isValid():
+                self.tree.setExpanded(self.tree_model.index(item.row(), 0, item.parent()), was)
+
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.timeout.connect(restore)
+        timer.timeout.connect(timer.deleteLater)
+        timer.start(0)
 
     def _on_double_clicked(self, index):
         name_index = index.sibling(index.row(), 0)
@@ -506,3 +532,12 @@ class DataBrowserPanel(QWidget):
             self.action_requested.emit("page_curves")
         elif kind == "top" and name_index.data(_ZONE_ROLE):
             self.action_requested.emit(f"edit_zone:{name_index.data(_ZONE_ROLE)}")
+        elif kind == "top":
+            zone = normalize_zone(name_index.data(Qt.ItemDataRole.DisplayRole))
+            if zone:
+                self.action_requested.emit(f"show_zone:{zone}")
+        elif kind in ("results", "result"):
+            self._keep_expanded(name_index)
+            self.action_requested.emit("tool_log")
+        elif kind == "core":
+            self.action_requested.emit("diag_core")

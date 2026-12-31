@@ -31,7 +31,7 @@ The main window has five areas:
 - **Menu bar.** From left to right, in the order of the work: **File** (open data, save and load a session, export), **Parameters** (the Parameters window and its pages), **Run** (run and stop the analysis and the Monte Carlo), **Interpretation** (the tools, see [The Interpretation menu](#the-interpretation-menu)), **View**, **Window** (how the tools are laid out, see [The Window menu](#the-window-menu)), and **Help**. **Help → Scientific References…** lists the literature behind the methods.
 - **Main toolbar.** Four controls on the left: **Open LAS File(s)…**, **Save Session…**, **Parameters Window**, and **Run Analysis**, plus **Run All Wells** once two or more wells are loaded. On the right, a well selector appears once two or more wells are loaded, next to a well indicator that shows a status dot and a summary of the active well such as `Well name · 12,345 rows · 18 curves`, or `No data loaded`.
 - **Data Browser.** A read-only tree on the left that summarizes the loaded well. See [What the Data Browser shows](#what-the-data-browser-shows).
-- **Workspace.** The central area shows the tools you have opened: **Data QC**, **Petrophysics**, **Log Display**, **Diagnostics**, **Rock Typing**, **Saturation-Height**, **LRLC Workbench**, **Machine Learning**, **Summary**, **Uncertainty**, and **Export**. Open a tool from the **Interpretation** menu (Export from **File**) or by its shortcut; the open tools are shown one at a time in tabs, or side by side as windows (see [The Window menu](#the-window-menu)). A note appears as a small card at the bottom of the Data Browser when there is something to report. The divider between the Data Browser and the workspace can be dragged.
+- **Workspace.** The central area shows the tools you have opened: **Data QC**, **Petrophysics**, **Log Display**, **Diagnostics**, **Rock Typing**, **Saturation-Height**, **LRLC Workbench**, **Machine Learning**, **Summary**, **Uncertainty**, and **Export**. Open a tool from the **Interpretation** menu (Export from **File**) or by its shortcut; the open tools are shown one at a time in tabs, or side by side as windows (see [The Window menu](#the-window-menu)). The **+** button at the right end of the tabs lists every tool, with the open ones marked. A note appears as a small card at the bottom of the Data Browser when there is something to report. The divider between the Data Browser and the workspace can be dragged.
 - **Status bar.** The left side shows the latest message. The right side holds the out-of-date label, a progress bar, and the QC chip. See [Running the analysis](#running-the-analysis).
 
 Parameters are not part of the main window. They live in the separate [Parameters window](#the-parameters-window).
@@ -105,7 +105,9 @@ A button that cannot be used yet says why in a line beside or below it, without 
 
 ### Opening LAS files
 
-Use **File → Open LAS File(s)…** (or the **Open LAS File(s)…** toolbar button) and select one or more `.las` files, or drag the files from the file manager and drop them on the Petrophyter window. Dropped files are opened in the same way; files of another type in the same drag are left out, and nothing is accepted while an analysis is running.
+Use **File → Open LAS File(s)…** (or the **Open LAS File(s)…** toolbar button) and select one or more `.las` files, or drag the files from the file manager and drop them on the Petrophyter window. Dropped files are opened in the same way; files of another type in the same drag are left out, and nothing is accepted while an analysis is running. The arrow of the toolbar button lists the other kinds of data: tops, core, Pc and deviation survey.
+
+You can also drop one other file. A session (`.json`) is loaded as **File → Load Session…** does. For a table (`.csv`, `.tsv`, `.txt` or `.xlsx`) a small menu asks whether it holds **Formation Tops**, **Core Data**, **Pc Data** or a **Deviation Survey**.
 
 - **One file** loads directly as one well. Curves are detected and mapped automatically, common NULL values such as `-999.25` and `-9999` are replaced with NaN, and the depth unit (feet or meters) is detected. If the depth unit is ambiguous, or a curve unit was converted or could not be recognized, a warning banner lists it.
 - **Two or more files** are read in the background and then open the [Load Summary](#load-summary-several-files-several-wells), where you decide which files belong to the same well.
@@ -158,7 +160,7 @@ See [Supported Data Formats](data-formats.md) for the complete column names, ali
 
 ### Opening capillary pressure data
 
-Use **File → Open Pc Data…** to load laboratory capillary pressure (Pc) curves (mercury injection, porous plate or centrifuge) for the active well, or **File → Open Pc Data (Multi-Well)…** for one file that holds the samples of several wells. Load a LAS file first. Neither entry has a keyboard shortcut. The file has one row per Pc point; the rows of one sample form one curve. Column names, units and the rows that are left out are in [Supported Data Formats](data-formats.md#capillary-pressure-data).
+Use **File → Open Pc Data…** to load laboratory capillary pressure (Pc) curves (mercury injection, porous plate or centrifuge) for the active well. One file can hold the samples of several wells: with a well column it opens the multi-well import dialog. Load a LAS file first. The file has one row per Pc point; the rows of one sample form one curve. Column names, units and the rows that are left out are in [Supported Data Formats](data-formats.md#capillary-pressure-data).
 
 - **Pc unit.** The unit comes from the column header. When the header names none, Petrophyter asks for it; in the multi-well dialog the import stays disabled until you choose.
 - **Fluid system.** A file without a system column asks for the system of the measurement (air-brine, mercury-air or oil-brine). The system sets the interfacial tension and contact angle used for the J-function.
@@ -183,11 +185,10 @@ The stations are listed with their TVD under the table, and the notes name what 
 
 One tops or core file can hold the data of many wells. Load the LAS files of those wells first, then open the file from any of these places:
 
-- **File → Open Formation Tops (Multi-Well)…** or **File → Open Core Data (Multi-Well)…**;
-- the same two entries in the right-click menu of a well in the Data Browser; or
-- **File → Open Formation Tops…** or **Open Core Data…**, which route a file with a well column to the same dialog.
+- **File → Open Formation Tops…** or **Open Core Data…**, or the same entries under the arrow of the **Open LAS File(s)…** button; or
+- the same two entries in the right-click menu of a well in the Data Browser.
 
-The entries are disabled until a well is loaded. The dialog is titled **Assign formation tops** or **Assign core data**. Nothing changes until you press OK, and Cancel changes nothing.
+A file with a well column opens the import dialog. The dialog is titled **Assign formation tops** or **Assign core data**. Nothing changes until you press OK, and Cancel changes nothing.
 
 1. **Check how the file was read.** The line under the title shows the file name, the delimiter or sheet, the encoding, and **decimal comma** when one was found. The column combos (Well, Formation, Top, Bottom for tops; Well, Depth, Porosity, Permeability, Grain density for core) show the columns that were detected. Choose another column, or **none**, and the file is read again.
 2. **Set the depth unit** (**Auto**, **M**, or **FT**). With **Auto**, the label beside it reads **detected: metres** or **detected: feet**, or **not detected; choose M or FT** when the file does not say.
@@ -214,7 +215,7 @@ The Data Browser is a read-only tree. You cannot edit values in it; use the menu
 | **Core data** | Sample count and depth unit, or **Not loaded** |
 | **Results** | Calculated curves after a run; reads **out of date** when parameters changed since the last run, or a count such as **2 warnings** with a warning dot when the last run had warnings (hover to read the first five) |
 
-Right-click a formation for **Analyze as LRLC candidate**, which opens the [LRLC Workbench](#lrlc-workbench) on its Diagnosis panel for that zone; it changes nothing by itself. Right-click a row for a context menu of related actions, such as **Open LAS File(s)…**, **Open Formation Tops…**, **Open Core Data…**, **Run Analysis**, and the matching Parameters pages. Double-click **Not loaded** on Formation tops or Core data to open the corresponding file dialog, double-click a curve to open the **Curve Mapping** page, or double-click a formation to edit that zone's parameters for the well (the Parameters window opens on the **Zones** page at **Well** scope with the zone selected). Before any data is loaded, the browser shows **No data loaded** with an **Open LAS File(s)…** link.
+Right-click a formation for **Analyze as LRLC candidate**, which opens the [LRLC Workbench](#lrlc-workbench) on its Diagnosis panel for that zone; it changes nothing by itself. Right-click a row for a context menu of related actions, such as **Open LAS File(s)…**, **Open Formation Tops…**, **Open Core Data…**, **Run Analysis**, and the matching Parameters pages. Double-click **Not loaded** on Formation tops or Core data to open the corresponding file dialog, double-click a curve to open the **Curve Mapping** page, **Results** or a result curve to open **Log Display**, or loaded core data to open the **Core** page of Diagnostics. A double-click on a formation shows its depths in Log Display; a formation that has zone parameters (marked with an icon) opens them for editing instead (the **Zones** page at **Well** scope with the zone selected). With the list in focus, type the first letters of a name to go to it. A file without a well column that you open from the right-click menu of a well is attached to that well. Before any data is loaded, the browser shows **No data loaded** with an **Open LAS File(s)…** link.
 
 ## Setting parameters
 
@@ -224,20 +225,20 @@ Open the Parameters window with **Parameters → Parameters Window** (`Ctrl+P`) 
 
 The window is modeless: it stays open next to the main window, so you can change a parameter, press `F5` to run, and watch the result tabs update without closing it. Use the **Close** button to hide it. Petrophyter remembers its position and size between runs. The window opens on its first page, **Analysis Scope**, every time; a page chosen from the **Parameters** menu opens on that page, at its top. While the window is open, `Ctrl+P` only brings it to the front.
 
-A page list on the left groups the pages under three headings:
+A page list on the left groups the pages under four headings, in the order of the calculation:
 
 | Menu | Page | What it controls |
 |---|---|---|
 | **Analysis** | **Analysis Scope** | Whole Well or Per-Formation analysis, and which formations to include |
 | **Analysis** | **Curve Mapping** | Which curve is used as GR, RHOB, NPHI, DT, and RT, and optionally TVD (used for formation temperature). The **Mapped curves** table below the choices shows each curve's unit from the file, its coverage (share of the well's samples with a value, in warning colour below 50 %), its range, and **Auto** (the curve detected from the curve names) or **Manual** (chosen by you; the tooltip names the curve detection would pick) |
-| **Analysis** | **Uncertainty** | The Monte Carlo setup: a distribution for each of a, m, n, Rw, Rsh, the three cutoffs, the porosity points, the GR baselines and the temperature gradient, the number of realisations, the seed, the sampling, the m–n correlation and the draws between wells. Nothing is varied until you enable a distribution; see [Uncertainty (Monte Carlo)](#uncertainty-monte-carlo) |
-| **Analysis** | **Core Matching** | Core depth unit (Auto, M, FT) and the maximum distance for matching core samples to log depths; enabled after core data is loaded |
-| **Parameters** | **Porosity Method** | Primary PHIE method used downstream for Sw, permeability, and HCPV, and the **D-N combination** (Average or RMS) for PHIT and PHIE_DN |
 | **Parameters** | **VShale** | GR baseline (statistical or custom GRmin and GRmax), the Vshale methods (Linear, Larionov Tertiary, Larionov Older) and the **Primary Vsh** |
-| **Parameters** | **Cutoffs** | Net-pay cutoffs for Vsh, PHIE, and Sw, each with a number box, a slider and the distribution of the active well (see [Cutoffs](#cutoffs)) |
 | **Parameters** | **Rock Properties** | Matrix and fluid densities and sonic transit times, and shale parameters, including statistical estimation |
+| **Parameters** | **Porosity Method** | Primary PHIE method used downstream for Sw, permeability, and HCPV, and the **D-N combination** (Average or RMS) for PHIT and PHIE_DN |
 | **Parameters** | **Saturation Models** | Archie constants and lithology presets, the Sw methods to calculate and the primary Sw, and the Rw and Rsh values with a data-driven estimate |
 | **Parameters** | **Permeability** | Wyllie-Rose coefficients C, P, and Q, with a calculate option, the Swirr estimation method, the **Primary permeability**, and the **Log permeability for rock types** |
+| **Parameters** | **Core Matching** | Core depth unit (Auto, M, FT) and the maximum distance for matching core samples to log depths; enabled after core data is loaded |
+| **Parameters** | **Cutoffs** | Net-pay cutoffs for Vsh, PHIE, and Sw, each with a number box, a slider and the distribution of the active well (see [Cutoffs](#cutoffs)) |
+| **Uncertainty** | **Uncertainty** | The Monte Carlo setup: a distribution for each of a, m, n, Rw, Rsh, the three cutoffs, the porosity points, the GR baselines and the temperature gradient, the number of realisations, the seed, the sampling, the m–n correlation and the draws between wells. Nothing is varied until you enable a distribution; see [Uncertainty (Monte Carlo)](#uncertainty-monte-carlo) |
 | **Scopes** | **Zones** | One row per zone and one column per zone parameter (a, m, n, Rw, Rsh, ρ matrix, and the three cutoffs) for the edited scope |
 
 On the **Saturation Models** page, each of Rw and Rsh has an **Auto** checkbox. When it is checked, the value is estimated from the loaded data on every run and the field is disabled; clear it to enter a value yourself. Rw starts in manual mode and Rsh in auto mode. **Apply Calculated Values** fills both fields and switches both to manual.
@@ -315,7 +316,7 @@ A well's results are out of date when its current effective parameters (includin
 
 The existing result tabs keep showing the previous run until you run the analysis again. Changing a value back to what was used clears the flag, and so does running the analysis or loading new data.
 
-**What changed, and Revert.** At the bottom of the Parameters window, a line lists what changed since the active well's last run, for example **2 changes since the last run: m: 2 → 2.25; UPPER SAND · rw: 0.05 → 0.06**; hover it for the full list (the out-of-date label in the status bar has the same list in its tooltip). A zone is listed only where it does not simply follow the well. **Revert to last run** puts back the parameters that run used, after a confirmation: project values, project zone values, the well's own and zone values, curve mapping, and analysis scope. Project values are shared, so other wells get the restored project values too; the confirmation says so. Formation tops are data, not parameters: a tops change is listed but not reverted. After loading a session there is no last run yet (results are not saved), so the line appears after the first run.
+**What changed, and Revert.** At the bottom of the Parameters window, a line lists what changed since the active well's last run, for example **2 changes since the last run: m: 2 → 2.25; UPPER SAND · rw: 0.05 → 0.06**; hover it for the full list (the out-of-date label in the status bar has the same list in its tooltip). A zone is listed only where it does not simply follow the well. **Run Analysis**, beside it, runs the active well like the toolbar button and `F5`. **Revert to last run** puts back the parameters that run used, after a confirmation: project values, project zone values, the well's own and zone values, curve mapping, and analysis scope. Project values are shared, so other wells get the restored project values too; the confirmation says so. Formation tops are data, not parameters: a tops change is listed but not reverted. After loading a session there is no last run yet (results are not saved), so the line appears after the first run.
 
 ## Running the analysis
 
@@ -339,7 +340,7 @@ If the analysis fails, an **Analysis Error** dialog opens and the status bar sho
 
 While LAS files are read or merged, these actions are unavailable (greyed out; the status tip says "Unavailable while files are loading"):
 
-- **New Project**, **Open LAS File(s)…**, **Open Formation Tops…**, **Open Core Data…** and their multi-well variants
+- **New Project**, **Open LAS File(s)…**, **Open Formation Tops…**, **Open Core Data…**, **Open Pc Data…** and the deviation survey
 - **Load Session…**
 - **Run Analysis** and **Run All Wells**
 
@@ -351,7 +352,7 @@ Closing the window while an analysis runs asks **Analysis is still running. Quit
 
 ### QC chip
 
-After a LAS file is loaded or merged, the status bar shows a QC chip with the overall data quality score, for example **QC 87/100**. It is hidden when no data is loaded.
+After a LAS file is loaded or merged, the status bar shows a QC chip with the overall data quality score, for example **QC 87/100**. It is hidden when no data is loaded. Click it to open **Data QC**. The other labels there can be clicked too: **Out of date: run the analysis (F5)** runs the active well, and the number of errors and warnings of its last run opens **Diagnostics** on its **Issues** page.
 
 | Score | State |
 |---|---|
@@ -363,7 +364,7 @@ The same score appears as **Quality Score** on the **Data QC** tab.
 
 ### Notification banners
 
-Non-blocking messages appear in a small card at the bottom of the Data Browser, over the list (with the Data Browser hidden, in the same corner of the window). Nothing in the workspace moves when a card comes or goes. A card has one of three kinds: success, warning, or info. Click the close button on the card to dismiss it; a success card that asks nothing of you leaves by itself after ten seconds (not while the pointer is on it), and a warning stays until it is closed or replaced. A long message scrolls inside the card. The rest of this guide calls the card the banner. A new message replaces the one shown; **Earlier (n)** on the banner lists the last messages it replaced (up to ten), and choosing one shows it again. Notes about an action of the Parameters window (a **Calculate** button that found no usable data, or that needs a run first) appear in a banner at the top of that window. Typical banners are:
+Non-blocking messages appear in a small card at the bottom of the Data Browser, over the list (with the Data Browser hidden, in the same corner of the window). Nothing in the workspace moves when a card comes or goes. A card has one of three kinds: success, warning, or info. Click the close button on the card to dismiss it; a success card that asks nothing of you leaves by itself after ten seconds (not while the pointer is on it), and so does the note of a run without warnings, which offers **Open Log Display** while you are on Data QC. A warning stays until it is closed or replaced. A long message scrolls inside the card. The rest of this guide calls the card the banner. A new message replaces the one shown; **Earlier (n)** on the banner lists the last messages it replaced (up to ten), and choosing one shows it again. Notes about an action of the Parameters window (a **Calculate** button that found no usable data, or that needs a run first) appear in a banner at the top of that window. Typical banners are:
 
 - a warning when a LAS, tops, or core file has an ambiguous depth unit;
 - a success message when an analysis completes, or a warning with **Review** when it completed with warnings;
@@ -385,7 +386,7 @@ Data quality for the loaded well: well name, depth range, total points, and qual
 
 ### Petrophysics
 
-Data-driven parameters used in the run (GR min, GR max, Rw, Rsh), a **Calculated Results Preview** table that you can restrict with **Top MD** and **Bottom MD** and **Update View**, and histograms of the main properties: Vshale, PHIE, Sw, and permeability. The Sw histogram shows the primary Sw (titled, for example, **Sw — Simandoux (primary)**); the selector above it lists every other Sw method present in the run. The permeability histogram has a selector over the permeability curves present (Timur, Wyllie-Rose). The results table shows Sw, every Sw method present, PHIT, and permeability; a curve the run did not produce is not shown.
+Data-driven parameters used in the run (GR min, GR max, Rw, Rsh), a **Calculated Results Preview** table that you can restrict with **Zone**, or with **Top MD** and **Bottom MD** and **Update View**, and histograms of the main properties: Vshale, PHIE, Sw, and permeability. The Sw histogram shows the primary Sw (titled, for example, **Sw — Simandoux (primary)**); the selector above it lists every other Sw method present in the run. The permeability histogram has a selector over the permeability curves present (Timur, Wyllie-Rose). The results table shows Sw, every Sw method present, PHIT, and permeability; a curve the run did not produce is not shown.
 
 ### Log Display
 
@@ -393,6 +394,8 @@ A six-track composite log with a shared depth axis, a seventh **Rock Type** trac
 
 - **Plot Engine** (under **Advanced** at the right of the controls; its tooltip names the engine in use): **Interactive (pyqtgraph)** or **Classic (matplotlib)**. When pyqtgraph is not installed, the first item reads **Interactive (requires pyqtgraph)**, cannot be selected, and **Classic (matplotlib)** is used.
 - **Top Depth** and **Bottom Depth:** the visible depth range.
+- **Zone:** goes to the depths of a formation, or back to **All depths**. It reads **Custom** when you have moved the log.
+- **Vertical scale:** **Fit well**, **1:200**, **1:500** or **1:1000**, from the depth at the top of the log. The scale on the screen is approximate: it relies on the size the screen reports.
 - **Show Formation Tops:** toggles the formation overlay in either engine; it is disabled, with a tooltip, when the well has no tops.
 - **Zone shading:** shades each zone in the log tracks.
 - **HCPV Show** and the HCPV mode: **Net Pay**, **Net Reservoir**, **Gross**, or **Fraction Only**. Both engines draw the track you choose. The controls are disabled, with a tooltip saying why, before the results hold HCPV curves, and the mode is disabled while **Show** is off.
@@ -669,7 +672,7 @@ When the run has rock types, a **Rock types** group sits below the Zones table. 
 
 The **Uncertainty** tab turns the deterministic HCPV and net pay into a range. You give some parameters a distribution, Petrophyter re-evaluates the wells many times with values drawn from those distributions, and the tab reports **P90 / P50 / P10** for the field, each well and each zone, plus a histogram, an exceedance curve and a tornado. It is optional: until you enable a distribution nothing is computed, and the deterministic results, the Summary and the exports are never changed by it. The equations are in [Calculation Methods](calculation-methods.md#uncertainty-monte-carlo-v190).
 
-**Setting up the distributions.** Open **Parameters → Uncertainty** in the Parameters window (page group **Analysis**). Each row is one parameter: **a**, **m**, **n**, **Rw (ohm.m)**, **Rsh (ohm.m)**, **Vsh cutoff**, **PHIE cutoff**, **Sw cutoff**, **Matrix density**, **Fluid density**, **Shale density**, **Shale neutron**, **NPHI matrix**, **GR clean**, **GR shale** and **Temperature gradient**. For a row:
+**Setting up the distributions.** Open **Parameters → Uncertainty** in the Parameters window (page group **Uncertainty**). Each row is one parameter: **a**, **m**, **n**, **Rw (ohm.m)**, **Rsh (ohm.m)**, **Vsh cutoff**, **PHIE cutoff**, **Sw cutoff**, **Matrix density**, **Fluid density**, **Shale density**, **Shale neutron**, **NPHI matrix**, **GR clean**, **GR shale** and **Temperature gradient**. For a row:
 
 - check the box on the left to vary that parameter (the other controls stay disabled until you do);
 - **Kind** is **Triangular** (Low, Mid and High), **Normal** (Mid is the mean offset, Sd the standard deviation; draws are truncated at three standard deviations) or **Uniform** (Low and High);
@@ -709,7 +712,7 @@ Edits are stored in the project at once and mark the session as changed, but the
 
 ### Export
 
-Choose the **Scope**: **Active well** or, with two or more wells, **All wells**. Use **Download CSV** to save the full results table, **Download Excel** to save a workbook with the results and a summary, or **Download LAS** to save the results as LAS. For **All wells**, the CSV has a `WELL` column, the workbook has a **Summary** sheet with the field total, a **Zones** sheet, and one results sheet per analysed well, and LAS asks for a folder and writes one file per well with its own header. The **Results Preview** title says what it shows, for example **Preview — showing 500 of 4,812 rows (well Alpha)**; the preview always shows the active well, and with **All wells** a note reads, for example, **Export contains 3 wells, 12,340 rows**. **Depth interval** is an explicit choice: **All depths**, or **Selected interval (1000–1019 ft)** using **Top MD** and **Bottom MD**. The choice applies to the preview and to every export (CSV, Excel and LAS, for one well or all wells), and is written in the provenance as **Depth interval**. The Excel **Summary** sheet still describes the whole run. A success banner reports the saved path.
+Choose the **Scope**: **Active well** or, with two or more wells, **All wells**. Use **Download CSV** to save the full results table, **Download Excel** to save a workbook with the results and a summary, or **Download LAS** to save the results as LAS. For **All wells**, the CSV has a `WELL` column, the workbook has a **Summary** sheet with the field total, a **Zones** sheet, and one results sheet per analysed well, and LAS asks for a folder and writes one file per well with its own header. The **Results Preview** title says what it shows, for example **Preview — showing 500 of 4,812 rows (well Alpha)**; the preview always shows the active well, and with **All wells** a note reads, for example, **Export contains 3 wells, 12,340 rows**. **Depth interval** is an explicit choice: **All depths**, or **Selected interval (1000–1019 ft)** using **Top MD** and **Bottom MD**. **Zone** fills these two with the depths of a formation of the active well and chooses the interval; with **All wells** the same depths apply to every well. The choice applies to the preview and to every export (CSV, Excel and LAS, for one well or all wells), and is written in the provenance as **Depth interval**. The Excel **Summary** sheet still describes the whole run. A success banner reports the saved path.
 
 With a Monte Carlo result, the workbook also gets an **Uncertainty** and a **Tornado** sheet (see [Visualization and Export](visualization-and-export.md#uncertainty-in-the-exports-v190)); CSV and LAS are unchanged.
 

@@ -64,6 +64,7 @@ class NotificationBanner(QFrame):
         self.message_label.setWordWrap(True)
         self._kind = None
         self._on_action = None
+        self._leaves = False
         self._action_text = ""
         self.action_btn = _ElidingButton()
         self.action_btn.setProperty("variant", "ghost")
@@ -135,9 +136,11 @@ class NotificationBanner(QFrame):
         self.button_row.hide()
 
     def show_message(self, kind: str, message: str, action_text: str = None, on_action=None,
-                     record: bool = True):
+                     record: bool = True, leaves: bool = False):
         """Show ``message``; with ``action_text`` and ``on_action`` also a ghost button.
-        ``record=False`` shows a message of the history again without adding it."""
+        ``record=False`` shows a message of the history again without adding it.
+        ``leaves=True``: a success card leaves by itself although it has an action, because
+        the action is only a shortcut."""
         if kind not in _KIND_ICONS:
             raise ValueError(f"banner kind {kind!r} not allowed (errors are modal)")
         self._kind = kind
@@ -166,7 +169,8 @@ class NotificationBanner(QFrame):
             self.button_row.setVisible(has_action or earlier > 0)
             self.message_scroll.verticalScrollBar().setValue(0)
             # Nothing is asked of the user after a success: the card leaves by itself.
-            if kind == "success" and not has_action:
+            self._leaves = kind == "success" and (leaves or not has_action)
+            if self._leaves:
                 self._leave_timer.start()
             else:
                 self._leave_timer.stop()
@@ -261,8 +265,7 @@ class NotificationBanner(QFrame):
         super().enterEvent(event)
 
     def _start_leaving(self):
-        if (self.card and self.isVisible() and self._kind == "success"
-                and self._on_action is None):
+        if self.card and self.isVisible() and self._leaves:
             self._leave_timer.start()
 
     def leaveEvent(self, event):

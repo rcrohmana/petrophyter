@@ -23,6 +23,7 @@ import pandas as pd
 from services.uncertainty_service import result_is_stale
 from modules.lrlc.provenance import lrlc_curve_descriptions
 from ..widgets.table_model import PandasTableModel
+from ..widgets.zone_combo import ZoneCombo, current_zone_spans
 from themes.icon_loader import get_icon
 from themes.helpers import set_status
 from services.export_service import (
@@ -170,6 +171,13 @@ class ExportTab(QWidget):
 
         filter_layout.addStretch()
         preview_layout.addLayout(interval_row)
+        zone_row = QHBoxLayout()               # a row of its own: the smallest window is narrow
+        zone_row.addWidget(QLabel("Zone:"))
+        self.zone_combo = ZoneCombo()
+        self.zone_combo.zone_chosen.connect(self._on_zone_chosen)
+        zone_row.addWidget(self.zone_combo)
+        zone_row.addStretch()
+        preview_layout.addLayout(zone_row)
         preview_layout.addLayout(filter_layout)
 
         # Model columns no run consumed (shown only while a well holds a model output)
@@ -260,11 +268,20 @@ class ExportTab(QWidget):
 
     def _on_interval_edited(self, _value=None):
         self._refresh_interval_item()
+        self.zone_combo.follow(self.top_md_spin.value(), self.bottom_md_spin.value())
         if self.interval_combo.currentIndex() == 1 and not self._interval_valid():
             self.interval_combo.setCurrentIndex(0)   # re-enters through the signal
             return
         if self.interval_combo.currentIndex() == 1:
             self._update_table_view()
+
+    def _on_zone_chosen(self, top: float, bottom: float):
+        """A zone is the "Selected interval"; "All depths" goes back to the whole log."""
+        self.interval_combo.setCurrentIndex(0)      # no half-changed interval in between
+        self.top_md_spin.setValue(top)
+        self.bottom_md_spin.setValue(bottom)
+        if self.zone_combo.currentIndex() > 0:
+            self.interval_combo.setCurrentIndex(1)
 
     def depth_range(self):
         """``(top, bottom)`` when "Selected interval" is chosen, else ``None`` (all depths)."""
@@ -519,6 +536,10 @@ class ExportTab(QWidget):
                 min_depth, max_depth, key == getattr(self, "_interval_key", None)):
             self.top_md_spin.setValue(min_depth)
             self.bottom_md_spin.setValue(max_depth)
+        if pd.notna(min_depth) and pd.notna(max_depth):
+            self.zone_combo.set_spans(
+                current_zone_spans(results, self.model.formation_tops), min_depth, max_depth)
+            self.zone_combo.follow(self.top_md_spin.value(), self.bottom_md_spin.value())
         self._interval_key = key
 
         # Update preview table
@@ -580,6 +601,7 @@ class ExportTab(QWidget):
         # Reset spinboxes to 0 so they get updated on next data load
         self.top_md_spin.setValue(0)
         self.bottom_md_spin.setValue(0)
+        self.zone_combo.set_spans([], 0.0, 0.0)
         self._interval_key = None
 
         # Clear table

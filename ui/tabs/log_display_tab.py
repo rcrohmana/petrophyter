@@ -21,11 +21,14 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 
 from ..widgets.plot_widget import CompositeLogPlot, CrossPlot
+from ..widgets.zone_combo import ZoneCombo, current_zone_spans, zone_spans
 from ..widgets.interactive_log import InteractiveLogPlot, HAS_PYQTGRAPH
 from themes.colors import get_plot_chrome, get_plot_color
 from themes.tokens import SPACING as SP
 from ui.widgets.section import SectionBox
 
+# Vertical scales of a log on the screen: 1 ft of paper per N ft of hole; None: the whole log.
+VERTICAL_SCALES = (("Fit well", None), ("1:200", 200), ("1:500", 500), ("1:1000", 1000))
 XPLOT_FOLLOW_MS = 150       # the crossplots redraw this long after the last depth change
 
 
@@ -60,8 +63,8 @@ class LogDisplayTab(QWidget):
         # =====================================================================
         # CONTROLS BAR
         # =====================================================================
-        # Two rows, so that all of it fits the smallest log window: what the log shows,
-        # then the HCPV track and the advanced options.
+        # Three rows, so that all of it fits the smallest log window: what the log shows,
+        # the zone and scale, then the HCPV track and the advanced options.
         controls_layout = QHBoxLayout()
         track_layout = QHBoxLayout()
 
@@ -120,6 +123,25 @@ class LogDisplayTab(QWidget):
 
         controls_layout.addStretch()
 
+        # Where to look: a zone, and the vertical scale on the screen
+        view_layout = QHBoxLayout()
+        view_layout.addWidget(QLabel("Zone:"))
+        self.zone_combo = ZoneCombo()
+        self.zone_combo.zone_chosen.connect(self._on_zone_chosen)
+        view_layout.addWidget(self.zone_combo)
+        view_layout.addSpacing(SP["sm"])
+        view_layout.addWidget(QLabel("Vertical scale:"))
+        self.scale_combo = QComboBox()
+        self.scale_combo.setPlaceholderText("Custom")
+        for text, ratio in VERTICAL_SCALES:
+            self.scale_combo.addItem(text, ratio)
+        self.scale_combo.setToolTip(
+            "Fit well shows the whole log. A ratio is approximate: it uses the size the "
+            "screen reports, and starts at the depth now at the top")
+        self.scale_combo.activated.connect(self._on_scale_chosen)
+        view_layout.addWidget(self.scale_combo)
+        view_layout.addStretch()
+
         # HCPV Display Options
         track_layout.addWidget(QLabel("HCPV:"))
 
@@ -152,6 +174,7 @@ class LogDisplayTab(QWidget):
         self.advanced_btn.toggled.connect(self._on_advanced_toggled)
         track_layout.addWidget(self.advanced_btn)
         layout.addLayout(controls_layout)
+        layout.addLayout(view_layout)
         layout.addLayout(track_layout)
         layout.addWidget(self.advanced_row)
         self._update_advanced_tip()
@@ -333,6 +356,7 @@ class LogDisplayTab(QWidget):
 
         if top >= bottom:
             return
+        self._depth_moved(top, bottom)
 
         # Update current viewer
         if self.plot_stack.currentIndex() == 0 and HAS_PYQTGRAPH:
@@ -361,6 +385,81 @@ class LogDisplayTab(QWidget):
         if self.crossplots_open():
             self._xplot_timer.start()
 
+    # ---- zone and vertical scale ----
+    def _depth_moved(self, top: float, bottom: float):
+        """The depths changed without the Zone or Vertical scale list: they show what fits."""
+        self.zone_combo.follow(top, bottom)
+        self.scale_combo.setCurrentIndex(0 if self.zone_combo.currentIndex() == 0 else -1)
+
+    def show_zone(self, zone: str) -> bool:
+        """Show the depths of ``zone`` of the active well; False when it has none here."""
+        found = self.zone_combo.span_of(zone)
+        if found is None:
+            return False
+        index, top, bottom = found
+        self.zone_combo.setCurrentIndex(index)
+        self._on_zone_chosen(top, bottom)
+        return True
+
+    def _on_zone_chosen(self, top: float, bottom: float):
+        whole = self.zone_combo.currentIndex() == 0
+        self.scale_combo.setCurrentIndex(0 if whole else -1)
+        self._go_to(top, bottom)
+
+    def _on_scale_chosen(self, index: int):
+        ratio = self.scale_combo.itemData(index)
+        low, high = self.top_spin.minimum(), self.top_spin.maximum()
+        if high <= low:
+            return
+        if not ratio:
+            self.zone_combo.setCurrentIndex(0)
+            self._go_to(low, high)
+            return
+        span = self._track_height_inches() * ratio / 12.0
+        # From the depth now at the top, moved up when the log ends before the screen does.
+        start = max(low, min(self.top_spin.value(), high - span))
+        self.zone_combo.set_custom()
+        self._go_to(start, start + span, exact=True)
+
+    def _track_height_inches(self) -> float:
+        """The height of the depth axis on the screen, by the size the screen reports."""
+        screen = self.screen()
+        dpi = screen.physicalDotsPerInchY() if screen is not None else 0.0
+        if not 40.0 <= dpi <= 400.0:            # a screen that reports no usable size
+            dpi = float(self.logicalDpiY())
+        if self.is_interactive_mode() and self.interactive_log.plot_widgets:
+            pixels = self.interactive_log.plot_widgets[0].getViewBox().height()
+        else:
+            axes = self.classic_log.figure.axes
+            share = axes[0].get_position().height if axes else 0.8
+            pixels = share * self.classic_log.canvas.height()
+        return max(float(pixels), 50.0) / dpi
+
+    def _go_to(self, top: float, bottom: float, exact: bool = False):
+        """Show ``top``-``bottom`` in the log. ``exact``: without the small margin, and past
+        the end of a log that is shorter, so that a scale is the scale."""
+        self._set_depth_boxes(top, bottom)
+        if self.is_interactive_mode():
+            self._updating_depth = True
+            try:
+                self.interactive_log.set_depth_range(top, bottom, padding=0 if exact else None)
+            finally:
+                self._updating_depth = False
+        elif self.model.results is not None:
+            self._update_classic_log()
+            axes = self.classic_log.figure.axes
+            if exact and axes:
+                self._classic_drawing = True
+                try:
+                    axes[0].set_ylim(bottom, top)
+                    self.classic_log.canvas.draw_idle()
+                finally:
+                    self._classic_drawing = False
+            self._apply_zone_shading()      # the redraw cleared the bands
+        shown = self.top_spin.value(), self.bottom_spin.value()
+        self._sync_crossplot(*shown)
+        self.depth_selection_changed.emit(*shown)
+
     def _set_depth_boxes(self, top: float, bottom: float):
         """Show ``top``-``bottom`` in the depth boxes without re-plotting the log."""
         self._updating_depth = True
@@ -376,6 +475,7 @@ class LogDisplayTab(QWidget):
             return
 
         self._set_depth_boxes(top, bottom)
+        self._depth_moved(top, bottom)
         self._sync_crossplot(top, bottom)
 
         self.depth_selection_changed.emit(top, bottom)
@@ -386,6 +486,7 @@ class LogDisplayTab(QWidget):
             return
 
         self._set_depth_boxes(top, bottom)
+        self._depth_moved(top, bottom)
         self._sync_crossplot(top, bottom)
 
         self.depth_selection_changed.emit(top, bottom)
@@ -399,6 +500,7 @@ class LogDisplayTab(QWidget):
             return
         self._set_depth_boxes(lo, hi)
         top, bottom = self.top_spin.value(), self.bottom_spin.value()
+        self._depth_moved(top, bottom)
         self._sync_crossplot(top, bottom)
         self.depth_selection_changed.emit(top, bottom)
 
@@ -430,6 +532,8 @@ class LogDisplayTab(QWidget):
         self.show_tops_check.setToolTip(
             "Overlay the formation tops on the log" if has_tops
             else "No formation tops are loaded for this well")
+
+        self.scale_combo.setEnabled(results is not None)
 
         self.show_hcpv_check.setEnabled(has_hcpv)
         self.show_hcpv_check.setToolTip(
@@ -534,24 +638,8 @@ class LogDisplayTab(QWidget):
 
     # ---- zone shading ----
     def _zone_spans(self) -> list:
-        """[(zone, top, bottom)] from the results' ZONE column, else the well's tops."""
-        results = self.model.results
-        spans = []
-        if (results is not None and "ZONE" in results.columns
-                and "DEPTH" in results.columns):
-            zone = results["ZONE"]
-            depth = results["DEPTH"]
-            for name in zone.dropna().astype(str).unique():
-                if not name.strip():
-                    continue
-                d = depth[zone.astype(str) == name].dropna()
-                if len(d):
-                    spans.append((name, float(d.min()), float(d.max())))
-        if not spans:
-            tops = self.model.formation_tops
-            for fm in getattr(tops, "formations", None) or []:
-                spans.append((fm.name, float(fm.top_depth), float(fm.bottom_depth)))
-        return sorted(spans, key=lambda s: s[1])
+        """[(zone, top, bottom)] of the active well."""
+        return zone_spans(self.model.results, self.model.formation_tops)
 
     def _clear_zone_items(self):
         plots = getattr(self.interactive_log, "plot_widgets", None) or []
@@ -743,6 +831,10 @@ class LogDisplayTab(QWidget):
             self.xplot_top_spin.setValue(depth_min)
             self.xplot_bottom_spin.setValue(depth_max)
             self._updating_depth = False
+            self.zone_combo.set_spans(
+                current_zone_spans(results, self.model.formation_tops), depth_min, depth_max)
+            self.zone_combo.setCurrentIndex(0)
+            self.scale_combo.setCurrentIndex(0)
 
         # Update current plot engine
         self._refresh_control_states()
@@ -869,6 +961,9 @@ class LogDisplayTab(QWidget):
         # Nothing of the old well is redrawn later or remembered
         self._xplot_timer.stop()            # setting the boxes above may have started it
         self._clear_zone_items()
+        self.zone_combo.set_spans([], 0.0, 0.0)
+        self.zone_combo.setCurrentIndex(0)
+        self.scale_combo.setCurrentIndex(0)
 
         # Show placeholder
         self.placeholder.setVisible(True)

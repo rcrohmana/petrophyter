@@ -22,6 +22,7 @@ import pandas as pd
 from ..widgets.info_strip import InfoStrip
 from ..widgets.plot_widget import HistogramPlot
 from ..widgets.table_model import PandasTableModel
+from ..widgets.zone_combo import ZoneCombo, current_zone_spans
 from ..widgets import track_specs as ts
 from ui.widgets.section import SectionBox
 from ui.widgets.tables import style_table
@@ -77,6 +78,13 @@ class PetrophysicsTab(QWidget):
         results_layout = QVBoxLayout(results_group)
 
         # Filter controls
+        zone_row = QHBoxLayout()               # a row of its own: the smallest window is narrow
+        zone_row.addWidget(QLabel("Zone:"))
+        self.zone_combo = ZoneCombo()
+        self.zone_combo.zone_chosen.connect(self._on_zone_chosen)
+        zone_row.addWidget(self.zone_combo)
+        zone_row.addStretch()
+        results_layout.addLayout(zone_row)
         filter_layout = QHBoxLayout()
         filter_layout.addWidget(QLabel("Top MD:"))
         self.top_md_spin = QDoubleSpinBox()
@@ -91,6 +99,9 @@ class PetrophysicsTab(QWidget):
         self.bottom_md_spin.setDecimals(1)
         self.bottom_md_spin.setSuffix(" ft")
         filter_layout.addWidget(self.bottom_md_spin)
+        for spin in (self.top_md_spin, self.bottom_md_spin):
+            spin.valueChanged.connect(lambda _v: self.zone_combo.follow(
+                self.top_md_spin.value(), self.bottom_md_spin.value()))
 
         self.update_table_btn = QPushButton("Update View")
         self.update_table_btn.clicked.connect(self._update_table_view)
@@ -212,6 +223,10 @@ class PetrophysicsTab(QWidget):
                     min_depth, max_depth, key == getattr(self, "_interval_key", None)):
                 self.top_md_spin.setValue(min_depth)
                 self.bottom_md_spin.setValue(max_depth)
+            if pd.notna(min_depth) and pd.notna(max_depth):
+                self.zone_combo.set_spans(
+                    current_zone_spans(results, self.model.formation_tops), min_depth, max_depth)
+                self.zone_combo.follow(self.top_md_spin.value(), self.bottom_md_spin.value())
             self._interval_key = key
 
         # Update results table
@@ -370,11 +385,17 @@ class PetrophysicsTab(QWidget):
             self.placeholder.setVisible(True)
             self.placeholder.setText("No displayable columns found in results")
 
+    def _on_zone_chosen(self, top: float, bottom: float):
+        self.top_md_spin.setValue(top)
+        self.bottom_md_spin.setValue(bottom)
+        self._update_table_view()
+
     def reset_ui(self):
         """Reset UI to fresh state for New Project."""
         # Reset spinboxes to 0 so they get updated on next data load
         self.top_md_spin.setValue(0)
         self.bottom_md_spin.setValue(0)
+        self.zone_combo.set_spans([], 0.0, 0.0)
         self._interval_key = None
 
         # Reset metric cards
