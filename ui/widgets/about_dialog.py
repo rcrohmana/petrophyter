@@ -97,7 +97,13 @@ class AboutDialog(QDialog):
         history_group = self._create_info_section("History & Development")
         history_text = (
             "<p style='margin-bottom: 8px;'><b>Version History:</b></p>"
-            f"<p style='margin: 0 0 8px 0;'><b>v{APP_VERSION_DISPLAY} - Current Release</b></p>"
+            f"<p style='margin: 0 0 8px 0;'><b>v{APP_VERSION_DISPLAY} - Current Version</b></p>"
+            "<ul style='margin: 0 0 10px 20px; padding: 0;'>"
+            "<li>Log Display keeps its depths when curves, zones or the plot engine change</li>"
+            "<li>A zone is exported for the active well only</li>"
+            "<li>The docked Parameters window has room for long well names</li>"
+            "</ul>"
+            "<p style='margin: 0 0 8px 0;'><b>v2.3.4 (Build 20270101)</b></p>"
             "<ul style='margin: 0 0 10px 20px; padding: 0;'>"
             "<li>A depth scroll bar in Log Display; the wheel and the keys move along the well</li>"
             "<li>Core plugs in the Classic log, which is no longer drawn upside down</li>"

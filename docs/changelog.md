@@ -2,7 +2,9 @@
 
 # Version History
 
-## Unreleased
+## v2.3.5 (Build 20270101)
+
+In the source code only: there is no installer for this version. The latest installer is v2.3.4.
 
 Fixes in Log Display, the docked Parameters window, Export and the tools in steps. No calculation and no session format
 changes.
