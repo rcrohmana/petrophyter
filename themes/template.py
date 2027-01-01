@@ -99,6 +99,12 @@ QMdiArea QTabBar { border-bottom: 1px solid $border; }
 /* Opens a tool; continues the line under the tab bar */
 QToolButton#OpenToolButton { border-bottom: 1px solid $border; border-radius: 0; padding: 0 $space_sm; }
 QToolButton#OpenToolButton::menu-indicator { image: none; width: 0; }
+/* Tabs or windows: the one in use stays pressed. */
+QToolButton#ViewButton:checked { background-color: $bg_pressed; color: $text_primary; }
+QToolButton#LayoutsButton { padding-right: 20px; }
+QToolButton#LayoutsButton::menu-indicator { image: url($qss_icons/chevron-down.svg);
+    width: 12px; height: 12px; subcontrol-origin: padding;
+    subcontrol-position: center right; right: 4px; }
 /* The arrow of a button with a menu beside its command (Open LAS File(s)) */
 QToolButton::menu-button { border: none; width: 16px; }
 QToolButton::menu-button:hover { background-color: $bg_pressed; }
@@ -171,6 +177,9 @@ QSplitter::handle:hover { background-color: $border_strong; }
 QSplitter#MainSplitter::handle { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $bg_base, stop:0.4 $bg_base, stop:0.401 $border_strong, stop:0.6 $border_strong, stop:0.601 $bg_base, stop:1 $bg_base); }
 QSplitter#MainSplitter::handle:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $bg_base, stop:0.4 $bg_base, stop:0.401 $accent, stop:0.6 $accent, stop:0.601 $bg_base, stop:1 $bg_base); }
 QSplitter#MainSplitter::handle:pressed { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $bg_base, stop:0.4 $bg_base, stop:0.401 $accent, stop:0.6 $accent, stop:0.601 $bg_base, stop:1 $bg_base); }
+/* Between the workspace and the docked Parameters window: the same line. */
+QMainWindow::separator { width: 5px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $bg_base, stop:0.4 $bg_base, stop:0.401 $border_strong, stop:0.6 $border_strong, stop:0.601 $bg_base, stop:1 $bg_base); }
+QMainWindow::separator:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $bg_base, stop:0.4 $bg_base, stop:0.401 $accent, stop:0.6 $accent, stop:0.601 $bg_base, stop:1 $bg_base); }
 QProgressBar { background-color: $bg_sunken; border: none; border-radius: 3px;
                max-height: 6px; text-align: center; }
 QProgressBar::chunk { background-color: $accent; border-radius: 3px; }
@@ -221,7 +230,15 @@ QLabel#StatusDot { min-width: 8px; max-width: 8px; min-height: 8px; max-height: 
                    border-radius: 4px; background-color: $text_muted; }
 QLabel#StatusDot[kind="ok"] { background-color: $success; }
 QLabel#StatusDot[kind="warn"] { background-color: $warning; }
-QDialog#ParametersWindow { background-color: $bg_base; }
+QDockWidget { color: $text_primary; font-weight: 600; icon-size: 14px;
+    titlebar-close-icon: url($qss_icons/x.svg);
+    titlebar-normal-icon: url($qss_icons/app-window.svg); }
+QDockWidget::title { background-color: $bg_sunken; border-bottom: 1px solid $border;
+    text-align: left; padding: 6px 0 6px $space_md; }
+QDockWidget::close-button, QDockWidget::float-button { background: transparent; border: none;
+    border-radius: $radius; padding: 2px; }
+QDockWidget::close-button:hover, QDockWidget::float-button:hover { background-color: $bg_hover; }
+QWidget#ParamsBody { background-color: $bg_base; }
 QListWidget#ParamsPageList { background: transparent; border: none; padding: 4px 0; }
 QListWidget#ParamsPageList::item { height: 26px; padding-left: 12px; border: none;
     border-left: 2px solid transparent; color: $text_primary; }

@@ -2,6 +2,23 @@
 
 # Version History
 
+## Unreleased
+
+Parameters, plots and results side by side on one screen, and two more tools that show the order of their work. No
+calculation and no session format changes.
+
+- **Parameters window**: it now stands beside the workspace, so a log or a crossplot stays in view while a value is
+  changed. Drag it out, or use **View → Dock Parameters Window**, to have it as a window of its own, for example on a
+  second screen. Its place and size are remembered. Where it is narrow, a list box replaces the list of pages.
+- **Layouts**, on the toolbar and in the **Window** menu: **QC and Prep**, **Standard Evaluation**, **Calibration and
+  Diagnostics** and **Specialized Study** open the tools of that work side by side. The tools they close keep what they
+  show.
+- Two toolbar buttons switch between tabs and windows.
+- Windows placed by a layout or by **Tile** follow the size of the workspace until you move one.
+- **Rock Typing** and **Machine Learning** are in four numbered steps, with a line that says what to do next, like
+  Saturation-Height and the LRLC Workbench.
+- The **Colour** column of the rock type definitions was empty; it shows the colour of each rock type.
+
 ## v2.3.2 (Build 20261231)
 
 In the source code only: there is no installer for this version. The latest installer is v2.3.1.

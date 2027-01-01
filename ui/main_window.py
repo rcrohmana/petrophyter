@@ -53,7 +53,9 @@ from .widgets.about_dialog import AboutDialog
 from .widgets.notification_banner import NotificationBanner
 from .widgets.status_chip import StatusChip
 from .parameters_window import PAGES, ParametersWindow
-from .workspace import TOOL_GROUPS, TOOLS, VIEW_TABBED, VIEW_WINDOWS, Workspace
+from .workspace import (
+    PRESET_BY_ID, PRESETS, TOOL_GROUPS, TOOLS, VIEW_TABBED, VIEW_WINDOWS, Workspace,
+)
 from .start_page import StartPage
 from .recent_files import add_recent, clear_recent, remove_recent
 from .rendering import AUTO, GPU, SOFTWARE, rendering
@@ -123,6 +125,9 @@ def _failure_message(generic: str, detail=None) -> str:
     """Build a concise user-facing failure message with optional detail."""
     safe_detail = _sanitize_error_detail(detail)
     return f"{generic}:\n{safe_detail}" if safe_detail else generic
+
+
+WIDE_TOOLBAR = 1360      # window width from which the Layouts button shows its name
 
 
 class _PrimaryToolButton(QToolButton):
@@ -290,6 +295,10 @@ class MainWindow(QMainWindow):
         self.data_browser.set_actions(self.actions_)
         self.data_browser.action_requested.connect(self._on_browser_action)
         self.params_window = ParametersWindow(self.model, self)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.params_window)
+        self.params_window.hide()
+        self.params_window.topLevelChanged.connect(
+            lambda floating: self.actions_["params_docked"].setChecked(not floating))
 
         # =====================================================================
         # MAIN CONTENT (TABS)
@@ -696,7 +705,10 @@ class MainWindow(QMainWindow):
         )
         settings.remove("ui/activeTab")  # an index saved by v2.0.0 and older
         settings.setValue("ui/workspaceLayout", json.dumps(self.workspace.layout_state()))
-        settings.setValue("ui/paramsWindowGeometry", self.params_window.saveGeometry())
+        settings.setValue("ui/paramsFloating", self.params_window.isFloating())
+        settings.setValue("ui/paramsDockWidth", self.params_window.docked_width())
+        if self.params_window.floating_geometry() is not None:
+            settings.setValue("ui/paramsWindowGeometry", self.params_window.floating_geometry())
         self.params_window.close()
         super().closeEvent(event)
 
@@ -755,15 +767,12 @@ class MainWindow(QMainWindow):
         visible = settings.value("ui/dataBrowserVisible", True, type=bool)
         self.data_browser.setVisible(visible)
         self.actions_["toggle_browser"].setChecked(visible)
-        pw_geometry = settings.value("ui/paramsWindowGeometry")
-        if pw_geometry is not None:
-            self.params_window.restoreGeometry(pw_geometry)
-            # Once: a size kept from before the Cutoffs page grew is raised to the height
-            # that shows that page whole. After that the user's size is kept as it is.
-            if not settings.value("ui/paramsWindowTall", False, type=bool):
-                pw = self.params_window
-                pw.resize(pw.width(), max(pw.height(), METRICS["params_window_height"]))
-        settings.setValue("ui/paramsWindowTall", True)
+        # The Parameters window comes back docked or floating, as it was, but closed.
+        self.params_window.restore_place(
+            settings.value("ui/paramsFloating", False, type=bool),
+            settings.value("ui/paramsWindowGeometry"),
+            settings.value("ui/paramsDockWidth", 0, type=int))
+        self.params_window.hide()
         # The windows come back as they were left; the first time, Data QC is the open tool.
         try:
             layout = json.loads(settings.value("ui/workspaceLayout", "", type=str) or "null")
@@ -833,10 +842,32 @@ class MainWindow(QMainWindow):
         self.actions_["window_subwindows"].setChecked(ws.view() == VIEW_WINDOWS)
         for key in ("window_tabbed", "window_subwindows"):
             self.actions_[key].setEnabled(windows)
+        for preset in PRESETS:
+            self.actions_[f"layout_{preset.id}"].setEnabled(windows)
+        self.layouts_button.setEnabled(windows)
         for key in ("window_tile", "window_cascade"):
             self.actions_[key].setEnabled(ws.can_arrange())
         self.actions_["window_close"].setEnabled(windows and ws.current() is not None)
         self.actions_["window_close_all"].setEnabled(windows and bool(ws.open_ids()))
+
+    def _apply_preset(self, preset_id: str):
+        """Window > Layouts. Two tools side by side come before the Data Browser: where they
+        fit only without it, it is hidden, and the status bar says how to get it back."""
+        ws = self.workspace
+        need = ws.preset_width(preset_id)
+        browser = (self.data_browser.width() + self.main_splitter.handleWidth()
+                   if not self.data_browser.isHidden() else 0)
+        have = ws.arrange_width()
+        hidden = bool(browser) and have < need <= have + browser
+        if hidden:
+            self.actions_["toggle_browser"].setChecked(False)
+            self._toggle_browser(False)
+            self.main_splitter.refresh()         # the workspace takes the room now
+        if ws.apply_preset(preset_id):
+            title = PRESET_BY_ID[preset_id].title
+            self.statusBar.showMessage(
+                f"Layout: {title}." + (" The Data Browser is hidden to make room; Ctrl+B shows it."
+                                       if hidden else ""))
 
     def _fill_window_list(self):
         """The open tools at the end of the Window menu; the open one is ticked."""
@@ -990,6 +1021,11 @@ class MainWindow(QMainWindow):
             view_group.addAction(self.actions_[key])
         act("window_tile", "Tile", "layout-grid", None, lambda: self.workspace.tile())
         act("window_cascade", "Cascade", "copy", None, lambda: self.workspace.cascade())
+        for preset in PRESETS:
+            act(f"layout_{preset.id}", preset.title, preset.icon, None,
+                lambda _=False, i=preset.id: self._apply_preset(i))
+            self.actions_[f"layout_{preset.id}"].setStatusTip(preset.tip)
+            self.actions_[f"layout_{preset.id}"].setToolTip(preset.tip)
         act("window_close", "Close", "x", "Ctrl+W", self._close_current_tool)
         act("window_close_all", "Close All", "circle-x", None,
             lambda: self.workspace.close_all())
@@ -999,6 +1035,11 @@ class MainWindow(QMainWindow):
         # The window always opens on its first page; a menu item of one page opens that page.
         act("params_window", "Parameters Window", "sliders-horizontal", "Ctrl+P",
             self._show_params_window)
+        act("params_docked", "Dock Parameters Window", "panel-right", None,
+            self._dock_params_window, checkable=True)
+        self.actions_["params_docked"].setChecked(True)
+        self.actions_["params_docked"].setStatusTip(
+            "Beside the workspace, or as a window of its own")
         for key in ("run_analysis", "run_all", "toggle_browser", "params_window", "lrlc_workbench"):
             self.actions_[key].setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
         self.actions_["page_core"].setEnabled(False)
@@ -1062,6 +1103,7 @@ class MainWindow(QMainWindow):
 
         view = bar.addMenu("&View")
         view.addAction(self.actions_["toggle_browser"])
+        view.addAction(self.actions_["params_docked"])
         self._menus["view"] = view
         self._menus["view_theme_sep"] = view.addSeparator()
         window_menu = bar.addMenu("&Window")
@@ -1070,6 +1112,15 @@ class MainWindow(QMainWindow):
                     "window_cascade", None, "window_close", "window_close_all"):
             (window_menu.addSeparator() if key is None
              else window_menu.addAction(self.actions_[key]))
+        layouts = QMenu("Layouts", window_menu)
+        window_menu.insertMenu(self.actions_["window_tile"], layouts)
+        self._menus["layouts"] = layouts
+        self._action_icons["layouts_menu"] = "layout-grid"
+        self.actions_["layouts_menu"] = layouts.menuAction()
+        layouts.menuAction().setIcon(get_icon("layout-grid"))
+        for preset in PRESETS:
+            layouts.addAction(self.actions_[f"layout_{preset.id}"])
+        layouts.setToolTipsVisible(True)
         self._window_list_sep = window_menu.addSeparator()
         self._window_list_actions = []
         window_menu.aboutToShow.connect(self._fill_window_list)
@@ -1168,15 +1219,48 @@ class MainWindow(QMainWindow):
             self.well_selector.well_selected.connect(self._on_well_selected)
             self._well_selector_action = toolbar.addWidget(self.well_selector)
             self._well_selector_action.setVisible(False)
+        # How the tools are laid out: tabs or windows, and the layouts of common work.
+        self.view_buttons = []
+        for key in ("window_tabbed", "window_subwindows"):
+            button = QToolButton()
+            button.setDefaultAction(self.actions_[key])
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            button.setAccessibleName(self.actions_[key].text())
+            button.setObjectName("ViewButton")
+            toolbar.addWidget(button)
+            self.view_buttons.append(button)
+        self.layouts_button = QToolButton()
+        self.layouts_button.setObjectName("LayoutsButton")
+        self.layouts_button.setText("Layouts")
+        self.layouts_button.setToolTip("Layouts: arrange the tools for a kind of work")
+        self.layouts_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.layouts_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.layouts_button.setMenu(self._menus["layouts"])
+        self._refresh_layouts_icon()
+        toolbar.addWidget(self.layouts_button)
+        # Last, so it is the first to go where the toolbar is too narrow for everything.
         self.well_indicator = _WellIndicator()
         toolbar.addWidget(self.well_indicator)
         self.addToolBar(toolbar)
         self.main_toolbar = toolbar
 
+    def resizeEvent(self, event):                        # noqa: N802 (Qt name)
+        super().resizeEvent(event)
+        button = getattr(self, "layouts_button", None)
+        if button is not None:              # its name where the toolbar has room for it
+            button.setToolButtonStyle(
+                Qt.ToolButtonStyle.ToolButtonTextBesideIcon if self.width() >= WIDE_TOOLBAR
+                else Qt.ToolButtonStyle.ToolButtonIconOnly)
+
+    def _refresh_layouts_icon(self):
+        from themes.icon_loader import get_icon
+
+        self.layouts_button.setIcon(get_icon("layout-grid"))
+
     def _params_note(self, message: str, kind: str = "warning"):
         """A note about an action of the Parameters window: shown in that window while it is
-        open (the main window's banner would be behind it), else on the main banner."""
-        if self.params_window.isVisible():
+        open, where the user looks, else on the main banner."""
+        if not self.params_window.isHidden():
             self.params_window.show_note(kind, message)
         else:
             self.show_banner(kind, message)
@@ -1198,11 +1282,19 @@ class MainWindow(QMainWindow):
         """Open the Parameters window on its first page. One that is already open only comes
         to the front: the page being worked on stays."""
         window = self.params_window
-        if window.isVisible():
-            window.raise_()
-            window.activateWindow()
-        else:
+        if window.isHidden():
             window.open_page("scope")
+        else:
+            window.bring_to_front()
+
+    def _dock_params_window(self, docked: bool):
+        """View > Dock Parameters Window. It opens when it was closed, so the choice is seen."""
+        window = self.params_window
+        window.setFloating(not docked)
+        if window.isHidden():
+            window.open_page("scope")
+        else:
+            window.bring_to_front()
 
     def _place_banner(self):
         """Put the note card at the bottom of the Data Browser, as wide as that panel. With
@@ -1512,6 +1604,7 @@ class MainWindow(QMainWindow):
     def _handle_theme_change(self, theme: str):
         """Refresh widgets when theme changes."""
         self._refresh_action_icons()
+        self._refresh_layouts_icon()
         self.workspace.refresh_theme()
         self.start_page.refresh_theme()
         self.data_browser.refresh_theme()
@@ -2800,6 +2893,8 @@ class MainWindow(QMainWindow):
     def show_ml(self, task=None, well_key=None):
         """Select the Machine Learning tab (on a task, and with one well ticked)."""
         self.workspace.open("ml")
+        if task or well_key:
+            self.ml_tab.go_to_step(0)        # a task or a well is chosen on the first step
         if task in ("impute", "perm", "rocktype", "property"):
             self.ml_tab.set_task(task)
         if well_key:
@@ -2807,6 +2902,7 @@ class MainWindow(QMainWindow):
 
     def _retrain_ml_from_banner(self):
         self.show_ml()
+        self.ml_tab.go_to_step(2)            # the models and Retrain all
         self.ml_tab.retrain_all()
 
     def _on_ml_busy_changed(self, busy: bool):

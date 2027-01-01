@@ -85,7 +85,9 @@ METRICS = {
     "panel_max_width": 480,
     "params_window_width": 640,  # Parameters window (spec §2.5)
     "params_window_height": 680,     # the Cutoffs page is seen whole
-    "params_window_min_width": 560,
+    "params_dock_width": 400,        # docked beside the workspace
+    "params_dock_min_width": 380,
+    "params_window_min_width": 560,  # from this width on it shows its page list
     "params_window_min_height": 420,
     "params_page_list_width": 180,
     # QMenu geometry (F9): text starts menu_icon_column px from the menu edge

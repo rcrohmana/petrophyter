@@ -2,7 +2,7 @@
 Rock Typing Tab for Petrophyter PyQt
 Fit rock-type definitions from core (FZI clustering or Winland R35), review them, apply them to
 the project. The fit runs on a worker thread and only proposes; Apply is the single write
-(P1 rock-typing spec, section 7.1).
+(P1 rock-typing spec, section 7.1). The work is shown as four numbered steps (design.md 4.20).
 """
 
 import copy
@@ -11,7 +11,7 @@ import logging
 import numpy as np
 import pandas as pd
 from PyQt6.QtCore import QEvent, Qt, QThreadPool, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont
+from PyQt6.QtGui import QColor, QFont
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -23,7 +23,6 @@ from PyQt6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
-    QSizePolicy,
     QSpinBox,
     QStackedWidget,
     QTableView,
@@ -40,6 +39,7 @@ from themes.colors import get_plot_color, get_rock_type_color
 from themes.helpers import set_status
 from ..widgets.plot_widget import PlotWidget
 from ..widgets.reason_line import ReasonLine
+from ..widgets.step_tabs import GuidedSteps, at_step, column, step_page
 from ..widgets.table_model import PandasTableModel
 from ui.widgets.fold_section import FoldSection
 from ui.widgets.section import SectionBox, section_label
@@ -54,6 +54,7 @@ SCOPES = (("project", "Project pooled"), ("well", "Per well"), ("zone", "Per zon
 FIT_ONLY = set(svc.FIT_SETTING_KEYS)
 ISO_R35_UM = (0.1, 0.5, 2.0, 10.0)
 MAX_LOG_POINTS = 2000
+NO_PAY = "Run the analysis with rock typing on to see the pay of each rock type."
 WELL_SCOPE_NOTE = "Rock type IDs are not comparable between wells."
 DEF_COLUMNS = ("RT", "Samples", "Centre (log10)", "FZI (um)", "Lower", "Upper", "k RMSE (log10)",
                "Colour")
@@ -64,8 +65,8 @@ PAY_COLUMNS = (("rt", "RT"), ("samples", "Samples"), ("gross_sand", "Gross sand"
                ("fzi", "FZI"), ("pct_core", "% core"))
 
 
-CONTROLS_MIN_WIDTH = 300
-CONTROLS_MAX_WIDTH = 340
+# The steps of the work, in order (the pages of ``RockTypingTab.steps``).
+STEP_CORE, STEP_FIT, STEP_REVIEW, STEP_PAY = range(4)
 PLOT_MIN_HEIGHT = 460
 FIT_TIP = ("Least-squares log10 RQI vs log10 phi_z per rock type. Slope near 1 and high R\u00b2 "
            "mean one hydraulic unit; diagnostic only, the representative FZI is the geometric mean.")
@@ -103,8 +104,11 @@ def _fmt(value, digits=3) -> str:
     return "" if not np.isfinite(v) else f"{v:.{digits}f}"
 
 
-class RockTypingTab(QWidget):
-    """Rock Typing tab: controls on the left, plots and tables on the right."""
+class RockTypingTab(GuidedSteps, QWidget):
+    """Rock Typing tab: four numbered steps, each with what is set on the left and what it gives
+    on the right. The plots belong to the fit and to its review, so those two steps share them."""
+
+    STEP_TITLES = ("Core and setup", "Fit", "Review and apply", "Pay by rock type")
 
     fit_finished = pyqtSignal()      # a Fit ended (completed, refused or cancelled)
     run_all_requested = pyqtSignal()  # "Run All Wells" in the next-step guidance
@@ -129,6 +133,8 @@ class RockTypingTab(QWidget):
         self._plot_ctx = None
         self._plot_done = {}
         self._batch_running = False
+        self._has_core = False           # there are core rows a fit can use
+        self._outdated = False           # the definitions on show no longer match the core data
         self._setup_ui()
         self.update_display()
         # The next-step line follows runs, stale flags and the active well. It only sets a
@@ -148,12 +154,12 @@ class RockTypingTab(QWidget):
         self.page_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.page_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.page = QWidget()
-        root = QHBoxLayout(self.page)
-        root.addWidget(self._build_controls(), 0, Qt.AlignmentFlag.AlignTop)
-
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
+        root = QVBoxLayout(self.page)
+        self._plot_slots = {}            # step -> the layout its plots are in while it is open
+        self._build_plots()
+        self._build_steps(self._build_core_step, self._build_fit_step,
+                          self._build_review_step, self._build_pay_step)
+        root.addWidget(self.guide)
         self.stale_banner = QLabel("")
         self.stale_banner.setWordWrap(True)
         set_status(self.stale_banner, "warning")
@@ -161,106 +167,22 @@ class RockTypingTab(QWidget):
         self.scope_note = QLabel(WELL_SCOPE_NOTE)
         set_status(self.scope_note, "muted")
         self.scope_note.setVisible(False)
-        rl.addWidget(self.stale_banner)
-        rl.addWidget(self.scope_note)
-
-        self.stack = QStackedWidget()
-        self.placeholder = QLabel("")
-        self.placeholder.setObjectName("PlaceholderLabel")
-        self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.placeholder.setWordWrap(True)
-        # The reason nothing is shown, and the link to where it is fixed, centred together.
-        self.load_core_link = QPushButton("Open Core Data…")
-        self.load_core_link.setProperty("variant", "link")
-        self.load_core_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.load_core_link.clicked.connect(
-            lambda: self.navigate_requested.emit("action.open_core"))
-        empty_page = QWidget()
-        empty_layout = QVBoxLayout(empty_page)
-        empty_layout.addStretch(1)
-        empty_layout.addWidget(self.placeholder)
-        empty_layout.addWidget(self.load_core_link, 0, Qt.AlignmentFlag.AlignHCenter)
-        empty_layout.addStretch(1)
-        self.stack.addWidget(empty_page)
-        self.stack.addWidget(self._build_content())
-        rl.addWidget(self.stack, 1)
-        root.addWidget(right, 1, Qt.AlignmentFlag.AlignTop)
+        root.addWidget(self.stale_banner)
+        root.addWidget(self.scope_note)
+        root.addWidget(self.steps)
+        root.addStretch(1)
         self.page_scroll.setWidget(self.page)
         outer.addWidget(self.page_scroll)
+        self._connect_ui()
 
-    def _build_controls(self) -> QWidget:
-        panel = QWidget()
-        panel.setMinimumWidth(CONTROLS_MIN_WIDTH)
-        panel.setMaximumWidth(CONTROLS_MAX_WIDTH)
-        v = QVBoxLayout(panel)
-        v.setContentsMargins(0, 0, 0, 0)
-
-        def section(text):
-            v.addWidget(section_label(text))
-
-        section("Fit")
-        form = QGridLayout()
-        form.addWidget(QLabel("Method"), 0, 0)
-        self.method_combo = QComboBox()
-        for key, text in METHODS:
-            self.method_combo.addItem(text, key)
-        form.addWidget(self.method_combo, 0, 1)
-        form.addWidget(QLabel("Fit scope"), 1, 0)
-        self.scope_combo = QComboBox()
-        for key, text in SCOPES:
-            self.scope_combo.addItem(text, key)
-        form.addWidget(self.scope_combo, 1, 1)
-        form.addWidget(QLabel("Rock types"), 2, 0)
-        self.n_rt_spin = QSpinBox()
-        self.n_rt_spin.setRange(2, 10)
-        self.n_rt_spin.setValue(svc.DEFAULT_N_RT)
-        form.addWidget(self.n_rt_spin, 2, 1)
-        self.suggested_label = QLabel("Suggested: -")
-        set_status(self.suggested_label, "muted")
-        form.addWidget(self.suggested_label, 3, 1)
-        v.addLayout(form)
-
-        row = QHBoxLayout()
-        self.fit_button = QPushButton("Fit")
-        self.cancel_button = QPushButton("Cancel")
-        self.cancel_button.setEnabled(False)
-        row.addWidget(self.fit_button)
-        row.addWidget(self.cancel_button)
-        v.addLayout(row)
-        self.progress = QProgressBar()
-        self.progress.setTextVisible(False)
-        self.progress.setFixedHeight(6)
-        self.progress.setRange(0, 100)
-        self.progress.setVisible(False)
-        v.addWidget(self.progress)
-        self.apply_button = QPushButton("Apply to project")
-        self.apply_button.setEnabled(False)
-        v.addWidget(self.apply_button)
-        self.apply_reason = ReasonLine()
-        v.addWidget(self.apply_reason)
-        self.status_label = QLabel("")
-        self.status_label.setWordWrap(True)
-        self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        set_status(self.status_label, "muted")
-        v.addWidget(self.status_label)
-
-        section("Analysis")
-        self.enable_check = QCheckBox("Enable rock typing in the analysis")
-        self.enable_check.setToolTip(
-            "Adds ROCK_TYPE, RQI, FZI and related columns to the results. Needs applied "
-            "definitions.")
-        v.addWidget(self.enable_check)
-        self.enable_hint = QLabel("")
-        self.enable_hint.setWordWrap(True)
-        set_status(self.enable_hint, "warning")
-        self.enable_hint.setVisible(False)
-        v.addWidget(self.enable_hint)
-        self.run_all_button = QPushButton("Run All Wells")
-        self.run_all_button.setToolTip("Run the analysis for every well with the rock types on.")
-        self.run_all_button.setVisible(False)
-        self.run_all_button.clicked.connect(self.run_all_requested.emit)
-        v.addWidget(self.run_all_button)
-
+    # ---- step 1: the core rows a fit can use, and what decides that
+    def _build_core_step(self) -> QWidget:
+        panel, v = column(narrow=True)
+        v.addWidget(section_label("Core"))
+        self.core_label = QLabel("")
+        self.core_label.setWordWrap(True)
+        set_status(self.core_label, "muted")
+        v.addWidget(self.core_label)
         # Seldom changed, so folded at first; the header counts what differs from the defaults
         # and the section opens by itself then.
         self.settings_fold = FoldSection("Settings")
@@ -293,8 +215,172 @@ class RockTypingTab(QWidget):
         self.ob_k_spin.setToolTip("Applied to core permeability before RQI. Used by the next Fit.")
         sv.addLayout(sg)
         v.addWidget(self.settings_fold)
-        v.addStretch(1)
 
+        self.stack = QStackedWidget()
+        self.placeholder = QLabel("")
+        self.placeholder.setObjectName("PlaceholderLabel")
+        self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.placeholder.setWordWrap(True)
+        # The reason nothing is shown, and the link to where it is fixed, centred together.
+        self.load_core_link = QPushButton("Open Core Data…")
+        self.load_core_link.setProperty("variant", "link")
+        self.load_core_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.load_core_link.clicked.connect(
+            lambda: self.navigate_requested.emit("action.open_core"))
+        empty_page = QWidget()
+        empty_layout = QVBoxLayout(empty_page)
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(self.placeholder)
+        empty_layout.addWidget(self.load_core_link, 0, Qt.AlignmentFlag.AlignHCenter)
+        empty_layout.addStretch(1)
+        self.stack.addWidget(empty_page)
+        self.excl_group = SectionBox("Core exclusions")
+        el = QVBoxLayout(self.excl_group)
+        self.excl_table = QTableWidget(0, 4)
+        style_table(self.excl_table)
+        self.excl_table.setHorizontalHeaderLabels(
+            ["Reason", "Rows", "Wells", "Of which excluded at load"])
+        self.excl_table.verticalHeader().setVisible(False)
+        self.excl_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        el.addWidget(self.excl_table)
+        self.excl_notes = QLabel("")
+        self.excl_notes.setWordWrap(True)
+        set_status(self.excl_notes, "muted")
+        el.addWidget(self.excl_notes)
+        self.stack.addWidget(self.excl_group)
+        return step_page(panel, self.stack)
+
+    # ---- step 2: the fit
+    def _build_fit_step(self) -> QWidget:
+        panel, v = column(narrow=True)
+        v.addWidget(section_label("Fit"))
+        form = QGridLayout()
+        form.addWidget(QLabel("Method"), 0, 0)
+        self.method_combo = QComboBox()
+        for key, text in METHODS:
+            self.method_combo.addItem(text, key)
+        form.addWidget(self.method_combo, 0, 1)
+        form.addWidget(QLabel("Fit scope"), 1, 0)
+        self.scope_combo = QComboBox()
+        for key, text in SCOPES:
+            self.scope_combo.addItem(text, key)
+        form.addWidget(self.scope_combo, 1, 1)
+        form.addWidget(QLabel("Rock types"), 2, 0)
+        self.n_rt_spin = QSpinBox()
+        self.n_rt_spin.setRange(2, 10)
+        self.n_rt_spin.setValue(svc.DEFAULT_N_RT)
+        form.addWidget(self.n_rt_spin, 2, 1)
+        self.suggested_label = QLabel("Suggested: -")
+        set_status(self.suggested_label, "muted")
+        form.addWidget(self.suggested_label, 3, 1)
+        v.addLayout(form)
+
+        row = QHBoxLayout()
+        self.fit_button = QPushButton("Fit")
+        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setEnabled(False)
+        row.addWidget(self.fit_button)
+        row.addWidget(self.cancel_button)
+        v.addLayout(row)
+        self.fit_reason = ReasonLine()
+        v.addWidget(self.fit_reason)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(6)
+        self.progress.setRange(0, 100)
+        self.progress.setVisible(False)
+        v.addWidget(self.progress)
+        self.status_label = QLabel("")
+        self.status_label.setWordWrap(True)
+        self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        set_status(self.status_label, "muted")
+        v.addWidget(self.status_label)
+
+        content, cl = column()
+        self._plot_slots[STEP_FIT] = cl
+        cl.addWidget(self.plot_tabs)
+        return step_page(panel, content)
+
+    # ---- step 3: look at the definitions, edit them, write them to the project
+    def _build_review_step(self) -> QWidget:
+        panel, v = column(narrow=True)
+        v.addWidget(section_label("Apply"))
+        self.apply_button = QPushButton("Apply to project")
+        self.apply_button.setEnabled(False)
+        v.addWidget(self.apply_button)
+        self.apply_reason = ReasonLine()
+        v.addWidget(self.apply_reason)
+        # What the last fit, edit or Apply gave, also read here (the fit's is on its own step).
+        self.apply_status = QLabel("")
+        self.apply_status.setWordWrap(True)
+        set_status(self.apply_status, "muted")
+        v.addWidget(self.apply_status)
+
+        content, cl = column()
+        self.defs_group = SectionBox("Rock type definitions")
+        dl = QVBoxLayout(self.defs_group)
+        top = QHBoxLayout()
+        self.defs_basis = QLabel("")
+        set_status(self.defs_basis, "muted")
+        top.addWidget(self.defs_basis, 1)
+        self.set_label = QLabel("Set")
+        self.set_combo = QComboBox()
+        self.set_label.setVisible(False)
+        self.set_combo.setVisible(False)
+        top.addWidget(self.set_label)
+        top.addWidget(self.set_combo)
+        dl.addLayout(top)
+        self.defs_table = QTableWidget(0, len(DEF_COLUMNS))
+        style_table(self.defs_table)
+        self.defs_table.setHorizontalHeaderLabels(list(DEF_COLUMNS))
+        self.defs_table.verticalHeader().setVisible(False)
+        dl.addWidget(self.defs_table)
+        cl.addWidget(self.defs_group)
+        self._plot_slots[STEP_REVIEW] = cl          # an edited boundary is seen in the plots
+        return step_page(panel, content)
+
+    # ---- step 4: use the definitions in the run, then read the pay of each rock type
+    def _build_pay_step(self) -> QWidget:
+        panel, v = column(narrow=True)
+        v.addWidget(section_label("Analysis"))
+        self.enable_check = QCheckBox("Enable rock typing in the analysis")
+        self.enable_check.setToolTip(
+            "Adds ROCK_TYPE, RQI, FZI and related columns to the results. Needs applied "
+            "definitions.")
+        v.addWidget(self.enable_check)
+        self.enable_hint = QLabel("")
+        self.enable_hint.setWordWrap(True)
+        set_status(self.enable_hint, "warning")
+        self.enable_hint.setVisible(False)
+        v.addWidget(self.enable_hint)
+        self.run_all_button = QPushButton("Run All Wells")
+        self.run_all_button.setToolTip("Run the analysis for every well with the rock types on.")
+        self.run_all_button.setVisible(False)
+        self.run_all_button.clicked.connect(self.run_all_requested.emit)
+        v.addWidget(self.run_all_button)
+
+        content, cl = column()
+        self.pay_empty = QLabel(NO_PAY)
+        self.pay_empty.setObjectName("PlaceholderLabel")
+        self.pay_empty.setWordWrap(True)
+        cl.addWidget(self.pay_empty)
+        self.pay_group = SectionBox("Pay per rock type (active well)")
+        pl = QVBoxLayout(self.pay_group)
+        self.pay_table = QTableWidget(0, len(PAY_COLUMNS))
+        style_table(self.pay_table)
+        self.pay_table.setHorizontalHeaderLabels([c[1] for c in PAY_COLUMNS])
+        self.pay_table.verticalHeader().setVisible(False)
+        self.pay_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        pl.addWidget(self.pay_table)
+        self.pay_notes = QLabel("")
+        self.pay_notes.setWordWrap(True)
+        set_status(self.pay_notes, "muted")
+        pl.addWidget(self.pay_notes)
+        self.pay_group.setVisible(False)
+        cl.addWidget(self.pay_group)
+        return step_page(panel, content)
+
+    def _connect_ui(self):
         self._fill_controls(rt.DEFAULT_SETTINGS)
         self.method_combo.currentIndexChanged.connect(self._on_method_changed)
         self.scope_combo.currentIndexChanged.connect(self._on_scope_changed)
@@ -307,12 +393,13 @@ class RockTypingTab(QWidget):
             w.toggled.connect(self._on_setting_changed)
         for w in (self.min_phie_spin, self.ob_phi_spin, self.ob_k_spin):
             w.valueChanged.connect(self._on_setting_changed)
-        return panel
+        self.set_combo.currentIndexChanged.connect(self._on_set_changed)
+        self.defs_table.itemChanged.connect(self._on_def_edited)
+        for t in (self.defs_table, self.excl_table, self.pay_table):
+            fit_table_height(t)
 
-    def _build_content(self) -> QWidget:
-        content = QWidget()
-        cl = QVBoxLayout(content)
-        cl.setContentsMargins(0, 0, 0, 0)
+    def _build_plots(self):
+        """The plots of the fit: ``plot_tabs``, shown on the step that is open of the two."""
         self.plot_tabs = QTabWidget()
         self.plot_fzi = PlotWidget(figsize=(8, 4))
         self.plot_phik = PlotWidget(figsize=(8, 4))
@@ -364,69 +451,65 @@ class RockTypingTab(QWidget):
                 widget.canvas.installEventFilter(self)   # wheel over a plot scrolls the page
             self.plot_tabs.addTab(widget, title)
         self.plot_tabs.currentChanged.connect(self._on_plot_tab_changed)
-        cl.addWidget(self.plot_tabs)
-        bl = cl
 
-        self.defs_group = SectionBox("Rock type definitions")
-        dl = QVBoxLayout(self.defs_group)
-        top = QHBoxLayout()
-        self.defs_basis = QLabel("")
-        set_status(self.defs_basis, "muted")
-        top.addWidget(self.defs_basis, 1)
-        self.set_label = QLabel("Set")
-        self.set_combo = QComboBox()
-        self.set_label.setVisible(False)
-        self.set_combo.setVisible(False)
-        top.addWidget(self.set_label)
-        top.addWidget(self.set_combo)
-        dl.addLayout(top)
-        self.defs_table = QTableWidget(0, len(DEF_COLUMNS))
-        style_table(self.defs_table)
-        self.defs_table.setHorizontalHeaderLabels(list(DEF_COLUMNS))
-        self.defs_table.verticalHeader().setVisible(False)
-        dl.addWidget(self.defs_table)
-        bl.addWidget(self.defs_group)
-
-        self.excl_group = SectionBox("Core exclusions")
-        el = QVBoxLayout(self.excl_group)
-        self.excl_table = QTableWidget(0, 4)
-        style_table(self.excl_table)
-        self.excl_table.setHorizontalHeaderLabels(
-            ["Reason", "Rows", "Wells", "Of which excluded at load"])
-        self.excl_table.verticalHeader().setVisible(False)
-        self.excl_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        el.addWidget(self.excl_table)
-        self.excl_notes = QLabel("")
-        self.excl_notes.setWordWrap(True)
-        set_status(self.excl_notes, "muted")
-        el.addWidget(self.excl_notes)
-        bl.addWidget(self.excl_group)
-
-        self.pay_group = SectionBox("Pay per rock type (active well)")
-        pl = QVBoxLayout(self.pay_group)
-        self.pay_table = QTableWidget(0, len(PAY_COLUMNS))
-        style_table(self.pay_table)
-        self.pay_table.setHorizontalHeaderLabels([c[1] for c in PAY_COLUMNS])
-        self.pay_table.verticalHeader().setVisible(False)
-        self.pay_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        pl.addWidget(self.pay_table)
-        self.pay_notes = QLabel("")
-        self.pay_notes.setWordWrap(True)
-        set_status(self.pay_notes, "muted")
-        pl.addWidget(self.pay_notes)
-        self.pay_group.setVisible(False)
-        bl.addWidget(self.pay_group)
-        bl.addStretch(1)
-
-        self.set_combo.currentIndexChanged.connect(self._on_set_changed)
-        self.defs_table.itemChanged.connect(self._on_def_edited)
-        for t in (self.defs_table, self.excl_table, self.pay_table):
-            fit_table_height(t)
-        return content
+    def _on_step_changed(self, index):
+        slot = self._plot_slots.get(index)
+        if slot is not None and slot.indexOf(self.plot_tabs) < 0:
+            slot.addWidget(self.plot_tabs)
+        super()._on_step_changed(index)
+        self._fit_tables()
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._open_first_time()
         self._fit_tables()           # fonts and header heights are final once shown
+
+    # ------------------------------------------------------------------ steps
+    def _has_rock_results(self, ds) -> bool:
+        summary = getattr(ds, "summary", None) if getattr(ds, "calculated", False) else None
+        return bool((summary or {}).get("rock_types"))
+
+    def step_states(self) -> list:
+        """One of ``done``, ``todo`` or ``attention`` for each step, in order."""
+        stored, ds = bool(self._stored()), getattr(self.model, "active_well", None)
+        core = "done" if self._has_core else "todo"
+        if self._outdated:
+            fit = "attention"
+        else:
+            fit = "done" if stored or self._proposal is not None else "todo"
+        review = "attention" if self._proposal is not None else ("done" if stored else "todo")
+        pay = "todo"
+        if stored and bool(getattr(self.model, "rock_typing_enabled", False)):
+            if self._has_rock_results(ds) and not getattr(ds, "stale", False):
+                pay = "done"
+            elif getattr(ds, "calculated", False):
+                pay = "attention"
+        return [core, fit, review, pay]
+
+    def next_step(self) -> tuple:
+        """``(step, text, link text, link target)`` of what to do next (``GuidedSteps``)."""
+        stored, ds = bool(self._stored()), getattr(self.model, "active_well", None)
+        if not self._has_core and not stored and self._proposal is None:
+            return (STEP_CORE, "Step 1: load core data with porosity and permeability.",
+                    "Open Core Data…", "action.open_core")
+        if self._outdated and self._has_core:
+            return at_step(STEP_FIT, "press Fit again; the rock types no longer match the core "
+                                     "data or the settings.")
+        if self._proposal is not None:
+            return at_step(STEP_REVIEW, "review the proposed rock types, then press Apply to "
+                                        "project.")
+        if not stored:
+            return at_step(STEP_FIT, "press Fit to group the core samples into rock types.")
+        if ds is None:
+            return (STEP_PAY, "Step 4: open a LAS file to compute the rock types of a well.",
+                    "Open LAS File(s)…", "action.open_las")
+        name = getattr(ds, "display_name", None) or getattr(ds, "key", "the well")
+        if not getattr(self.model, "rock_typing_enabled", False):
+            return at_step(STEP_PAY, "turn on Enable rock typing in the analysis, then run the "
+                                     "analysis.")
+        if not self._has_rock_results(ds) or getattr(ds, "stale", False):
+            return at_step(STEP_PAY, f"run the analysis to compute the rock types of {name}.")
+        return None, f"The rock types of {name} are up to date. Their pay is in step 4.", "", ""
 
     def eventFilter(self, obj, event):
         """The matplotlib canvas swallows wheel events; hand them to the page scroll area."""
@@ -541,8 +624,14 @@ class RockTypingTab(QWidget):
         self.stack.setCurrentIndex(0 if reason else 1)
         self.placeholder.setText(reason or "")
         self.load_core_link.setVisible(bool(reason))
+        self._has_core = valid > 0
+        self.core_label.setText("" if reason else self._counts_text())
+        self.fit_reason.set_reason(
+            "Fit needs core porosity and permeability." if reason else "")
+        self.plot_tabs.setVisible(not reason)
+        self.defs_group.setVisible(not reason)
         self.apply_reason.set_reason(
-            "" if self._proposal is not None or self._running() or not valid
+            "" if self._proposal is not None or self._running()
             else "Apply to project is available after a fit.")
         defs = self._current()
         self._render_banner(defs)
@@ -550,6 +639,8 @@ class RockTypingTab(QWidget):
         if reason:
             self._plot_ctx = None
             self._plot_done.clear()
+            self._set_status_text("", "muted")
+            self._render_pay()
         else:
             if not self._running() and self._proposal is None:
                 self._set_status_text(self._counts_text(), "muted")
@@ -639,6 +730,9 @@ class RockTypingTab(QWidget):
     def _set_status_text(self, text: str, status):
         self.status_label.setText(text)
         set_status(self.status_label, status)
+        # Progress and counts belong to the fit; what was written or refused is read here too.
+        self.apply_status.setText("" if status == "muted" else text)
+        set_status(self.apply_status, status)
 
     def _render_banner(self, defs):
         msg = ""
@@ -652,6 +746,7 @@ class RockTypingTab(QWidget):
                 msg = "Out of date: the core data changed since this fit. Fit again."
             elif self._proposal is None and self._fit_settings_differ(defs):
                 msg = "Out of date: the fit settings changed since this fit. Fit again."
+        self._outdated = bool(msg)
         self.stale_banner.setText(msg)
         self.stale_banner.setVisible(bool(msg))
         scope = (defs or {}).get("fit_scope") if defs else None
@@ -698,6 +793,7 @@ class RockTypingTab(QWidget):
         self.enable_hint.setVisible(bool(msg))
         self.run_all_button.setVisible(run_all)
         self.run_all_button.setEnabled(not self._batch_running)
+        self._render_steps()
 
     # -------------------------------------------------------- data for plots
     def _render_set_combo(self, defs):
@@ -883,7 +979,8 @@ class RockTypingTab(QWidget):
                         item.setFont(mono)
                     if c == len(cells) - 1:
                         r, g, b = colors[i]
-                        item.setBackground(QBrush(QColor.fromRgbF(r, g, b)))
+                        # A swatch: the stylesheet of the table paints over a background.
+                        item.setData(Qt.ItemDataRole.DecorationRole, QColor.fromRgbF(r, g, b))
                     t.setItem(i, c, item)
             t.resizeColumnsToContents()
         finally:
@@ -987,7 +1084,9 @@ class RockTypingTab(QWidget):
         block = summary.get("rock_types") if isinstance(summary, dict) else None
         if not block or not block.get("by_rt"):
             self.pay_group.setVisible(False)
+            self.pay_empty.setVisible(True)
             return
+        self.pay_empty.setVisible(False)
         rows = list(block["by_rt"])
         if block.get("unassigned"):
             rows.append(block["unassigned"])
@@ -1367,7 +1466,7 @@ class RockTypingTab(QWidget):
             self.n_rt_spin.setValue(int(pooled["n_rt"]))
         self._set_key = svc.POOLED_KEY
         text = (f"Proposal: {pooled['n_rt']} rock types from {proposal['fit_report']['valid']} "
-                f"core samples. Review it, then Apply to project.")
+                f"core samples. Review it in step 3, then press Apply to project.")
         fb = proposal["fit_report"].get("fallback") or {}
         if fb:
             text += " Using the pooled set for: " + "; ".join(f"{k} ({v})" for k, v in fb.items()) + "."
@@ -1407,7 +1506,8 @@ class RockTypingTab(QWidget):
             self._set_status_text("Applied to the project. " + self.RUN_LINE, "warning")
         else:
             self._set_status_text(
-                "Applied to the project. Run Analysis (or Run All Wells) to use the rock types.",
+                "Applied to the project. To use the rock types, turn on Enable rock typing in the "
+                "analysis in step 4, then run.",
                 "success")
 
     # ------------------------------------------------------------ lifecycle
@@ -1428,3 +1528,4 @@ class RockTypingTab(QWidget):
         self._fill_controls(rt.DEFAULT_SETTINGS)
         self.status_label.setToolTip("")
         self.update_display()
+        self.open_next_step()

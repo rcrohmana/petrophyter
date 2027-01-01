@@ -96,14 +96,13 @@ def test_action_icons_refresh_on_theme_change(window):
     assert before != after
 
 
-def test_parameters_window_is_modeless_dialog(window):
+def test_parameters_window_is_a_dock_on_the_right_that_starts_closed(window):
     from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QDockWidget
     pw = window.params_window
-    assert not pw.isModal()
-    flags = pw.windowFlags()
-    assert (flags & Qt.WindowType.WindowType_Mask) == Qt.WindowType.Dialog
-    assert flags & Qt.WindowType.WindowCloseButtonHint
-    assert pw.parent() is window
+    assert isinstance(pw, QDockWidget) and pw.isHidden() and not pw.isFloating()
+    assert window.dockWidgetArea(pw) == Qt.DockWidgetArea.RightDockWidgetArea
+    assert window.actions_["params_docked"].isChecked()
 
 
 def test_parameter_menus_cover_pages(window):

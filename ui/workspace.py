@@ -52,7 +52,7 @@ DEFAULT_OPEN = ("qc",)       # the tools open in a new workspace
 TOOLS: Tuple[Tool, ...] = (
     Tool("qc", "Data QC", True, "circle-check", "Ctrl+1", "data"),
     Tool("petro", "Petrophysics", True, "calculator", "Ctrl+2", "results"),
-    Tool("log", "Log Display", True, "spline", "Ctrl+3", "results", (640, 480)),
+    Tool("log", "Log Display", True, "spline", "Ctrl+3", "results", (590, 480)),
     Tool("diag", "Diagnostics", True, "crosshair", "Ctrl+4", "results", (600, 420)),
     Tool("rock", "Rock Typing", True, "mountain", "Ctrl+5", "specialized", (700, 480)),
     Tool("shf", "Saturation-Height", True, "droplets", "Ctrl+6", "specialized", (700, 480)),
@@ -67,6 +67,32 @@ TOOL_GROUPS: Tuple[str, ...] = ("data", "results", "specialized")
 TOOL_BY_ID: Dict[str, Tool] = {tool.id: tool for tool in TOOLS}
 
 VIEW_TABBED, VIEW_WINDOWS = "tabbed", "windows"
+
+
+@dataclass(frozen=True)
+class Preset:
+    """A layout for one kind of work: a tool on the left, the others in a column beside it."""
+    id: str
+    title: str
+    icon: str
+    tip: str
+    left: str
+    right: Tuple[str, ...] = ()       # a second one only where the workspace is tall enough
+
+
+# "" stands for the specialized tool that was used last (``Workspace.last_specialized``).
+PRESETS: Tuple[Preset, ...] = (
+    Preset("qc", "QC and Prep", "circle-check", "Data QC alone", "qc"),
+    Preset("evaluation", "Standard Evaluation", "calculator",
+           "Log Display beside Summary, with Petrophysics under it where there is room",
+           "log", ("summary", "petro")),
+    Preset("calibration", "Calibration and Diagnostics", "crosshair",
+           "Log Display beside Diagnostics", "log", ("diag",)),
+    Preset("study", "Specialized Study", "mountain",
+           "Log Display beside the specialized tool used last", "log", ("",)),
+)
+PRESET_BY_ID: Dict[str, Preset] = {preset.id: preset for preset in PRESETS}
+LEFT_SHARE = 0.58              # of the width, for the tool on the left of a preset
 
 
 class _FlatWindowStyle(QProxyStyle):
@@ -231,6 +257,15 @@ class Workspace(QWidget):
         self._arrange_pending = False     # windows to arrange when the start page goes
         self._dirty = set()
         self._current: Optional[str] = None
+        self._last_specialized = "rock"
+        self._scrolled: Dict[str, Tuple[int, int]] = {}    # where a closed window was scrolled
+        # The last arrangement and the places it gave: while the user has moved nothing, the
+        # windows follow the size of the workspace (a docked Parameters window changes it).
+        self._arrangement = None
+        self._follow_timer = QTimer(self)
+        self._follow_timer.setSingleShot(True)
+        self._follow_timer.setInterval(60)
+        self._follow_timer.timeout.connect(self._follow_size)
         self._moving = False
         # Bursts of mark_dirty (core for N wells, several well changes) make one redraw, and
         # several visible tools are redrawn one per turn of the event loop.
@@ -407,6 +442,8 @@ class Workspace(QWidget):
         if (event.type() in (QEvent.Type.Resize, QEvent.Type.Show)
                 and (obj is self._mdi or obj is self._tab_bar)):
             self._place_open_button()
+            if obj is self._mdi and self._arrangement is not None:
+                self._follow_timer.start()
         return super().eventFilter(obj, event)
 
     def refresh_theme(self):
@@ -428,6 +465,7 @@ class Workspace(QWidget):
             for tool_id, widget in self._widgets.items():
                 holder = self._holders.pop(tool_id, None)
                 if holder is not None:
+                    self._note_scroll(tool_id, holder)
                     holder.takeWidget()
                 window = self._windows.get(tool_id)
                 if window is not None:
@@ -594,6 +632,8 @@ class Workspace(QWidget):
             holder.setWidgetResizable(True)
             holder.setWidget(widget)
             self._holders[tool_id] = holder
+            if tool_id in self._scrolled:
+                QTimer.singleShot(0, lambda t=tool_id: self._scroll_back(t))
             window.setWidget(holder)
             window.setStyle(self._frame_style)
             window.setMinimumSize(*tool.min_size)
@@ -610,6 +650,17 @@ class Workspace(QWidget):
         if bar is not None and bar.expanding():
             bar.setExpanding(False)          # tabs keep their own width, as in a tab widget
             bar.setDrawBase(False)           # the line under the tabs comes from the stylesheet
+
+    def _note_scroll(self, tool_id: str, holder: QScrollArea):
+        self._scrolled[tool_id] = (holder.horizontalScrollBar().value(),
+                                   holder.verticalScrollBar().value())
+
+    def _scroll_back(self, tool_id: str):
+        """A window that is built again shows the part of its tool that it showed before."""
+        holder, place = self._holders.get(tool_id), self._scrolled.pop(tool_id, None)
+        if holder is not None and place is not None:
+            holder.horizontalScrollBar().setValue(place[0])
+            holder.verticalScrollBar().setValue(place[1])
 
     def _show(self, tool_id: str):
         if self._classic:
@@ -738,6 +789,7 @@ class Workspace(QWidget):
             widget = self._widgets[tool_id]
             holder = self._holders.pop(tool_id, None)
             if holder is not None:
+                self._note_scroll(tool_id, holder)
                 holder.takeWidget()
             window.setWidget(None)
             widget.setParent(self)
@@ -801,6 +853,7 @@ class Workspace(QWidget):
                 window.setGeometry(QRect(x, y, share, height))
                 x += share
             y += height
+        self._note_arrangement(self.tile)
 
     @staticmethod
     def _tile_rows(windows, width: int, height: int):
@@ -820,6 +873,107 @@ class Workspace(QWidget):
     def cascade(self):
         if self.can_arrange():
             self._mdi.cascadeSubWindows()
+            self._arrangement = None
+
+    def _places(self) -> Dict[str, QRect]:
+        return {t: QRect(w.geometry()) for t, w in self._windows.items()
+                if not (w.isMinimized() or w.isMaximized())}
+
+    def _note_arrangement(self, again):
+        self._arrangement = (again, self._places())
+
+    def _follow_size(self):
+        """Arrange again after the workspace changed size, unless the user moved, opened or
+        closed a window since."""
+        if self._arrangement is None or not self.can_arrange():
+            return
+        again, places = self._arrangement
+        if self._places() != places:
+            self._arrangement = None
+            return
+        again()
+
+    def arrange_width(self) -> int:
+        """The width there is for windows side by side."""
+        return self._area().width()
+
+    def _area(self) -> QSize:
+        """The workspace without tab bar and scroll bars: what windows can fill."""
+        frame = 2 * self._mdi.frameWidth()
+        return self._mdi.size() - QSize(frame, frame)
+
+    # ---- presets: the layouts of common work ----
+    def last_specialized(self) -> str:
+        return self._last_specialized
+
+    def preset_tools(self, preset_id: str) -> Tuple[str, Tuple[str, ...]]:
+        """``(left, right column)`` of a preset, for the height there is now."""
+        preset = PRESET_BY_ID[preset_id]
+        right = tuple(t or self._last_specialized for t in preset.right)
+        height = self._area().height()
+        while len(right) > 1 and sum(TOOL_BY_ID[t].min_size[1] for t in right) > height:
+            right = right[:-1]
+        return preset.left, right
+
+    def preset_width(self, preset_id: str) -> int:
+        """The width at which the tools of a preset stand side by side."""
+        left, right = self.preset_tools(preset_id)
+        return (TOOL_BY_ID[left].min_size[0]
+                + max((TOOL_BY_ID[t].min_size[0] for t in right), default=0))
+
+    def apply_preset(self, preset_id: str) -> bool:
+        """Open the tools of a preset, side by side, and close the others; what those show is
+        kept, as with ``close_tool``. Returns whether it was applied."""
+        if self._classic or self._covered:
+            return False
+        left, right = self.preset_tools(preset_id)
+        wanted = [t for t in (left, *right) if t in self._widgets]
+        if self._windowed():
+            for tool_id in self.open_ids():
+                if tool_id not in wanted:
+                    self._closed.add(tool_id)
+                    self._remove(tool_id)
+            for tool_id in wanted:
+                if tool_id in self._closed:
+                    self._closed.discard(tool_id)
+                    self._add_window(tool_id)
+        else:
+            self._closed = {t for t in self._widgets if t not in wanted}
+            self.set_view(VIEW_WINDOWS)
+        if self._current is not None and self._current not in wanted:
+            before, self._current = self._current, None
+            self.visibility_changed.emit(before, False)
+        self._arrange_columns(left, right)
+        self._show(left)                # not ``open``: it may move a window that was just placed
+        self._set_current(left)
+        return True
+
+    def _arrange_columns(self, left: str, right: Tuple[str, ...]):
+        """``left`` over the whole height with the larger share of the width, the others under
+        each other beside it. Too narrow for that, the windows are tiled."""
+        if any(t not in self._windows for t in (left, *right)):
+            return
+        for window in self._windows.values():
+            if window.isMaximized() or window.isMinimized():
+                window.showNormal()
+        area = self._area()
+        need_left = self._windows[left].minimumWidth()
+        need_right = max((self._windows[t].minimumWidth() for t in right), default=0)
+        if need_left + need_right > area.width():
+            self.tile()
+        else:
+            split = area.width()
+            if right:
+                split = min(max(need_left, round(area.width() * LEFT_SHARE)),
+                            area.width() - need_right)
+            self._windows[left].setGeometry(QRect(0, 0, split, area.height()))
+            y = 0
+            for index, tool_id in enumerate(right):
+                height = (area.height() - y) // (len(right) - index)
+                self._windows[tool_id].setGeometry(
+                    QRect(split, y, area.width() - split, height))
+                y += height
+        self._note_arrangement(lambda: self._arrange_columns(left, right))
 
     # ---- what is on the screen ----
     def is_visible(self, tool_id: str) -> bool:
@@ -893,6 +1047,8 @@ class Workspace(QWidget):
     def _set_current(self, tool_id: Optional[str]):
         if tool_id != self._current:
             before, self._current = self._current, tool_id
+            if tool_id in TOOL_BY_ID and TOOL_BY_ID[tool_id].group == "specialized":
+                self._last_specialized = tool_id
             if before is not None:
                 self.visibility_changed.emit(before, False)
             if tool_id is not None:

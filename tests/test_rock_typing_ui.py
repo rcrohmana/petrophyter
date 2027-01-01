@@ -134,7 +134,7 @@ def test_enable_checkbox_toggles_model(tab):
     tab.enable_check.setChecked(True)
     assert tab.model.rock_typing_enabled is True
     assert seen and tab.model.dirty
-    assert tab.enable_hint.isVisibleTo(tab)          # no definitions applied yet
+    assert not tab.enable_hint.isHidden()          # no definitions applied yet
     tab.enable_check.setChecked(False)
     assert tab.model.rock_typing_enabled is False
 
@@ -216,11 +216,18 @@ def test_controls_need_no_horizontal_scrollbar(qtbot, tab):
     tab.settings_fold.set_expanded(True)        # the widest rows are in the fold section
     qtbot.wait(50)
     assert tab.page_scroll.horizontalScrollBar().maximum() == 0
-    controls = tab.fit_button.parentWidget()
-    assert controls.width() >= 300
-    for w in (tab.method_combo, tab.min_phie_spin, tab.ob_k_spin, tab.status_label):
-        right = w.mapTo(controls, w.rect().topRight()).x()
-        assert right <= controls.width()
+    for step, widgets in ((0, (tab.min_phie_spin, tab.ob_k_spin)),
+                          (1, (tab.method_combo, tab.status_label))):
+        tab.go_to_step(step)
+        qtbot.wait(20)
+        assert tab.page_scroll.horizontalScrollBar().maximum() == 0
+        for w in widgets:
+            controls = w
+            while controls.maximumWidth() > 1000:              # up to the controls column
+                controls = controls.parentWidget()
+            assert controls.width() >= 300
+            right = w.mapTo(controls, w.rect().topRight()).x()
+            assert right <= controls.width()
 
 
 def test_wheel_over_plot_scrolls_the_page(qtbot, tab):
@@ -390,7 +397,7 @@ def test_guidance_enabled_without_definitions(tab):
     tab.enable_check.setChecked(True)
     assert tab.enable_hint.text() == "No definitions applied yet: fit and apply rock types first."
     assert tab.enable_hint.property("status") == "warning"
-    assert not tab.run_all_button.isVisibleTo(tab)
+    assert tab.run_all_button.isHidden()
 
 
 def test_guidance_enabled_with_definitions_asks_for_a_run(qtbot, tab, monkeypatch):
@@ -400,7 +407,7 @@ def test_guidance_enabled_with_definitions_asks_for_a_run(qtbot, tab, monkeypatc
     assert tab.enable_hint.text() == (
         "Rock typing is on. Run the analysis (or Run All Wells) to compute rock types.")
     assert tab.enable_hint.property("status") == "warning"
-    assert tab.run_all_button.isVisibleTo(tab) and tab.run_all_button.isEnabled()
+    assert not tab.run_all_button.isHidden() and tab.run_all_button.isEnabled()
 
 
 def test_guidance_stale_results_ask_for_a_run(qtbot, tab, monkeypatch):
@@ -408,7 +415,7 @@ def test_guidance_stale_results_ask_for_a_run(qtbot, tab, monkeypatch):
     _fake_active(monkeypatch, rock=True, stale=True)
     tab.enable_check.setChecked(True)
     assert tab.enable_hint.text().startswith("Rock typing is on. Run the analysis")
-    assert tab.run_all_button.isVisibleTo(tab)
+    assert not tab.run_all_button.isHidden()
 
 
 def test_guidance_results_with_rock_types_say_where(qtbot, tab, monkeypatch):
@@ -419,7 +426,7 @@ def test_guidance_results_with_rock_types_say_where(qtbot, tab, monkeypatch):
         "Rock types are in the results: Summary → Rock types, Log Display → "
         "Rock Type track, and the exports.")
     assert tab.enable_hint.property("status") == "success"
-    assert not tab.run_all_button.isVisibleTo(tab)
+    assert tab.run_all_button.isHidden()
 
 
 def test_guidance_disabled_after_a_run_says_next_run_drops_them(qtbot, tab, monkeypatch):
@@ -429,22 +436,22 @@ def test_guidance_disabled_after_a_run_says_next_run_drops_them(qtbot, tab, monk
     tab.enable_check.setChecked(False)
     assert tab.enable_hint.text() == (
         "Rock types are in the current results. The next run drops them.")
-    assert not tab.run_all_button.isVisibleTo(tab)
+    assert tab.run_all_button.isHidden()
 
 
 def test_guidance_disabled_without_results_is_silent(tab):
-    assert not tab.enable_hint.isVisibleTo(tab)
+    assert tab.enable_hint.isHidden()
 
 
 def test_guidance_follows_a_finished_run(qtbot, tab, monkeypatch):
     _fit_and_apply(qtbot, tab)
     ds = _fake_active(monkeypatch, rock=False)
     tab.enable_check.setChecked(True)
-    assert tab.run_all_button.isVisibleTo(tab)
+    assert not tab.run_all_button.isHidden()
     ds.summary = {"rock_types": {"by_rt": []}}
     tab.model.analysis_complete.emit()
     assert tab.enable_hint.text().startswith("Rock types are in the results")
-    assert not tab.run_all_button.isVisibleTo(tab)
+    assert tab.run_all_button.isHidden()
 
 
 def test_apply_while_enabled_says_to_run(qtbot, tab, monkeypatch):

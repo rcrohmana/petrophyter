@@ -394,28 +394,6 @@ def test_a_step_that_fits_is_shown_without_the_height_of_the_tallest_step(window
     assert tab.page_scroll.verticalScrollBar().maximum() == 0
 
 
-def test_a_parameters_window_size_from_before_is_raised_once(qtbot):
-    from PyQt6.QtCore import QSettings
-
-    w1 = MainWindow()
-    qtbot.addWidget(w1)
-    w1.params_window.resize(640, 560)                      # the default height it used to have
-    w1.close()
-    settings = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope,
-                         "Petrophyter Team", "Petrophyter")
-    settings.remove("ui/paramsWindowTall")                 # as an earlier version left it
-    settings.sync()
-    w2 = MainWindow()
-    qtbot.addWidget(w2)
-    assert w2.params_window.height() >= METRICS["params_window_height"]
-    w2.params_window.resize(640, 500)                      # the user's own choice afterwards
-    w2.close()
-    w3 = MainWindow()
-    qtbot.addWidget(w3)
-    assert w3.params_window.height() < METRICS["params_window_height"]
-    w3.close()
-
-
 # ---- Diagnostics: one page per subject -------------------------------------------------------
 def test_diagnostics_pages_are_in_the_order_of_the_work(window):
     from ui.tabs.diagnostics_tab import PAGES

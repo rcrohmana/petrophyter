@@ -16,6 +16,7 @@ ICONS = [
     "hexagon", "droplets", "waves-horizontal", "log-out", "palette",
     "circle-stop",  # Stop analysis (v1.7.1)
     "panel-top", "app-window", "layout-grid",  # Window menu (workspace)
+    "panel-right",  # dock the Parameters window
     "monitor", "wand-sparkles", "zap", "cpu",  # View > Rendering
     "plus",  # open a tool, at the end of the tab bar
     "bot",  # Machine Learning (sigma is the Results node of the Data Browser)

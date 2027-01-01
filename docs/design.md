@@ -324,12 +324,24 @@ separated by plain hairline rules. License-table HTML takes its border color fro
 
 ### 4.13 Parameters window (`ui/parameters_window.py`)
 
-- Modeless dialog (`Qt.WindowType.Dialog`) parented to `MainWindow`, created once, shown and hidden. Title
-  `Parameters — Petrophyter`. 640x680, minimum 560x420. It opens on its first page
+- A `QDockWidget` of `MainWindow` (v2.3.3; a modeless dialog before), created once, shown and
+  hidden. Docked at the right by default (left is allowed), so what a value changes stays in
+  view; floating, it is a window of its own for a second screen. Switched by its title bar or
+  **View > Dock Parameters Window** (`panel-right`, checkable). Title `Parameters`, floating
+  `Parameters — Petrophyter`.
+- Docked it is 400 px wide, minimum 380: with the narrowest Data Browser and the widest tool
+  minimum that still fits `window_min_width`, so opening it never widens the main window.
+  Floating it starts at 640x680. The settings keep docked or floating, the docked width (only a
+  drag of the edge changes it) and the floating geometry. It starts closed.
+- Under 560 px (`params_window_min_width`) it is compact: a box above the page
+  (`ParamsPageCombo`) replaces the page list and the footer line stands above its buttons. This
+  follows the width, not the dock state. A page, Uncertainty and Zones (tables) apart, needs no
+  sideways scroll at 380 px.
+- It opens on its first page
   (`scope`) every time it is opened from **Parameters Window**; a page's own menu action
   opens that page. A page is shown from its top. While the window is open, **Parameters
-  Window** only raises it.
-- Left: 180px page list under non-selectable group labels ANALYSIS / PARAMETERS / UNCERTAINTY / SCOPES;
+  Window** only raises it and focuses its page list. `Esc` closes it only while it floats.
+- Left (from 560 px): 180px page list under non-selectable group labels ANALYSIS / PARAMETERS / UNCERTAINTY / SCOPES;
   selected row `accent_subtle` with a 2px `accent` left bar. Right: stacked
   pages in a scroll area. Footer: what changed since the last run, Revert to last run, Run
   Analysis (`play`) and Close, all Standard; no Primary button. Run Analysis follows the menu
@@ -454,9 +466,10 @@ user choice.
   Correction..., Radial Invasion Correction..., Rt Deconvolution... (v1.14.0, opens the
   Remediation page `decon`), a separator and the checkable Shoulder-bed Guard. Menus list only
   entries that exist; there are no disabled placeholders.
-- View: Data Browser, the Rendering submenu (`monitor`: Automatic `wand-sparkles`, GPU `zap`,
+- View: Data Browser, Dock Parameters Window, the Rendering submenu (`monitor`: Automatic `wand-sparkles`, GPU `zap`,
   Software `cpu`, exclusive), Theme.
-- Window: Tabbed View (`panel-top`) and Sub-window View (`app-window`), exclusive; Tile
+- Window: Tabbed View (`panel-top`) and Sub-window View (`app-window`), exclusive; the Layouts
+  submenu (`layout-grid`, the `PRESETS` of `ui/workspace.py`); Tile
   (`layout-grid`) and Cascade (`copy`), enabled in sub-window view; Close (`x`, `Ctrl+W`) and
   Close All (`circle-x`); then the open tools, the open one ticked, filled when the menu opens.
   While the start page is shown, every entry is disabled. Help holds Scientific
@@ -524,7 +537,7 @@ user choice.
 ### 4.17 Machine Learning tab (`ui/tabs/ml_tab.py`)
 
 - Sits between **LRLC Workbench** and **Summary**; also **Interpretation → Machine Learning**. Without scikit-learn the tab shows one placeholder line.
-- Left: task, target, training wells, features, model family, the gate text, **Train** and **Cancel**. Right: the model list with a status (Trained, Not registered, Out of date: retrain, Out of date, Display only) and the model card.
+- Four steps (4.20): `1  Data and features` (task, target, wells; features), `2  Train and validate` (model, how to test, Advanced; the gate text, **Train** and **Cancel** stay in view under them; the model card), `3  Register and apply` (the model list with a status: Trained, Not registered, Out of date: retrain, Out of date, Display only; its actions; the model card) and `4  Use in analysis` (the switch of the model selected in step 3).
 - A disabled **Train** always says why, in the label and the tooltip. Failures and cancels are inline messages; only **Discard** asks for confirmation and lists the settings it resets.
 - Nothing is kept or written implicitly: **Register model** keeps a trained model, **Apply to wells…** writes a prediction, and the choice to use an output in the analysis is a separate control.
 - A modelled curve never looks like a measurement: dashed and labelled *(ML)* in the log views, `SYNTHETIC` in exports. Warning banners on the card (one training well, two folds, weaker than the baseline) use the standard status styles, not colour alone.
@@ -556,6 +569,18 @@ user choice.
   are `StatusChip`s: labels with a hand pointer that open Data QC, run the analysis and open
   Diagnostics > Issues. The Open LAS File(s) button of the toolbar has a menu (`MenuButtonPopup`)
   with the other data entries of File.
+- **View and layouts on the toolbar** (v2.3.3), right of the well selector: the two view actions
+  as icon buttons (`ViewButton`, the one in use on `bg_pressed`, not the accent) and **Layouts**
+  (`InstantPopup`, chevron from the stylesheet), icon only under a window width of 1360 px. The
+  well indicator comes last, so it is the first to go where the toolbar is too narrow.
+- **Presets.** `apply_preset` opens the tools of a `Preset` in sub-window view, Log Display on the
+  left with 58 % of the width (within the minimum sizes), the others in a column at the right; a
+  second tool of the column needs the height for both minimums. The other tools are closed as by
+  `close_tool`. Where the pair fits only without the Data Browser, `MainWindow` hides it and says
+  so in the status bar; where it does not fit at all, the windows are tiled.
+- **An arrangement follows the workspace.** After Tile or a preset, the windows are arranged again
+  when the workspace changes size, as long as each is where the arrangement put it. The first
+  window the user moves, opens or closes ends that.
 - **Only what the user opens is open.** A new workspace opens `DEFAULT_OPEN` (Data QC); a
   tool that is not open has no tab and no window. This keeps the sub-window view free of
   windows below the fold that the user never asked for. A saved layout brings back the
@@ -646,8 +671,10 @@ user choice.
 
 ### 4.20 Work in steps (`ui/tabs/shf_tab.py`)
 
-A tool whose work has an order shows the order. Saturation-Height is the model; the LRLC
-Workbench follows it with its four panels (Screening, Diagnosis, Remediation, Validation;
+A tool whose work has an order shows the order. Saturation-Height is the model; Rock Typing and
+Machine Learning (v2.3.3) use the same parts, `StepTabs` and the mixin `GuidedSteps` of
+`ui/widgets/step_tabs.py`: the tool gives `STEP_TITLES`, `step_states()` and `next_step()`. The LRLC
+Workbench follows the pattern with its four panels (Screening, Diagnosis, Remediation, Validation;
 Methods is the reference and has no number, `STEP_PANELS` in `ui/tabs/lrlc_tab.py`):
 
 - The steps are the tabs of one `QTabWidget`, titled with their number (`1  Data and
@@ -672,6 +699,9 @@ Methods is the reference and has no number, `STEP_PANELS` in `ui/tabs/lrlc_tab.p
 - A step must not need the result of a later step. (The free water level estimate reads a
   run of the well, with or without saturation height, so it can be made in step 3.)
 - An empty plot says what fills it (`ShfTab._plot_note`).
+- What two steps both need is one widget that moves to the step that is open, not two copies: the
+  plots of Rock Typing (Fit, Review and apply) and the model card of Machine Learning (Train and
+  validate, Register and apply).
 - The result of a step comes first and at full width, the settings that tune it under it
   (LRLC Screening: the candidates table, then the settings column beside the overlays).
 - A before/after comparison against depth (`ui/widgets/lrlc_validation.py`) is not two
@@ -740,14 +770,14 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `circle-check`, `calculator`, `spline`, `crosshair`, `mountain`, `file-text`, `percent`, `download` | Interpretation > Data QC, Petrophysics, Log Display, Diagnostics, Rock Typing, Summary, Uncertainty; File > Export |
 | `sun`, `moon` | Theme menu items |
 | `palette` | View > Theme |
-| `panel-top`, `app-window`, `layout-grid` | Window > Tabbed View, Sub-window View, Tile |
+| `panel-top`, `app-window`, `layout-grid` | Window > Tabbed View, Sub-window View, Layouts and Tile; the first two and Layouts also on the toolbar; `app-window` undocks the Parameters window |
 | `circle-stop` | Stop analysis; Stop Monte Carlo |
 | `log-out` | File > Exit |
 | `cylinder` | Data Browser well that is not the active one; Parameters page Core Matching |
 | `hexagon` | Pyrite Correction; Parameters page Rock Properties |
 | `waves-horizontal` | Parameters page Permeability |
 | `monitor`, `wand-sparkles`, `zap`, `cpu` | View > Rendering and its three choices |
-| `panel-left` | View > Data Browser |
+| `panel-left`, `panel-right` | View > Data Browser, Dock Parameters Window |
 | `sliders-horizontal` | Parameters toolbar button; matplotlib "tune" |
 | `book-open` | User Guide; Help > Scientific References |
 | `info` | About, info banner |
@@ -762,7 +792,7 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `copy` | Copy Citation |
 | `house`, `arrow-left`, `arrow-right`, `move`, `zoom-in`, `settings-2` | matplotlib toolbar (home, back, forward, pan, zoom, subplots) |
 
-That is 55 files. **Status dots are not Lucide icons**: they are painted by
+That is 56 files. **Status dots are not Lucide icons**: they are painted by
 `dot_pixmap` (see 4.7).
 
 **Adding an icon:** add the name to `ICONS` in `scripts/fetch_lucide_icons.py`, run the

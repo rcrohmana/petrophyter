@@ -329,7 +329,7 @@ def _tool_at_minimum_size(qtbot, tool_id):
 
 PRIMARY = {
     "shf": lambda w: [w.shf_tab.fit_button, w.shf_tab.fit_logs_button, w.shf_tab.apply_button],
-    "rock": lambda w: [w.rock_tab.fit_button, w.rock_tab.apply_button],
+    "rock": lambda w: [w.rock_tab.fit_button],
     "ml": lambda w: [w.ml_tab.train_button],
     "export": lambda w: [w.export_tab.csv_btn, w.export_tab.excel_btn, w.export_tab.las_btn],
     "uncertainty": lambda w: [w.uncertainty_tab.run_button],
@@ -353,7 +353,8 @@ def _out_of_date(w):
 
 
 # What brings the action on the screen: the step that holds it, or (LRLC) out-of-date results.
-PREPARE = {"shf": lambda w: w.shf_tab.go_to_step(1), "lrlc": _out_of_date}
+PREPARE = {"shf": lambda w: w.shf_tab.go_to_step(1), "lrlc": _out_of_date,
+           "rock": lambda w: w.rock_tab.go_to_step(1), "ml": lambda w: w.ml_tab.go_to_step(1)}
 
 
 def test_every_tool_is_checked_for_a_primary_action_or_says_why_not():
@@ -371,6 +372,18 @@ def test_primary_action_is_seen_at_the_minimum_size(qtbot, real_fonts, tool_id):
     for button in buttons:
         seen = button.visibleRegion().boundingRect()
         assert seen.size() == button.size(), (button.text(), seen, button.size())
+
+
+@pytest.mark.parametrize("tool_id, step, buttons", [
+    ("rock", 2, lambda w: [w.rock_tab.apply_button]),
+    ("ml", 2, lambda w: [w.ml_tab.register_button, w.ml_tab.apply_button])])
+def test_the_action_of_a_later_step_is_seen_at_the_minimum_size(qtbot, real_fonts, tool_id, step,
+                                                               buttons):
+    w = _tool_at_minimum_size(qtbot, tool_id)
+    w.workspace.widget(tool_id).go_to_step(step)
+    qtbot.wait(150)
+    for button in buttons(w):
+        assert button.visibleRegion().boundingRect().size() == button.size(), button.text()
 
 
 def test_rock_typing_settings_fold_and_count_what_differs(qtbot):

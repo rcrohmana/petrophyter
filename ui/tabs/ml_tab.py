@@ -3,7 +3,8 @@
 Training and prediction run on the ML service's worker; a result is shown first and written to
 the project only by Register model, Apply to wells and the switches of the use panel. The tab
 never starts an analysis run: a changed setting asks for the usual stale re-check
-(``stale_requested``). Without scikit-learn the tab shows a placeholder only.
+(``stale_requested``). The work is shown as four numbered steps (design.md 4.20). Without
+scikit-learn the tab shows a placeholder only.
 """
 
 import logging
@@ -36,7 +37,9 @@ from ..widgets.ml_apply_dialog import ApplyDialog
 from ..widgets.ml_card import TASK_TITLES, ModelCardView
 from ..widgets.ml_use_panel import UsePanel
 from ..widgets.reason_line import ReasonLine
-from ui.widgets.section import SectionBox
+from ..widgets.step_tabs import CONTROLS_MIN_WIDTH, GuidedSteps, at_step, column
+from ui.widgets.section import SectionBox, section_label
+from themes.tokens import SPACING as SP
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +79,9 @@ DEFAULT_MATCH_FT = 2.0          # core to log distance
 DEFAULT_SEED = 42
 RETRAIN_SECONDS = 15
 SELECTED = Qt.CheckState.Checked
+# The steps of the work, in order (the pages of ``MLTab.steps``).
+STEP_DATA, STEP_TRAIN, STEP_MODELS, STEP_USE = range(4)
+NO_USE = "Register a model in step 3 to choose where the analysis uses it."
 
 
 def ml_available() -> bool:
@@ -90,9 +96,12 @@ def retrain_text(count: int) -> str:
     return f"Retrain {count} ML model{'s' if count != 1 else ''} (about {RETRAIN_SECONDS * count} s)"
 
 
-class MLTab(QWidget):
-    """Machine Learning tab (placeholder without scikit-learn)."""
+class MLTab(GuidedSteps, QWidget):
+    """Machine Learning tab: four numbered steps (placeholder without scikit-learn). The card of
+    a model belongs to its training and to the list of models, so those two steps share it."""
 
+    STEP_TITLES = ("Data and features", "Train and validate", "Register and apply",
+                   "Use in analysis")
     stale_requested = pyqtSignal(list)      # well keys to re-check for staleness
     navigate_requested = pyqtSignal(str)    # a Parameters window page, e.g. "params.perm"
     busy_changed = pyqtSignal(bool)         # a machine-learning task starts or ends
@@ -115,6 +124,8 @@ class MLTab(QWidget):
         self._training = {}                  # model id -> training set, this session only
         self._importance = {}                # model id -> {feature: importance}
         self._train_reasons: List[str] = []
+        self._ready = False                  # the ticked wells and features can be trained on
+        self._outdated = False               # an applied output no longer matches its model
         self._test_wells = set()             # well keys marked as test wells (blind test)
         self._gate_timer = QTimer(self)
         self._gate_timer.setSingleShot(True)
@@ -165,28 +176,28 @@ class MLTab(QWidget):
         page = QWidget()
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
+        self._card_slots = {}                # step -> the layout the card is in while it is open
+        self.card_view = ModelCardView()
+        self.card_view.importance_requested.connect(self.compute_importance)
+        self.card_area = _scroll(self.card_view)
+        self._build_steps(self._build_data_step, self._build_train_step,
+                          self._build_models_step, self._build_use_step)
+        self.steps.fills = True              # the checks and Train stay in view under the settings
+        v.addWidget(self.guide)
         self.message_label = _note("", "muted")
         v.addWidget(self.message_label)
-        split = QSplitter(Qt.Orientation.Horizontal)
-        self.controls = self._build_controls()
-        # The settings scroll; the checks and Train stay below them, always in view.
-        left = QWidget()
-        left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.addWidget(_scroll(self.controls), 1)
-        left_layout.addWidget(self.train_footer)
-        split.addWidget(left)
-        split.addWidget(self._build_results())
-        split.setStretchFactor(0, 0)
-        split.setStretchFactor(1, 1)
-        split.setSizes([380, 760])
-        v.addWidget(split, 1)
+        self.message_label.setVisible(False)
+        v.addWidget(self.steps, 1)
+        self._connect_controls()
         return page
 
-    def _build_controls(self) -> QWidget:
-        w = QWidget()
-        w.setMinimumWidth(320)
-        v = QVBoxLayout(w)
+    # ---- step 1: what the model learns, from which wells and curves
+    def _build_data_step(self) -> QWidget:
+        body = QWidget()
+        row = QHBoxLayout(body)
+        row.setContentsMargins(0, SP["md"], 0, 0)
+        row.setSpacing(SP["lg"])
+        left, v = column(narrow=True)
         form = QFormLayout()
         self.task_combo = QComboBox()
         for label, key in TASKS:
@@ -196,19 +207,54 @@ class MLTab(QWidget):
         self._fill_targets("impute")
         self.target_label = QLabel("Target curve")
         form.addRow(self.target_label, self.target_combo)
-        self.family_combo = QComboBox()
-        form.addRow("Model", self.family_combo)
         v.addLayout(form)
-        v.addWidget(QLabel("1  Wells"))
+        v.addWidget(section_label("Wells"))
         self.well_list = QListWidget()
         self.well_list.setMinimumHeight(110)
-        v.addWidget(self.well_list)
-        mode_form = QFormLayout()
+        v.addWidget(self.well_list, 1)
+        right, v = column()
+        v.addWidget(section_label("Features"))
+        self.feature_list = QListWidget()
+        self.feature_list.setMinimumHeight(150)
+        v.addWidget(self.feature_list, 1)
+        self.feature_note = _note("", "muted")
+        v.addWidget(self.feature_note)
+        row.addWidget(left)
+        row.addWidget(right, 1)
+        return _scroll(body)
+
+    # ---- step 2: the model, how it is tested, and the result
+    def _build_train_step(self) -> QWidget:
+        split = QSplitter(Qt.Orientation.Horizontal)
+        # The settings scroll; the checks and Train stay below them, always in view.
+        left = QWidget()
+        left.setMinimumWidth(CONTROLS_MIN_WIDTH)
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, SP["md"], 0, 0)
+        self.controls = self._build_controls()
+        left_layout.addWidget(_scroll(self.controls), 1)
+        left_layout.addWidget(self._build_train_footer())
+        split.addWidget(left)
+        right, v = column()
+        v.addWidget(self.card_area, 1)
+        self._card_slots[STEP_TRAIN] = v
+        split.addWidget(right)
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 1)
+        split.setSizes([380, 760])
+        return split
+
+    def _build_controls(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        form = QFormLayout()
+        self.family_combo = QComboBox()
+        form.addRow("Model", self.family_combo)
         self.mode_combo = QComboBox()
         for label, key in MODES:
             self.mode_combo.addItem(label, key)
-        mode_form.addRow("How to test", self.mode_combo)
-        v.addLayout(mode_form)
+        form.addRow("How to test", self.mode_combo)
+        v.addLayout(form)
         self.mode_hint = _note("", "muted")
         v.addWidget(self.mode_hint)
         self.test_label = QLabel("Test wells (tick the wells to hold out; the others train)")
@@ -216,12 +262,6 @@ class MLTab(QWidget):
         self.test_list.setMinimumHeight(70)
         v.addWidget(self.test_label)
         v.addWidget(self.test_list)
-        v.addWidget(QLabel("2  Features"))
-        self.feature_list = QListWidget()
-        self.feature_list.setMinimumHeight(150)
-        v.addWidget(self.feature_list)
-        self.feature_note = _note("", "muted")
-        v.addWidget(self.feature_note)
         self.advanced = FoldSection("Advanced")
         adv = QFormLayout()
         self.scheme_combo = QComboBox()            # how the wells are grouped, in-turn mode only
@@ -253,10 +293,14 @@ class MLTab(QWidget):
         adv.addRow("Random seed", self.seed_spin)
         self.advanced.body_layout.addLayout(adv)
         v.addWidget(self.advanced)
+        v.addStretch(1)
+        return w
+
+    def _build_train_footer(self) -> QWidget:
         self.train_footer = QWidget()
-        outer_v, v = v, QVBoxLayout(self.train_footer)
+        v = QVBoxLayout(self.train_footer)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(QLabel("3  Checks"))
+        v.addWidget(section_label("Checks"))
         self.gate_label = _note("", "muted")
         v.addWidget(self.gate_label)
         row = QHBoxLayout()
@@ -273,38 +317,13 @@ class MLTab(QWidget):
         v.addWidget(self.progress_bar)
         self.progress_label = _note("", "muted")
         v.addWidget(self.progress_label)
-        outer_v.addStretch(1)
-        self.task_combo.currentIndexChanged.connect(self._on_task_changed)
-        self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
-        self.well_list.itemChanged.connect(self._sync_modes)
-        self.test_list.itemChanged.connect(self._on_test_changed)
-        self.family_combo.currentIndexChanged.connect(self._on_family_changed)
-        for signal in (self.target_combo.currentIndexChanged, self.well_list.itemChanged,
-                       self.feature_list.itemChanged, self.scheme_combo.currentIndexChanged,
-                       self.blocks_spin.valueChanged, self.gap_spin.valueChanged,
-                       self.match_spin.valueChanged, self.setting_spin.valueChanged,
-                       self.seed_spin.valueChanged):
-            signal.connect(self._schedule_gates)
-        self.target_combo.currentIndexChanged.connect(self._refresh_features)
-        for signal in (self.scheme_combo.currentIndexChanged, self.blocks_spin.valueChanged,
-                       self.gap_spin.valueChanged, self.match_spin.valueChanged,
-                       self.setting_spin.valueChanged, self.seed_spin.valueChanged):
-            signal.connect(self._count_advanced)
-        self.train_button.clicked.connect(self.start_training)
-        self.cancel_button.clicked.connect(self.cancel_task)
-        self._fill_families()
-        self._refresh_features()
-        self._sync_modes()
-        return w
+        return self.train_footer
 
-    def _build_results(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        self.diff_label = _note("", "muted")
-        v.addWidget(self.diff_label)
-        self.card_view = ModelCardView()
-        self.card_view.importance_requested.connect(self.compute_importance)
-        v.addWidget(_scroll(self.card_view), 1)
+    # ---- step 3: the models of the project, and what is done with one
+    def _build_models_step(self) -> QWidget:
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, SP["md"], 0, 0)
         box = SectionBox("Models")
         bv = QVBoxLayout(box)
         self.model_table = _table(MODEL_COLUMNS)
@@ -333,8 +352,44 @@ class MLTab(QWidget):
         self.action_reason = ReasonLine()
         bv.addWidget(self.action_reason)
         v.addWidget(box)
+        self.diff_label = _note("", "muted")
+        v.addWidget(self.diff_label)
+        slot = QVBoxLayout()
+        v.addLayout(slot, 1)
+        self._card_slots[STEP_MODELS] = slot
+        return page
+
+    # ---- step 4: where the analysis uses the model that is selected in step 3
+    def _build_use_step(self) -> QWidget:
+        body = QWidget()
+        v = QVBoxLayout(body)
+        v.setContentsMargins(0, SP["md"], 0, 0)
+        self.use_model_label = _note("", "muted")
+        v.addWidget(self.use_model_label)
         self.use_panel = UsePanel()
         v.addWidget(self.use_panel)
+        v.addStretch(1)
+        return _scroll(body)
+
+    def _connect_controls(self):
+        self.task_combo.currentIndexChanged.connect(self._on_task_changed)
+        self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
+        self.well_list.itemChanged.connect(self._sync_modes)
+        self.test_list.itemChanged.connect(self._on_test_changed)
+        self.family_combo.currentIndexChanged.connect(self._on_family_changed)
+        for signal in (self.target_combo.currentIndexChanged, self.well_list.itemChanged,
+                       self.feature_list.itemChanged, self.scheme_combo.currentIndexChanged,
+                       self.blocks_spin.valueChanged, self.gap_spin.valueChanged,
+                       self.match_spin.valueChanged, self.setting_spin.valueChanged,
+                       self.seed_spin.valueChanged):
+            signal.connect(self._schedule_gates)
+        self.target_combo.currentIndexChanged.connect(self._refresh_features)
+        for signal in (self.scheme_combo.currentIndexChanged, self.blocks_spin.valueChanged,
+                       self.gap_spin.valueChanged, self.match_spin.valueChanged,
+                       self.setting_spin.valueChanged, self.seed_spin.valueChanged):
+            signal.connect(self._count_advanced)
+        self.train_button.clicked.connect(self.start_training)
+        self.cancel_button.clicked.connect(self.cancel_task)
         self.model_table.itemSelectionChanged.connect(self._on_selection)
         self.register_button.clicked.connect(self.register_pending)
         self.apply_button.clicked.connect(self.open_apply_dialog)
@@ -343,7 +398,81 @@ class MLTab(QWidget):
         self.discard_button.clicked.connect(self.discard_selected)
         self.use_panel.changed.connect(self._after_settings_change)
         self.use_panel.navigate_requested.connect(self.navigate_requested.emit)
-        return w
+        self._fill_families()
+        self._refresh_features()
+        self._sync_modes()
+
+    # ------------------------------------------------------------------ steps
+    def _on_step_changed(self, index):
+        slot = self._card_slots.get(index)
+        if slot is not None and slot.indexOf(self.card_area) < 0:
+            slot.addWidget(self.card_area, 1)
+        super()._on_step_changed(index)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if _available():
+            self._open_first_time()
+
+    def _registered(self) -> list:
+        return [(mid, spec) for mid, spec, pending in self._rows() if not pending]
+
+    def _used_in_analysis(self) -> bool:
+        """Whether a setting of the project lets a model feed the analysis."""
+        if getattr(self.model, "perm_primary", None) == svc.PERM_PRIMARY_ML:
+            return True
+        return any(svc.settings_referring(self.model, mid) for mid, _spec in self._registered())
+
+    def step_states(self) -> list:
+        """One of ``done``, ``todo`` or ``attention`` for each step, in order."""
+        registered = self._registered()
+        applied = any((spec.apply or {}).get("wells") for _mid, spec in registered)
+        data = "done" if self._ready or registered or self._pending is not None else "todo"
+        train = "done" if registered or self._pending is not None else "todo"
+        if self._pending is not None or self._outdated or self._needs_retraining():
+            models = "attention"
+        else:
+            models = "done" if applied else "todo"
+        use = "todo"
+        if self._used_in_analysis():
+            ds = self.model.active_well
+            use = "attention" if ds is not None and ds.calculated and ds.stale else "done"
+        return [data, train, models, use]
+
+    def next_step(self) -> tuple:
+        """``(step, text, link text, link target)`` of what to do next (``GuidedSteps``)."""
+        registered = self._registered()
+        if self._job is not None:
+            return at_step(STEP_TRAIN, "wait for the task that is running, or press Cancel.")
+        if self._pending is not None:
+            return at_step(STEP_MODELS, "review the result, then press Register model.")
+        if self._needs_retraining():
+            return at_step(STEP_MODELS, "press Retrain all; the models of this session are not "
+                                        "trained here yet.")
+        if not registered:
+            if not self.well_list.count():
+                return (STEP_DATA, "Step 1: open the LAS files of the training wells.",
+                        "Open LAS File(s)…", "action.open_las")
+            if self._train_reasons:
+                reason = self._train_reasons[0]
+                step = STEP_TRAIN if reason in (NO_TEST_WELL, NO_TRAIN_WELL) else STEP_DATA
+                return at_step(step, f"complete the training data: {reason}.")
+            return at_step(STEP_TRAIN, "press Train.")
+        if self._outdated:
+            return at_step(STEP_MODELS, "press Apply to wells again; an output no longer matches "
+                                        "its model or its well.")
+        if not any((spec.apply or {}).get("wells") for _mid, spec in registered):
+            return at_step(STEP_MODELS, "select a model and press Apply to wells.")
+        if self._used_in_analysis():
+            ds = self.model.active_well
+            if ds is not None and ds.stale:
+                return at_step(STEP_USE, "run the analysis to use the model in "
+                                         f"{ds.display_name or ds.key}.")
+            return None, "The analysis uses a model of this project. The switch is in step 4.", "", ""
+        if all(spec.display_only for _mid, spec in registered):
+            return None, "The outputs are in the wells, for display, QC and export.", "", ""
+        return at_step(STEP_USE, "choose where the analysis uses the model, or keep it for "
+                                 "display.")
 
     def _fill_targets(self, task: str) -> None:
         """Target choices of the task: log curves to impute, or interpreted properties."""
@@ -678,6 +807,7 @@ class MLTab(QWidget):
         self.feature_note.setText("\n".join(notes))
         self._mark_dropped(ts)
         self._train_reasons = reasons
+        self._ready = ts is not None and not reasons
         self.train_button.setToolTip("; ".join(reasons))
         self._sync_buttons()
 
@@ -754,7 +884,7 @@ class MLTab(QWidget):
             return
         self._pending = result
         self._set_message(f"Model {result.model.spec.model_id} trained. Review the result, then "
-                          "register it.", "success")
+                          "register it in step 3.", "success")
         self._refresh_models(select=result.model.spec.model_id)
 
     def _on_failed(self, task_id, message: str):
@@ -777,6 +907,7 @@ class MLTab(QWidget):
 
     def _set_message(self, text: str, status: str):
         self.message_label.setText(text)
+        self.message_label.setVisible(bool(text))
         set_status(self.message_label, status)
 
     # ------------------------------------------------------------------ models
@@ -793,6 +924,7 @@ class MLTab(QWidget):
     def _refresh_models(self, select: Optional[str] = None):
         keep = select or self.selected_model_id()
         rows = self._rows()
+        self._outdated = False
         table = self.model_table
         table.blockSignals(True)
         table.setRowCount(len(rows))
@@ -824,6 +956,7 @@ class MLTab(QWidget):
             if prefix in svc.stale_outputs(self.model, ds):
                 stale += 1
         text = ", ".join(names)
+        self._outdated = self._outdated or bool(stale)
         return f"{text} (out of date: apply again)" if stale else text
 
     def selected_model_id(self) -> Optional[str]:
@@ -846,7 +979,9 @@ class MLTab(QWidget):
         self._show_card(spec)
         diff = self._diffs.get(spec.model_id) if spec is not None else None
         self.diff_label.setText(self._diff_text(diff) if diff else "")
-        self.use_panel.set_model(self.model, None if pending or spec is None else spec.model_id)
+        chosen = None if pending or spec is None else spec.model_id
+        self.use_panel.set_model(self.model, chosen)
+        self.use_model_label.setText(f"Model {chosen}, selected in step 3." if chosen else NO_USE)
         self._sync_buttons()
 
     @staticmethod
@@ -902,6 +1037,7 @@ class MLTab(QWidget):
         self.retrain_all_button.setText(retrain_text(len(needs)) if needs else "Retrain all")
         self.retrain_all_button.setEnabled(available and not busy and not self._batch_running)
         self.discard_button.setEnabled(bool(data) and not busy)
+        self._render_steps()
 
     def _needs_retraining(self) -> List[str]:
         return [mid for mid, _s, pending in self._rows()
@@ -1117,6 +1253,8 @@ class MLTab(QWidget):
         self.progress_bar.setVisible(False)
         self._set_message("", "muted")
         self.update_display()
+        if _available():
+            self.open_next_step()
 
     def show_retrain_hint(self) -> int:
         """Number of models a restored session still needs to retrain."""

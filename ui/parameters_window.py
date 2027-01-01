@@ -1,4 +1,8 @@
-"""Modeless Parameters window (spec §2.5): every analysis parameter, one page per menu item.
+"""The Parameters window: every analysis parameter, one page per menu item.
+
+It is a dock widget: docked beside the workspace, so the plots stay in view while a value is
+changed, or floating as a window of its own (a second screen). Where it is narrow, as when it
+is docked, a box takes the place of the page list.
 
 Scopes (multi-well spec §4): a scope bar on top selects what the pages edit.
 At Project scope (no zone) the pages read and write the flat project values exactly
@@ -11,12 +15,12 @@ import datetime
 from contextlib import contextmanager
 from typing import Optional
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QByteArray, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
-    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QBoxLayout, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
+    QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from modules.param_scopes import (
@@ -62,7 +66,7 @@ PROJECT_ONLY_TIP = "Project-wide setting"
 WELL_ONLY_TIP = "Set per well, not per zone"
 
 
-class ParametersWindow(QDialog):
+class ParametersWindow(QDockWidget):
     parameters_updated = pyqtSignal()
     calculate_rw_rsh_clicked = pyqtSignal()
     calculate_shale_clicked = pyqtSignal()
@@ -74,17 +78,15 @@ class ParametersWindow(QDialog):
     uncertainty_config_changed = pyqtSignal()   # Monte Carlo setup edited (not a scoped parameter)
 
     def __init__(self, model, parent=None):
-        # A normal dialog frame, not Qt.Tool: the tool caption's close button sits flush with
-        # the right edge on Windows. Owned by the main window, it stays above it and off the
-        # taskbar.
-        super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.WindowTitleHint
-                         | Qt.WindowType.WindowCloseButtonHint)
+        super().__init__(parent)
         self.model = model
-        self.setObjectName("ParametersWindow")
-        self.setWindowTitle("Parameters — Petrophyter")
-        self.setModal(False)
-        self.resize(METRICS["params_window_width"], METRICS["params_window_height"])
-        self.setMinimumSize(METRICS["params_window_min_width"], METRICS["params_window_min_height"])
+        self.setObjectName("ParametersWindow")       # also its name in the saved window state
+        self.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea
+                             | Qt.DockWidgetArea.RightDockWidgetArea)
+        self._floating_geometry = None    # saveGeometry() of the floating window, kept while docked
+        self._docked_width = METRICS["params_dock_width"]
+        self._placed = False              # floating and put in its place: its moves are the user's
+        self._compact = None
         self._rows = {}
         self._refreshing = False      # programmatic widget refresh: never creates entries
         self._batch = 0               # >0: several entries are being written together
@@ -99,6 +101,8 @@ class ParametersWindow(QDialog):
         self._connect_model()
         self.set_core_available(False)
         self.refresh_scope_view()
+        self.topLevelChanged.connect(self._on_floating_changed)
+        self._on_floating_changed(False)
 
     # ---- widgets: same constructors/connections as SidebarPanel had ----
     def _create_widgets(self):
@@ -200,12 +204,28 @@ class ParametersWindow(QDialog):
             self.page_list.addItem(item)
             self._rows[key] = (self.page_list.row(item), self.stack.addWidget(bodies[key]))
         self.page_list.currentItemChanged.connect(self._on_page_changed)
+        # In place of the list where the window is narrow. The list stays the one that knows
+        # the open page; the box follows it.
+        self.page_combo = QComboBox()
+        self.page_combo.setObjectName("ParamsPageCombo")
+        for index, (key, title, menu, icon) in enumerate(PAGES + EXTRA_PAGES):
+            if index and menu != (PAGES + EXTRA_PAGES)[index - 1][2]:
+                self.page_combo.insertSeparator(self.page_combo.count())
+            self.page_combo.addItem(get_icon(icon), title, key)
+        self.page_combo.setMaxVisibleItems(self.page_combo.count())
+        self.page_combo.setToolTip("The page of parameters")
+        self.page_combo.activated.connect(
+            lambda _i: self.open_page(self.page_combo.currentData(), show=False))
+        self.page_bar = QWidget()
+        bar = QHBoxLayout(self.page_bar)
+        bar.setContentsMargins(SP["md"], 0, SP["md"], SP["sm"])
+        bar.addWidget(self.page_combo)
 
         close_btn = QPushButton("Close")
         close_btn.clicked.connect(self.hide)
         # U12: what changed since the active well's last run, and Revert
         self.changes_label = QLabel("")
-        self.changes_label.setWordWrap(True)      # beside three buttons at the smallest width
+        self.changes_label.setWordWrap(True)
         self.changes_label.setVisible(False)
         self.revert_btn = QPushButton("Revert to last run")
         self.revert_btn.setToolTip(
@@ -218,25 +238,34 @@ class ParametersWindow(QDialog):
         self.run_btn.setAutoDefault(False)      # Enter in a number box must not start a run
         self.run_btn.setEnabled(False)
         self.run_btn.clicked.connect(lambda: self.run_requested.emit())
-        footer = QHBoxLayout()
+        # The line and the buttons share a row, or stack where the window is narrow.
+        self.footer_layout = footer = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         footer.setContentsMargins(SP["md"], SP["sm"], SP["md"], SP["sm"])
         footer.addWidget(self.changes_label, 1)
-        footer.addWidget(self.revert_btn)
-        footer.addWidget(self.run_btn)
-        footer.addStretch()
-        footer.addWidget(close_btn)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.revert_btn)
+        buttons.addWidget(self.run_btn)
+        buttons.addStretch()
+        buttons.addWidget(close_btn)
+        footer.addLayout(buttons, 1)
         main = QHBoxLayout()
         main.setContentsMargins(0, 0, 0, 0)
         main.setSpacing(0)
         main.addWidget(self.page_list)
         main.addWidget(self.stack, 1)
-        outer = QVBoxLayout(self)
+        self.body = QWidget()
+        self.body.setObjectName("ParamsBody")
+        self.body.setMinimumSize(METRICS["params_dock_min_width"],
+                                 METRICS["params_window_min_height"])
+        self.setWidget(self.body)
+        outer = QVBoxLayout(self.body)
         # Notes about an action started in this window are shown here, not behind it.
         self.banner = NotificationBanner()
         outer.addWidget(self.banner)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         outer.addWidget(self.scope_bar)
+        outer.addWidget(self.page_bar)
         outer.addLayout(main, 1)
         footer_frame = QWidget()
         footer_frame.setObjectName("ParamsFooter")
@@ -246,7 +275,90 @@ class ParametersWindow(QDialog):
 
     def _on_page_changed(self, item, _previous):
         if item is not None and item.data(_KEY_ROLE):
-            self.stack.setCurrentIndex(self._rows[item.data(_KEY_ROLE)][1])
+            key = item.data(_KEY_ROLE)
+            self.stack.setCurrentIndex(self._rows[key][1])
+            self.page_combo.setCurrentIndex(self.page_combo.findData(key))
+
+    # ---- docked or floating ----
+    def _set_compact(self, compact: bool):
+        """The page list needs more width than a docked window has; a box takes its place."""
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.page_list.setVisible(not compact)
+        self.page_bar.setVisible(compact)
+        self.footer_layout.setDirection(QBoxLayout.Direction.TopToBottom if compact
+                                        else QBoxLayout.Direction.LeftToRight)
+
+    def is_compact(self) -> bool:
+        return bool(self._compact)
+
+    def _take_docked_width(self):
+        """As wide as the user left it. Qt would take the size hint, or that of the floating
+        window that was docked."""
+        window = self.parent()
+        if not self.isFloating() and not self.isHidden() and hasattr(window, "resizeDocks"):
+            window.resizeDocks([self], [self._docked_width], Qt.Orientation.Horizontal)
+
+    def showEvent(self, event):                          # noqa: N802 (Qt name)
+        super().showEvent(event)
+        QTimer.singleShot(0, self._take_docked_width)
+
+    def resizeEvent(self, event):                        # noqa: N802 (Qt name)
+        super().resizeEvent(event)
+        # Only the user's drag of the edge is a choice; a small main window squeezes it too.
+        if not self.isFloating() and QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+            self._docked_width = self.width()
+        self._set_compact(self.width() < METRICS["params_window_min_width"])
+        self._note_geometry()
+
+    def moveEvent(self, event):                          # noqa: N802 (Qt name)
+        super().moveEvent(event)
+        self._note_geometry()
+
+    def _note_geometry(self):
+        if self._placed and self.isFloating():
+            self._floating_geometry = self.saveGeometry()
+
+    def _on_floating_changed(self, floating: bool):
+        self.setWindowTitle("Parameters — Petrophyter" if floating else "Parameters")
+        self._placed = False
+        if not floating:
+            QTimer.singleShot(0, self._take_docked_width)
+            return
+        # Dragged out, it stays under the pointer; undocked by a button, it goes where it was.
+        if not QApplication.mouseButtons():
+            if self._floating_geometry is not None:
+                self.restoreGeometry(self._floating_geometry)
+            else:
+                self.resize(METRICS["params_window_width"], METRICS["params_window_height"])
+        self._placed = True
+        self._note_geometry()
+
+    def floating_geometry(self):
+        """``saveGeometry()`` of the floating window; None while it never floated."""
+        return self._floating_geometry
+
+    def docked_width(self) -> int:
+        return self._docked_width
+
+    def restore_place(self, floating: bool, geometry: Optional[QByteArray], docked_width: int = 0):
+        """Take the place it had when the application was last closed."""
+        if docked_width > 0:
+            self._docked_width = max(docked_width, METRICS["params_dock_min_width"])
+        if geometry is not None:
+            self._floating_geometry = QByteArray(geometry)
+        if self.isFloating() and floating and geometry is not None:
+            self.restoreGeometry(geometry)
+            self._placed = True
+        else:
+            self.setFloating(bool(floating))
+
+    def keyPressEvent(self, event):                      # noqa: N802 (Qt name)
+        if event.key() == Qt.Key.Key_Escape and self.isFloating():
+            self.hide()
+            return
+        super().keyPressEvent(event)
 
     def open_page(self, key: str, show: bool = True):
         row, index = self._rows[key]
@@ -256,8 +368,14 @@ class ParametersWindow(QDialog):
         self.stack.widget(index).verticalScrollBar().setValue(0)
         if show:
             self.show()
-            self.raise_()
-            self.activateWindow()
+            self.bring_to_front()
+
+    def bring_to_front(self):
+        """Raise the window and give the keyboard to its list of pages."""
+        self.raise_()
+        self.activateWindow()
+        (self.page_combo if self._compact else self.page_list).setFocus(
+            Qt.FocusReason.OtherFocusReason)
 
     def show_note(self, kind: str, message: str):
         """A note about something done in this window (a Calculate button that found nothing)."""
@@ -278,6 +396,7 @@ class ParametersWindow(QDialog):
         icons = {key: icon for key, _t, _m, icon in PAGES + EXTRA_PAGES}
         for key, (row, _index) in self._rows.items():
             self.page_list.item(row).setIcon(get_icon(icons[key]))
+            self.page_combo.setItemIcon(self.page_combo.findData(key), get_icon(icons[key]))
         for control in self._controls.values():
             control.refresh_theme()
         self.zone_grid.refresh_theme()
