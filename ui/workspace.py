@@ -25,7 +25,8 @@ from PyQt6.QtCore import QEvent, QRect, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QRegion
 from PyQt6.QtWidgets import (
     QApplication, QFrame, QMdiArea, QMdiSubWindow, QProxyStyle, QScrollArea, QStackedLayout,
-    QMenu, QStyle, QStyleOptionTitleBar, QTabBar, QTabWidget, QToolButton, QWidget,
+    QLabel, QMenu, QPushButton, QStyle, QStyleOptionTitleBar, QTabBar, QTabWidget, QToolButton,
+    QVBoxLayout, QWidget,
 )
 
 from themes.colors import get_color
@@ -287,6 +288,16 @@ class Workspace(QWidget):
         self._open_menu = QMenu(self.open_button)
         self._open_menu.aboutToShow.connect(self._fill_open_menu)
         self.open_button.setMenu(self._open_menu)
+        # With every tool closed the area says so, and offers the same list.
+        self._nothing_open = QWidget(self._mdi)
+        text = QLabel("No tool is open.")
+        text.setObjectName("PlaceholderLabel")
+        self.open_any_button = QPushButton("Open a Tool")
+        self.open_any_button.setMenu(self._open_menu)
+        column = QVBoxLayout(self._nothing_open)
+        column.addWidget(text, 0, Qt.AlignmentFlag.AlignHCenter)
+        column.addWidget(self.open_any_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.layout_changed.connect(self._place_nothing_open)
         self._tab_bar: Optional[QTabBar] = None
         self._mdi.installEventFilter(self)
         self.layout_changed.connect(self._place_open_button)
@@ -438,10 +449,19 @@ class Workspace(QWidget):
         if bar is not None and bar.width() > self._mdi.width() - width:
             bar.resize(self._mdi.width() - width, bar.height())
 
+    def _place_nothing_open(self):
+        note = self._nothing_open
+        note.setVisible(not self._classic and bool(self._widgets) and not self.open_ids())
+        note.adjustSize()
+        note.move((self._mdi.width() - note.width()) // 2,
+                  (self._mdi.height() - note.height()) // 3)
+        note.raise_()
+
     def eventFilter(self, obj, event):                   # noqa: N802 (Qt name)
         if (event.type() in (QEvent.Type.Resize, QEvent.Type.Show)
                 and (obj is self._mdi or obj is self._tab_bar)):
             self._place_open_button()
+            self._place_nothing_open()
             if obj is self._mdi and self._arrangement is not None:
                 self._follow_timer.start()
         return super().eventFilter(obj, event)

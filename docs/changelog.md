@@ -2,6 +2,42 @@
 
 # Version History
 
+## Unreleased
+
+Fixes in Log Display, the docked Parameters window, Export and the tools in steps. No calculation and no session format
+changes.
+
+Log Display:
+
+- **Zone shading**, **HCPV Show**, the HCPV mode and a change of plot engine keep the depths on the screen; they went back
+  to the whole well.
+- The shaded interval on the depth track is the interval of the crossplots from the start; it could keep the depths of the
+  last well. Dragging one of its edges, or typing in the crossplot boxes, no longer changes **Top Depth**, **Bottom Depth**,
+  **Zone** and **Vertical scale**. It turns **Sync with Log Depth** off, so moving the log does not replace the interval.
+- **Zone shading** uses the formation tops the well has now; after new tops it showed the zones of the last run.
+- The Classic engine draws only the tops within the depths it shows; one outside them stretched the depth axis. With
+  **HCPV Show** off it leaves the track out, like the Interactive engine.
+
+Parameters, Export and the steps of the tools:
+
+- **Parameters window**: docked, the zone goes on a row under the scope, and a long well name is shortened instead of
+  cutting the row off. On the **Zones** page the zone names stay in view while the values scroll; on the **Uncertainty**
+  page the tooltip of each field names its parameter.
+- **Export**: **Zone** is for the active well only. With **All wells** it cut every well at the depths the zone has in the
+  active well. Going back to **All depths** also clears the zone in the list.
+- **Machine Learning**: step 4 is done only after a run that used a model.
+- **Rock Typing** and **Machine Learning** follow core data imported for wells that are not active, and
+  **Saturation-Height** follows new formation tops.
+- **Rock Typing**, **Saturation-Height** and **Machine Learning** open on their next step again after **New Project** or
+  a loaded session.
+
+Window:
+
+- With every tool closed, the workspace offers **Open a Tool**.
+- The Data Browser shows the **Pc data** of a well; a double-click opens them in Saturation-Height.
+- The view buttons and **Layouts** stay on the toolbar of a small window with several wells. The reason beside the Run
+  buttons is shortened there, with the whole text in its tooltip.
+
 ## v2.3.4 (Build 20270101) — Current Release
 
 See the [release notes](releases/v2.3.4.md) for a summary.

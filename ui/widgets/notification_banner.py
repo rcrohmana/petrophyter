@@ -14,12 +14,13 @@ import datetime
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QBoxLayout, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QStyle,
-    QStyleOptionButton, QStylePainter, QVBoxLayout, QWIDGETSIZE_MAX, QWidget,
+    QBoxLayout, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea,
+    QVBoxLayout, QWIDGETSIZE_MAX, QWidget,
 )
 
 from themes.icon_loader import get_icon
 from themes.tokens import SPACING as SP
+from ui.widgets.eliding import ElidingButton, literal
 
 _KIND_ICONS = {"success": "circle-check", "warning": "triangle-alert", "info": "info"}
 _KIND_TOKENS = {"success": "success", "warning": "warning", "info": "accent"}
@@ -28,26 +29,6 @@ CARD_TEXT_MAX_HEIGHT = 132      # a longer text scrolls inside the card
 CARD_SUCCESS_MS = 10000         # a success card leaves by itself; a warning waits to be closed
 _ICON = 16
 _CLOSE = 22
-
-
-def _literal(text: str) -> str:
-    """``text`` for a button or menu entry, where a single ``&`` marks a mnemonic."""
-    return text.replace("&", "&&")
-
-
-class _ElidingButton(QPushButton):
-    """A button that paints a shortened text when it is narrower than its text. ``text()``
-    stays whole."""
-
-    def paintEvent(self, event):                     # noqa: N802 (Qt name)
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        room = self.style().subElementRect(
-            QStyle.SubElement.SE_PushButtonContents, option, self).width()
-        # Shortened as it reads, then escaped again: a cut cannot split a "&&".
-        option.text = _literal(option.fontMetrics.elidedText(
-            option.text.replace("&&", "&"), Qt.TextElideMode.ElideRight, room))
-        QStylePainter(self).drawControl(QStyle.ControlElement.CE_PushButton, option)
 
 
 class NotificationBanner(QFrame):
@@ -66,7 +47,7 @@ class NotificationBanner(QFrame):
         self._on_action = None
         self._leaves = False
         self._action_text = ""
-        self.action_btn = _ElidingButton()
+        self.action_btn = ElidingButton()
         self.action_btn.setProperty("variant", "ghost")
         self.action_btn.clicked.connect(self._run_action)
         self.action_btn.hide()
@@ -154,7 +135,7 @@ class NotificationBanner(QFrame):
         has_action = bool(action_text) and on_action is not None
         self._on_action = on_action if has_action else None
         self._action_text = action_text if has_action else ""
-        self.action_btn.setText(_literal(self._action_text))
+        self.action_btn.setText(literal(self._action_text))
         self.action_btn.setToolTip("")
         self.action_btn.setVisible(has_action)
         self._shown_entry = (kind, message)
@@ -233,7 +214,7 @@ class NotificationBanner(QFrame):
             first = message.splitlines()[0] if message else ""
             text = first if len(first) <= 110 else first[:107] + "…"
             action = menu.addAction(get_icon(_KIND_ICONS[kind], _KIND_TOKENS[kind]),
-                                    _literal(f"{when}  {text}"))
+                                    literal(f"{when}  {text}"))
             action.setToolTip(message)
             action.triggered.connect(
                 lambda _=False, k=kind, m=message: self.show_message(k, m, record=False))

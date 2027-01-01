@@ -168,7 +168,8 @@ inside tables.
 
 Every table is passed to `style_table(table)` (`ui/widgets/tables.py`) where it is made:
 one row height (`table_row_height`), no alternating colours, and no column of row numbers
-except for a preview of data rows (`row_numbers=True`: Export and Petrophysics).
+except for a preview of data rows (`row_numbers=True`: Export and Petrophysics). Row names that
+must stay in view while a wide table scrolls are row headers (`row_names=True`: Zones).
 
 ### 4.4 Section headers
 
@@ -319,7 +320,8 @@ separated by plain hairline rules. License-table HTML takes its border color fro
   Run Analysis on results. Double-clicking a "Not loaded" tops or core node, or a curve
   node, emits `action_requested(str)` (`open_tops`, `open_core`, `page_curves`); the
   Results group or a result opens the log (`tool_log`), loaded core its Diagnostics page
-  (`diag_core`). A double click that opens a tool does not fold the group. On a well that is
+  (`diag_core`), Pc data step 1 of Saturation-Height (`shf_data`). Pc data and a deviation
+  survey have a row only in a well that has them. A double click that opens a tool does not fold the group. On a well that is
   not active, Open Tops and Open Core make it the active well first.
 - A formation with zone parameters (project · zone or this well's well · zone) carries a
   marker and a tooltip listing them. Double-clicking a formation without them emits
@@ -361,7 +363,8 @@ separated by plain hairline rules. License-table HTML takes its border color fro
 - Scope bar (`ui/widgets/scope_bar.py`) above the pages: checkable `Project` /
   `Well: <name>` buttons (the checked one Primary), a `Zone:` combo (`All zones` plus the
   zones in scope) and a `text_muted` caption ("Values for every well", "UPPER in
-  BKS-01"). It drives `AppModel.set_edit_scope` and follows `scope_changed` back. At the
+  BKS-01"). In the compact (docked) window the zone is on a second row (`set_compact`); the
+  well button shortens a long name (`ElidingButton`, the whole name in its tooltip). It drives `AppModel.set_edit_scope` and follows `scope_changed` back. At the
   flat project scope the pages look exactly as before.
 - At any other scope each scoped field gets a `FieldModeControl`: a 22px tool button
   whose menu holds Auto (`refresh-cw`, only where the parameter supports it) / Manual
@@ -577,7 +580,11 @@ user choice.
 - **View and layouts on the toolbar** (v2.3.3), right of the well selector: the two view actions
   as icon buttons (`ViewButton`, the one in use on `bg_pressed`, not the accent) and **Layouts**
   (`InstantPopup`, chevron from the stylesheet), icon only under a window width of 1360 px. The
-  well indicator comes last, so it is the first to go where the toolbar is too narrow.
+  well indicator comes last, so it is the first to go where the toolbar is too narrow. Under
+  1360 px with several wells, Save and Stop are icons too, and the reason beside Run
+  (`ElidingLabel`) is shortened, so the view buttons and Layouts stay.
+- **Nothing open**: the empty area says `No tool is open.` (`PlaceholderLabel`) above an
+  `Open a Tool` button with the menu of the **+** button, in both views.
 - **Presets.** `apply_preset` opens the tools of a `Preset` in sub-window view, Log Display on the
   left with 58 % of the width (within the minimum sizes), the others in a column at the right; a
   second tool of the column needs the height for both minimums. The other tools are closed as by
@@ -694,7 +701,8 @@ Methods is the reference and has no number, `STEP_PANELS` in `ui/tabs/lrlc_tab.p
   missing). On the step it names, the line has no link. When every step is done it says so
   in the success colour.
 - The order is shown, not forced: every step can be opened at any time. The tool opens on
-  the step where the work continues the first time it is shown and after New Project;
+  the step where the work continues the first time it is shown and after New Project or a
+  loaded session (`restart_steps`);
   afterwards the user's choice is kept. A step never changes page by itself after an
   action; the status text of the action names the next step instead.
 - The switch of a step is on the page of that step. (The cause table of the LRLC

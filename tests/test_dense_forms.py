@@ -254,6 +254,7 @@ def test_the_tables_of_the_window_keep_the_one_style(qtbot):
     qtbot.addWidget(w, before_close_func=lambda w: w._set_busy(None))
     _load_well(w)
     numbered = (w.export_tab.preview_table, w.petro_tab.results_table)    # previews of samples
+    named = (w.params_window.zone_grid.table,)                           # names that stay in view
     tables = w.findChildren(QTableView)
     assert len(tables) > 20
     height = METRICS["table_row_height"]
@@ -262,7 +263,7 @@ def test_the_tables_of_the_window_keep_the_one_style(qtbot):
         rows = table.verticalHeader()
         state = (table.alternatingRowColors(), rows.defaultSectionSize(),
                  rows.minimumSectionSize(), not rows.isHidden())
-        if state != (False, height, height, table in numbered):
+        if state != (False, height, height, table in numbered + named):
             owner = table.parentWidget()
             bad.append((type(owner).__name__, table.objectName(), state))
     assert not bad, bad

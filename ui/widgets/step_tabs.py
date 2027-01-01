@@ -137,6 +137,12 @@ class GuidedSteps:
         self._opened = self._open_pending = True
         QTimer.singleShot(0, self._open_if_pending)
 
+    def restart_steps(self):
+        """Another project is open: as the first time, the tool opens on its next step."""
+        self._opened = self._open_pending = False
+        if self.isVisible():
+            self._open_first_time()
+
     def _open_if_pending(self):
         if self._open_pending:
             self.open_next_step()

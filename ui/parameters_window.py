@@ -287,6 +287,7 @@ class ParametersWindow(QDockWidget):
         self._compact = compact
         self.page_list.setVisible(not compact)
         self.page_bar.setVisible(compact)
+        self.scope_bar.set_compact(compact)
         self.footer_layout.setDirection(QBoxLayout.Direction.TopToBottom if compact
                                         else QBoxLayout.Direction.LeftToRight)
 

@@ -1,13 +1,16 @@
 """Scope selector of the Parameters window (spec §4.8): Project | Well, plus a zone."""
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QButtonGroup, QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QBoxLayout, QButtonGroup, QComboBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+    QVBoxLayout, QWidget,
 )
 
 from themes.helpers import set_status
 from themes.tokens import SPACING as SP
+from ui.widgets.eliding import ElidingButton, literal
 
 ALL_ZONES = "All zones"
+WELL_MIN_WIDTH = 80         # a long well name is shortened, down to this
 
 
 def _repolish(widget: QWidget):
@@ -26,7 +29,9 @@ class ScopeBar(QWidget):
         self.setObjectName("ScopeBar")
 
         self.project_btn = QPushButton("Project")
-        self.well_btn = QPushButton("Well")
+        self.well_btn = ElidingButton("Well")
+        self.well_btn.setMinimumWidth(WELL_MIN_WIDTH)
+        self.well_btn.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         for button in (self.project_btn, self.well_btn):
             button.setCheckable(True)
         group = QButtonGroup(self)
@@ -35,19 +40,27 @@ class ScopeBar(QWidget):
         group.addButton(self.well_btn)
         self.zone_combo = QComboBox()
         self.zone_combo.setMinimumContentsLength(14)
+        self.zone_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.zone_combo.setToolTip("Zone to edit (formation name)")
         self.caption = QLabel("")
         set_status(self.caption, "muted")
 
-        row = QHBoxLayout()
+        scope_row = QHBoxLayout()
+        scope_row.setSpacing(SP["xs"])
+        scope_row.addWidget(self.project_btn)
+        scope_row.addWidget(self.well_btn)
+        zone_row = QHBoxLayout()
+        zone_row.setSpacing(SP["xs"])
+        zone_row.addWidget(QLabel("Zone:"))
+        zone_row.addWidget(self.zone_combo)
+        for part in (scope_row, zone_row):
+            part.addStretch()
+        row = self._rows = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SP["xs"])
-        row.addWidget(self.project_btn)
-        row.addWidget(self.well_btn)
-        row.addSpacing(SP["md"])
-        row.addWidget(QLabel("Zone:"))
-        row.addWidget(self.zone_combo)
-        row.addStretch()
+        row.setSpacing(SP["sm"])
+        row.addLayout(scope_row)
+        row.addLayout(zone_row, 1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SP["md"], SP["sm"], SP["md"], SP["sm"])
         layout.setSpacing(SP["xs"])
@@ -65,6 +78,11 @@ class ScopeBar(QWidget):
         model.project.tops_changed.connect(self.refresh)
         model.scoped_params_changed.connect(self.refresh)
         self.refresh()
+
+    def set_compact(self, compact: bool):
+        """Docked there is no room for both on one row: the zone goes under the scope."""
+        self._rows.setDirection(QBoxLayout.Direction.TopToBottom if compact
+                                else QBoxLayout.Direction.LeftToRight)
 
     # ---- user -> model ----
     def _on_user_scope(self, *_args):
@@ -102,7 +120,8 @@ class ScopeBar(QWidget):
         self._syncing = True
         try:
             name = self.well_name()
-            self.well_btn.setText(f"Well: {name}" if name else "Well")
+            self.well_btn.setText(literal(f"Well: {name}") if name else "Well")
+            self.well_btn.setToolTip(name)
             self.well_btn.setEnabled(bool(name))
             is_well = self.model.edit_scope == "well" and bool(name)
             self.well_btn.setChecked(is_well)

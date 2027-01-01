@@ -32,6 +32,7 @@ _CONTEXT_ACTIONS = {
     "tops": ("open_tops", "page_scope"),
     "top": ("open_tops", "page_scope"),
     "core": ("open_core", "page_core"),
+    "pc": ("open_pc", "tool_shf"),
     "survey": ("survey_settings", "open_survey"),
     "results": ("run_analysis",),
     "result": ("run_analysis",),
@@ -396,6 +397,14 @@ class DataBrowserPanel(QWidget):
                             muted=True, group=True)
         well.appendRow(row)
 
+        # Pc data: only for a well that has them
+        if ds.pc_data is not None:
+            curves = len(ds.pc_data.curves())
+            well.appendRow(self._row(
+                "Pc data", f"{curves} curve{'' if curves == 1 else 's'} · "
+                           f"{ds.pc_data.n_points()} points",
+                "pc", "database", dot="success", group=True))
+
         # Deviation survey: only for a well that has one
         if ds.survey:
             used = ds.survey.get("use")
@@ -539,5 +548,7 @@ class DataBrowserPanel(QWidget):
         elif kind in ("results", "result"):
             self._keep_expanded(name_index)
             self.action_requested.emit("tool_log")
+        elif kind == "pc":
+            self.action_requested.emit("shf_data")
         elif kind == "core":
             self.action_requested.emit("diag_core")

@@ -64,9 +64,14 @@ def test_classic_hcpv_mode_changes_the_track(tab):
     assert tuple(tab.classic_log.figure.axes[5].get_xlim()) == (0, 0.5)
 
 
-def test_classic_hcpv_show_off_empties_the_track(tab):
+def _titles(tab):
+    return [ax.get_title() for ax in tab.classic_log.figure.axes]
+
+
+def test_classic_hcpv_show_off_leaves_the_track_out(tab):
+    assert "HCPV" in _titles(tab)
     tab.show_hcpv_check.setChecked(False)
-    assert _hcpv_labels(tab) == []
+    assert "HCPV" not in _titles(tab)
     tab.show_hcpv_check.setChecked(True)
     assert _hcpv_labels(tab) == ["dHCPV_NET_PAY", "HCPV_CUM_NET_PAY"]
 
@@ -151,7 +156,9 @@ def test_interactive_zoom_and_region_update_the_crossplots(qtbot):
     widget.interactive_log.depth_region.setRegion([top, base])
     assert widget.xplot_top_spin.value() == pytest.approx(top, abs=0.06)
     assert widget.xplot_bottom_spin.value() == pytest.approx(base, abs=0.06)
-    assert widget.top_spin.value() == pytest.approx(top, abs=0.06)
+    # the log has not moved: its depth boxes and zone stay, and the interval is the user's
+    assert widget.top_spin.value() == pytest.approx(lo + (hi - lo) * 0.2, abs=0.06)
+    assert not widget.xplot_sync_check.isChecked()
 
 
 def test_interactive_tops_toggle_clears_and_restores(qtbot):

@@ -50,6 +50,7 @@ from services.session_service import (
 from modules.fingerprint import fingerprint_file
 from services.restore_service import RestoreWorker
 from .widgets.about_dialog import AboutDialog
+from .widgets.eliding import ElidingLabel
 from .widgets.notification_banner import NotificationBanner
 from .widgets.status_chip import StatusChip
 from .parameters_window import PAGES, ParametersWindow
@@ -399,6 +400,7 @@ class MainWindow(QMainWindow):
             self.params_window.curve_mapping_widget.mapping_changed,
         ):
             signal.connect(lambda *_: self.data_browser.rebuild())
+        self.model.project.pc_changed.connect(lambda _keys: self.data_browser.rebuild())
         self.params_window.run_requested.connect(self._run_from_shortcut)
         self.params_window.calculate_rw_rsh_clicked.connect(self._on_calculate_rw_rsh)
         self.params_window.calculate_shale_clicked.connect(self._on_calculate_shale)
@@ -521,8 +523,10 @@ class MainWindow(QMainWindow):
         for signal in (self.model.core_data_loaded, self.model.project.wells_changed):
             signal.connect(self._mark_rock_tab_dirty)
         # Pc data, the wells and the results reach the Saturation-Height tab when it is visible.
+        # The tops too: its Contacts step has a row for each zone.
         for signal in (getattr(self.model.project, "pc_changed", None),
-                       self.model.project.wells_changed):
+                       self.model.project.wells_changed, self.model.project.tops_changed,
+                       self.model.formation_tops_loaded):
             if signal is not None:
                 signal.connect(self._mark_shf_tab_dirty)
         # LRLC results, parameters, scoped values and the wells reach the Workbench when visible.
@@ -1203,7 +1207,7 @@ class MainWindow(QMainWindow):
         # Why Run (or Run All Wells) cannot be used now; hidden while both can.
         from themes.helpers import set_status
 
-        self.run_reason = QLabel("")
+        self.run_reason = ElidingLabel()       # a long reason gives way to the buttons
         self.run_reason.setObjectName("RunReason")
         set_status(self.run_reason, "muted")
         self._run_reason_action = toolbar.addWidget(self.run_reason)
@@ -1246,11 +1250,21 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event):                        # noqa: N802 (Qt name)
         super().resizeEvent(event)
-        button = getattr(self, "layouts_button", None)
-        if button is not None:              # its name where the toolbar has room for it
-            button.setToolButtonStyle(
-                Qt.ToolButtonStyle.ToolButtonTextBesideIcon if self.width() >= WIDE_TOOLBAR
-                else Qt.ToolButtonStyle.ToolButtonIconOnly)
+        if hasattr(self, "main_toolbar"):
+            self._fit_toolbar()
+
+    def _fit_toolbar(self):
+        """Names only where the toolbar has room for them, so that the view buttons and Layouts
+        stay on it: Layouts has its name in a wide window; Save and Stop are icons in a narrow
+        one that also holds the well selector and Run All Wells."""
+        named = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        icon = Qt.ToolButtonStyle.ToolButtonIconOnly
+        wide = self.width() >= WIDE_TOOLBAR
+        crowded = not wide and len(self.model.project) > 1
+        self.layouts_button.setToolButtonStyle(named if wide else icon)
+        save = self.main_toolbar.widgetForAction(self.actions_["save_session"])
+        for button in (save, self.stop_button):
+            button.setToolButtonStyle(icon if crowded else named)
 
     def _refresh_layouts_icon(self):
         from themes.icon_loader import get_icon
@@ -1880,6 +1894,8 @@ class MainWindow(QMainWindow):
         action = getattr(self, "_well_selector_action", None)
         if action is not None:
             action.setVisible(len(self.model.project) > 1)
+        if hasattr(self, "main_toolbar"):
+            self._fit_toolbar()
 
     def _note_loaded_las(self):
         """A LAS file the user asked for and that became a well goes to the recent files."""
@@ -2500,6 +2516,10 @@ class MainWindow(QMainWindow):
                 self.model.mark_dirty()
             if kind == "tops":
                 project.tops_changed.emit(list(changed))
+            elif changed:
+                # These tools use the core of every well, not only of the active one.
+                self._mark_rock_tab_dirty()
+                self._mark_ml_tab_dirty()
             self._recompute_stale(changed)
             if active_key in changed:
                 self._refresh_active_well_ui()
@@ -2929,6 +2949,9 @@ class MainWindow(QMainWindow):
             self.workspace.open("log")
             self.workspace.refresh_visible()     # a log that waits for its redraw is drawn first
             self.log_tab.show_zone(key.split(":", 1)[1])
+        elif key == "shf_data":
+            self.workspace.open("shf")
+            self.shf_tab.go_to_step(0)
         elif key == "diag_core":
             self.workspace.open("diag")
             self.diag_tab.open_page("core")
@@ -3440,6 +3463,8 @@ class MainWindow(QMainWindow):
         # Restored wells have no results and need a run.
         self._recompute_stale()
         self.ml_tab.reset_ui()
+        self.rock_tab.restart_steps()
+        self.shf_tab.restart_steps()
         self._show_load_notes(None, notes, *self._ml_restore_offer())
         self.statusBar.showMessage(f"Session loaded from {self._restore_path}")
 

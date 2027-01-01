@@ -162,7 +162,6 @@ class ShfTab(GuidedSteps, QWidget):
         self._estimate_text = ""
         self._updating = False
         self._batch_running = False
-        self._opened = False             # the first time it is shown it opens on the next step
         self._setup_ui()
         self.update_display()
         for signal in (model.analysis_complete, model.project.well_updated,
@@ -1296,3 +1295,4 @@ class ShfTab(GuidedSteps, QWidget):
         self.contact_status.setText("")
         self.update_display()
         self.open_next_step()
+        self.restart_steps()

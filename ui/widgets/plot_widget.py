@@ -670,8 +670,8 @@ class CompositeLogPlot(PlotWidget):
             depth_range: Optional tuple (top, bottom) for depth filtering
             formation_tops: Optional FormationTops object for overlay
             hcpv_curves: Optional HCPV track curves as (column, colour, log,
-                x_range) tuples; ``[]`` leaves the track empty and ``None``
-                keeps the Net Pay default.
+                x_range) tuples; the track is left out when the results have none
+                of them, as with ``[]``. ``None`` keeps the Net Pay default.
             rt_margin_min: bands with RT_MARGIN below this are drawn hatched
                 (Rock Type track, only when the results have ROCK_TYPE).
             rt_count: number of rock types in the definitions (colour spacing).
@@ -703,14 +703,15 @@ class CompositeLogPlot(PlotWidget):
             for c in ("RT_SW", "RT_CUT", "LRLC_FLAG", "RT_SAND", "RT_PYR", "RT_INV", "RXO_INV",
                       "RT_DECON")
         )
-        n_axes = 6 + int(has_rock) + int(has_resid) + int(has_lrlc_rt)
+        has_hcpv = hcpv_curves is None or any(c[0] in filtered.columns for c in hcpv_curves)
+        n_axes = 5 + int(has_hcpv) + int(has_rock) + int(has_resid) + int(has_lrlc_rt)
         # Axis index map; the Resistivity track sits after Sw and shifts the rest
         idx = {"gr": 0, "phi": 1, "sw": 2}
         nxt = 3
         if has_lrlc_rt:
             idx["rt"] = nxt
             nxt += 1
-        for key in ("perm", "flags", "hcpv"):
+        for key in ("perm", "flags", *(("hcpv",) if has_hcpv else ())):
             idx[key] = nxt
             nxt += 1
         if has_rock:
@@ -992,11 +993,12 @@ class CompositeLogPlot(PlotWidget):
             hcpv_curves = [("dHCPV_NET_PAY", None, False, None),
                            ("HCPV_CUM_NET_PAY", None, False, None)]
         hcpv_drawn = False
+        hcpv_ax = axes[idx["hcpv"]] if has_hcpv else None
         for name, color, _log, x_range in hcpv_curves:
             if name not in filtered.columns:
                 continue
             cumulative = name.startswith("HCPV_CUM")
-            axes[idx["hcpv"]].plot(
+            hcpv_ax.plot(
                 filtered[name].values,
                 depth,
                 color=color or get_plot_color(name),
@@ -1005,13 +1007,14 @@ class CompositeLogPlot(PlotWidget):
                 label=name,
             )
             if x_range:
-                axes[idx["hcpv"]].set_xlim(*x_range)
+                hcpv_ax.set_xlim(*x_range)
             hcpv_drawn = True
 
-        axes[idx["hcpv"]].set_title("HCPV", fontsize=TITLE_SIZE)
-        axes[idx["hcpv"]].set_xlabel("Volume (ft)", fontsize=LABEL_SIZE)
+        if has_hcpv:
+            hcpv_ax.set_title("HCPV", fontsize=TITLE_SIZE)
+            hcpv_ax.set_xlabel("Volume (ft)", fontsize=LABEL_SIZE)
         if hcpv_drawn:
-            axes[idx["hcpv"]].legend(loc="upper right", fontsize=6)
+            hcpv_ax.legend(loc="upper right", fontsize=6)
 
         # Track 7: Rock Type (categorical bands; hatched where weak)
         if has_rock:
@@ -1045,6 +1048,8 @@ class CompositeLogPlot(PlotWidget):
             for top in tops_list:
                 top_depth = top.get("top_depth", 0)
                 name = top.get("name", "")
+                if depth_range and not depth_range[0] <= top_depth <= depth_range[1]:
+                    continue                 # a line there would stretch the depth axis
 
                 # Draw horizontal line on all axes
                 for ax in axes:
@@ -1064,9 +1069,14 @@ class CompositeLogPlot(PlotWidget):
                     fontsize=6,
                     color=get_plot_color("FORMATION_TOP"),
                     verticalalignment="bottom",
+                    clip_on=True,
                     transform=axes[0].get_yaxis_transform(),
                 )
 
+        if depth_range:
+            # Exactly these depths, with room above for the name of a top at the first one.
+            margin = 0.02 * (depth_range[1] - depth_range[0])
+            axes[0].set_ylim(depth_range[1] + margin, depth_range[0] - margin)
         # Explicitly set margins to ensure x-axis labels visible
         # Revert bottom margin to normal since we use single scale
         self.figure.subplots_adjust(

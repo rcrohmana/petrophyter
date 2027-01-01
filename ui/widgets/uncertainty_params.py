@@ -94,6 +94,13 @@ class _Row:
         self.per_well.setToolTip(_PER_WELL_TIP + {"rw": _RW_TIP, "temp_gradient": _GRADIENT_TIP}
                                  .get(name, ""))
 
+        # The name of the parameter scrolls away in a narrow window: every field says it too.
+        fields = {"kind": self.kind, "mode": self.mode, **self.spins}
+        for field, widget in fields.items():
+            text = f"{PARAM_LABELS[name]}: {field}"
+            widget.setToolTip(text)
+            widget.setAccessibleName(text)
+
     def current_mode(self):
         return self.mode.currentData()
 

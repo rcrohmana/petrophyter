@@ -62,6 +62,9 @@ class StubCore:
     def __init__(self, depths, phi, perm):
         self.d, self.phi, self.perm = depths, phi, perm
 
+    def get_summary(self):                                   # read by the Data Browser
+        return {"n_samples": len(self.d)}
+
     def get_core_porosity(self):
         import numpy as np
         return np.array(self.d), np.array(self.phi)

@@ -40,10 +40,11 @@ class ZoneParamGrid(QWidget):
         self.caption.setObjectName("PlaceholderLabel")
         self.caption.setWordWrap(True)
         self.table = QTableWidget(0, len(self.columns))
-        style_table(self.table)
+        # The names are the row headers: they stay while the values scroll sideways.
+        style_table(self.table, row_names=True)
+        self.table.setColumnHidden(0, True)
         self.table.setHorizontalHeaderLabels(
             ["Zone"] + [SPECS[n].label for n in GRID_PARAMS] + ["GR clean–shale"])
-        self.table.verticalHeader().setVisible(False)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setMinimumHeight(180)
@@ -99,6 +100,9 @@ class ZoneParamGrid(QWidget):
                     item = QTableWidgetItem(zone)
                     item.setFlags(Qt.ItemFlag.ItemIsEnabled)
                     self.table.setItem(row, 0, item)
+                    header = QTableWidgetItem(zone)
+                    header.setToolTip(zone)
+                    self.table.setVerticalHeaderItem(row, header)
                     for col in range(1, len(self.columns)):
                         cell = QTableWidgetItem("")
                         if self.columns[col] == GR_COLUMN:

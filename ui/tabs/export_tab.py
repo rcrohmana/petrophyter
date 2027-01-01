@@ -42,6 +42,8 @@ SCOPE_ACTIVE = "Active well"
 SCOPE_ALL = "All wells"
 PREVIEW_ROWS = 500
 PREVIEW_TITLE = "Results Preview"
+ZONE_ONE_WELL = ("A zone has other depths in every well. Choose the active well to export a zone, "
+                 "or set a depth interval for all wells")
 
 
 class ExportTab(QWidget):
@@ -160,7 +162,7 @@ class ExportTab(QWidget):
         self.bottom_md_spin.setSuffix(" ft")
         filter_layout.addWidget(self.bottom_md_spin)
 
-        self.interval_combo.currentIndexChanged.connect(lambda _i: self._update_table_view())
+        self.interval_combo.currentIndexChanged.connect(self._on_interval_chosen)
         self.top_md_spin.valueChanged.connect(self._on_interval_edited)
         self.bottom_md_spin.valueChanged.connect(self._on_interval_edited)
         self._refresh_interval_item()
@@ -266,9 +268,21 @@ class ExportTab(QWidget):
             1, "" if valid else "Set a Bottom MD below the Top MD to use an interval",
             Qt.ItemDataRole.ToolTipRole)
 
+    def _follow_zone(self):
+        """The Zone list shows what the preview and the export use: a zone only while its
+        depths are the selected interval."""
+        if self.interval_combo.currentIndex() == 0:
+            self.zone_combo.setCurrentIndex(0)
+        else:
+            self.zone_combo.follow(self.top_md_spin.value(), self.bottom_md_spin.value())
+
+    def _on_interval_chosen(self, _index=None):
+        self._follow_zone()
+        self._update_table_view()
+
     def _on_interval_edited(self, _value=None):
         self._refresh_interval_item()
-        self.zone_combo.follow(self.top_md_spin.value(), self.bottom_md_spin.value())
+        self._follow_zone()
         if self.interval_combo.currentIndex() == 1 and not self._interval_valid():
             self.interval_combo.setCurrentIndex(0)   # re-enters through the signal
             return
@@ -277,10 +291,11 @@ class ExportTab(QWidget):
 
     def _on_zone_chosen(self, top: float, bottom: float):
         """A zone is the "Selected interval"; "All depths" goes back to the whole log."""
+        zone = self.zone_combo.currentIndex()
         self.interval_combo.setCurrentIndex(0)      # no half-changed interval in between
         self.top_md_spin.setValue(top)
         self.bottom_md_spin.setValue(bottom)
-        if self.zone_combo.currentIndex() > 0:
+        if zone > 0:
             self.interval_combo.setCurrentIndex(1)
 
     def depth_range(self):
@@ -290,6 +305,10 @@ class ExportTab(QWidget):
         return None
 
     def _on_scope_changed(self, _index=None):
+        every_well = self.export_scope() == "all"
+        if every_well and self.zone_combo.currentIndex() > 0:
+            self.interval_combo.setCurrentIndex(0)   # the same zone is deeper in another well
+        self.zone_combo.set_blocked(ZONE_ONE_WELL if every_well else "")
         self._sync_buttons()
         self._update_table_view()
 
@@ -539,7 +558,7 @@ class ExportTab(QWidget):
         if pd.notna(min_depth) and pd.notna(max_depth):
             self.zone_combo.set_spans(
                 current_zone_spans(results, self.model.formation_tops), min_depth, max_depth)
-            self.zone_combo.follow(self.top_md_spin.value(), self.bottom_md_spin.value())
+            self._follow_zone()
         self._interval_key = key
 
         # Update preview table

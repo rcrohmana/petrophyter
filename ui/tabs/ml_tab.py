@@ -423,6 +423,16 @@ class MLTab(GuidedSteps, QWidget):
             return True
         return any(svc.settings_referring(self.model, mid) for mid, _spec in self._registered())
 
+    def _run_used_a_model(self) -> bool:
+        """Whether the last run of a well had the output of a model. A filled curve may be
+        meant for one well only, so it need not be the active well."""
+        for ds in self.model.project.wells:
+            ml = (getattr(ds, "summary", None) or {}).get("ml") or {}
+            rows = [*(ml.get("inputs") or {}).values(), ml.get("rock_type"), ml.get("perm")]
+            if ds.calculated and any(row and row.get("available") for row in rows):
+                return True
+        return False
+
     def step_states(self) -> list:
         """One of ``done``, ``todo`` or ``attention`` for each step, in order."""
         registered = self._registered()
@@ -436,7 +446,8 @@ class MLTab(GuidedSteps, QWidget):
         use = "todo"
         if self._used_in_analysis():
             ds = self.model.active_well
-            use = "attention" if ds is not None and ds.calculated and ds.stale else "done"
+            if ds is not None and ds.calculated:
+                use = "done" if not ds.stale and self._run_used_a_model() else "attention"
         return [data, train, models, use]
 
     def next_step(self) -> tuple:
@@ -465,9 +476,15 @@ class MLTab(GuidedSteps, QWidget):
             return at_step(STEP_MODELS, "select a model and press Apply to wells.")
         if self._used_in_analysis():
             ds = self.model.active_well
-            if ds is not None and ds.stale:
+            if ds is None:
+                return (STEP_USE, "Step 4: open a LAS file to use the model in a well.",
+                        "Open LAS File(s)…", "action.open_las")
+            if ds.stale or not ds.calculated:
                 return at_step(STEP_USE, "run the analysis to use the model in "
                                          f"{ds.display_name or ds.key}.")
+            if not self._run_used_a_model():
+                return at_step(STEP_MODELS, "the last run had no output of the model. Apply it to "
+                                            f"{ds.display_name or ds.key}, then run again.")
             return None, "The analysis uses a model of this project. The switch is in step 4.", "", ""
         if all(spec.display_only for _mid, spec in registered):
             return None, "The outputs are in the wells, for display, QC and export.", "", ""
@@ -1255,6 +1272,7 @@ class MLTab(GuidedSteps, QWidget):
         self.update_display()
         if _available():
             self.open_next_step()
+            self.restart_steps()
 
     def show_retrain_hint(self) -> int:
         """Number of models a restored session still needs to retrain."""

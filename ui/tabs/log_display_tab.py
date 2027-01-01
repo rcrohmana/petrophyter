@@ -24,7 +24,7 @@ import numpy as np
 
 from ..widgets.plot_widget import CompositeLogPlot, CrossPlot
 from ..widgets.check_menu import CheckMenu
-from ..widgets.zone_combo import ZoneCombo, current_zone_spans, zone_spans
+from ..widgets.zone_combo import UNZONED, ZoneCombo, current_zone_spans
 from ..widgets.interactive_log import InteractiveLogPlot, HAS_PYQTGRAPH
 from themes.colors import get_plot_chrome, get_plot_color
 from themes.tokens import SPACING as SP
@@ -46,6 +46,7 @@ class LogDisplayTab(QWidget):
     def __init__(self, model, parent=None):
         super().__init__(parent)
         self.model = model
+        self._updating_xplot = False  # Guard for the crossplot interval
         self._updating_depth = False  # Guard for the depth widgets only (not the crossplot sync)
         self._scale_span = None  # the depths on the screen at the chosen vertical scale
         self._classic_drawing = False  # True while Classic redraws itself (ignore its zoom events)
@@ -124,7 +125,7 @@ class LogDisplayTab(QWidget):
         # Zone shading: alternating subtle fills with zone labels (off by default)
         self.show_zones_check = QCheckBox("Zone shading")
         self.show_zones_check.setChecked(False)
-        self.show_zones_check.toggled.connect(lambda _on: self._update_plot())
+        self.show_zones_check.toggled.connect(self._on_show_zones_changed)
         controls_layout.addWidget(self.show_zones_check)
 
         controls_layout.addStretch()
@@ -246,6 +247,12 @@ class LogDisplayTab(QWidget):
         self._xplot_timer.setInterval(XPLOT_FOLLOW_MS)
         self._xplot_timer.timeout.connect(self._update_crossplots)
 
+        # So does the interval on the depth track, without slowing the scrolling down.
+        self._interval_timer = QTimer(self)
+        self._interval_timer.setSingleShot(True)
+        self._interval_timer.setInterval(SCALE_FOLLOW_MS)
+        self._interval_timer.timeout.connect(self._show_xplot_interval)
+
         # Crossplot depth filter controls
         xplot_controls = QHBoxLayout()
         xplot_controls.addWidget(QLabel("Crossplot Depth Filter:"))
@@ -318,6 +325,8 @@ class LogDisplayTab(QWidget):
         # Connect depth spinboxes
         self.top_spin.valueChanged.connect(self._on_spinbox_depth_changed)
         self.bottom_spin.valueChanged.connect(self._on_spinbox_depth_changed)
+        for spin in (self.xplot_top_spin, self.xplot_bottom_spin):
+            spin.valueChanged.connect(self._on_xplot_box_edited)
 
     def refresh_theme(self):
         for plot in (
@@ -333,8 +342,7 @@ class LogDisplayTab(QWidget):
         if self.is_interactive_mode():
             self._apply_zone_shading()
         elif self.model.calculated and self.model.results is not None:
-            self._update_classic_log()
-            self._apply_zone_shading()
+            self._redraw_classic()
 
     def crossplots_open(self) -> bool:
         return not self.xplot_group.is_folded()
@@ -350,8 +358,7 @@ class LogDisplayTab(QWidget):
         """Handle sync checkbox change."""
         if state and self.model.calculated:
             # Sync with main log depth
-            self.xplot_top_spin.setValue(self.top_spin.value())
-            self.xplot_bottom_spin.setValue(self.bottom_spin.value())
+            self._set_xplot_boxes(self.top_spin.value(), self.bottom_spin.value())
             self._update_crossplots()
 
     def _on_advanced_toggled(self, shown: bool):
@@ -386,9 +393,10 @@ class LogDisplayTab(QWidget):
         self._update_advanced_tip()
         self._refresh_control_states()
 
-        # Refresh current view
+        # The other engine is drawn now, at the depths that were on the screen
         if self.model.calculated and self.model.results is not None:
             self._update_plot()
+            self._return_to_depths()
 
     def _on_spinbox_depth_changed(self):
         """Handle depth spinbox changes."""
@@ -418,16 +426,38 @@ class LogDisplayTab(QWidget):
     def _sync_crossplot(self, top: float, base: float):
         """Point the crossplots at ``top``-``base`` when "Sync with Log Depth" is on.
 
-        Called from every view change (Classic zoom, Interactive zoom and
-        region selection, the depth boxes). The ``_updating_depth`` guard
-        protects the depth widgets only, never this sync.
+        Called from every view change (Classic zoom, Interactive zoom and the
+        depth boxes). The ``_updating_depth`` guard protects the depth widgets
+        only, never this sync.
         """
         if not self.xplot_sync_check.isChecked():
             return
-        self.xplot_top_spin.setValue(top)
-        self.xplot_bottom_spin.setValue(base)
+        self._set_xplot_boxes(top, base)
         if self.crossplots_open():
             self._xplot_timer.start()
+
+    def _set_xplot_boxes(self, top: float, base: float):
+        """The interval of the crossplots, in its boxes and as the two edges on the depth
+        track of the log."""
+        self._updating_xplot = True
+        try:
+            self.xplot_top_spin.setValue(top)
+            self.xplot_bottom_spin.setValue(base)
+        finally:
+            self._updating_xplot = False
+        self._interval_timer.start()
+
+    def _show_xplot_interval(self):
+        top, base = self.xplot_top_spin.value(), self.xplot_bottom_spin.value()
+        if top < base:
+            self.interactive_log.set_region(top, base)
+
+    def _on_xplot_box_edited(self, _value=None):
+        """An interval of its own: it no longer follows the log, which would replace it."""
+        if self._updating_xplot or self._updating_depth:
+            return
+        self.xplot_sync_check.setChecked(False)
+        self._show_xplot_interval()
 
     # ---- zone and vertical scale ----
     def _depth_moved(self, top: float, bottom: float, span: float = None):
@@ -542,15 +572,21 @@ class LogDisplayTab(QWidget):
         self.depth_selection_changed.emit(top, bottom)
 
     def _on_region_selection_changed(self, top: float, bottom: float):
-        """Handle region selection (drag) changes from interactive viewer."""
+        """An edge on the depth track was dragged: the crossplots get that interval. The log
+        itself has not moved, so its depth boxes, zone and scale stay, and the interval no
+        longer follows the log."""
         if self._updating_depth:
             return
-
-        self._set_depth_boxes(top, bottom)
-        self._depth_moved(top, bottom)
-        self._sync_crossplot(top, bottom)
-
-        self.depth_selection_changed.emit(top, bottom)
+        self.xplot_sync_check.setChecked(False)
+        self._interval_timer.stop()
+        self._updating_xplot = True          # the edges are in the hand of the user
+        try:
+            self.xplot_top_spin.setValue(top)
+            self.xplot_bottom_spin.setValue(bottom)
+        finally:
+            self._updating_xplot = False
+        if self.crossplots_open():
+            self._xplot_timer.start()
 
     def _on_classic_ylim_changed(self, axes):
         """Classic zoom, pan or home: follow the visible depth range."""
@@ -573,14 +609,21 @@ class LogDisplayTab(QWidget):
             else:
                 self.interactive_log.clear_formation_tops()
         elif self.model.calculated and self.model.results is not None:
-            self._update_classic_log()
+            self._redraw_classic()
+
+    def _on_show_zones_changed(self, _on: bool):
+        """The bands lie over the log: the log itself is not drawn again for them."""
+        if not self.model.calculated or self.model.results is None:
+            return
+        if self.is_interactive_mode():
             self._apply_zone_shading()
+        else:
+            self._redraw_classic()
 
     def _on_show_hcpv_changed(self, state: int):
         """Toggle HCPV track visibility."""
         self._refresh_control_states()
-        if self.model.calculated and self.model.results is not None:
-            self._update_plot()
+        self._redraw_here()
 
     def _refresh_control_states(self):
         """Disable a control that cannot act, with a tooltip saying why."""
@@ -701,13 +744,11 @@ class LogDisplayTab(QWidget):
             self.interactive_log.set_core_points(self._core_points())
             self._name_tracks_button()
         elif self.model.calculated and self.model.results is not None:
-            self._update_classic_log()
-            self._apply_zone_shading()
+            self._redraw_classic()
 
     def _on_hcpv_mode_changed(self, index: int):
         """Handle HCPV mode change."""
-        if self.model.calculated and self.model.results is not None:
-            self._update_plot()
+        self._redraw_here()
 
     def _get_hcpv_curve_config(self, columns: list) -> list:
         """Get HCPV curve configuration based on selected mode."""
@@ -790,10 +831,55 @@ class LogDisplayTab(QWidget):
             self._update_classic_log()
         self._apply_zone_shading()
 
+    # ---- drawn again at the depths on the screen ----
+    def _redraw_here(self):
+        """Other curves, the same depths: the log is drawn again where it is."""
+        if not self.model.calculated or self.model.results is None:
+            return
+        if not self.is_interactive_mode():
+            self._redraw_classic()
+            return
+        whole = self._whole_log_shown()
+        low, high = self.interactive_log.depth_track.getViewBox().viewRange()[1]
+        self._update_plot()
+        if not whole:
+            self._updating_depth = True
+            try:
+                self.interactive_log.set_depth_range(low, high, padding=0)
+            finally:
+                self._updating_depth = False
+
+    def _redraw_classic(self):
+        """Draw the Classic log again with the depths it shows, which can reach past the end
+        of a log shorter than the chosen scale."""
+        axes = self.classic_log.figure.axes
+        limits = axes[0].get_ylim() if axes else None
+        self._update_classic_log()
+        axes = self.classic_log.figure.axes
+        if limits and axes:
+            self._classic_drawing = True
+            try:
+                axes[0].set_ylim(limits)
+            finally:
+                self._classic_drawing = False
+            self.classic_log.canvas.draw_idle()
+        self._apply_zone_shading()          # the redraw cleared the bands
+
+    def _whole_log_shown(self) -> bool:
+        return self.zone_combo.currentIndex() == 0 and not self.scale_combo.currentData()
+
+    def _return_to_depths(self):
+        """After a change of engine: the chosen scale, or the depths in the boxes."""
+        if self.scale_combo.currentData():
+            self._on_scale_chosen(self.scale_combo.currentIndex())
+        elif self.is_interactive_mode() and not self._whole_log_shown():
+            self._go_to(self.top_spin.value(), self.bottom_spin.value())
+
     # ---- zone shading ----
     def _zone_spans(self) -> list:
         """[(zone, top, bottom)] of the active well."""
-        return zone_spans(self.model.results, self.model.formation_tops)
+        return [span for span in current_zone_spans(
+                    self.model.results, self.model.formation_tops) if span[0] != UNZONED]
 
     def _clear_zone_items(self):
         plots = getattr(self.interactive_log, "plot_widgets", None) or []
@@ -913,6 +999,7 @@ class LogDisplayTab(QWidget):
         else:
             self.interactive_log.clear_formation_tops()
         self._update_core_points()
+        self._show_xplot_interval()
 
     def _update_classic_log(self):
         """Update classic matplotlib viewer."""
@@ -1091,17 +1178,17 @@ class LogDisplayTab(QWidget):
 
     def reset_ui(self):
         """Reset UI to fresh state for New Project."""
-        # Reset depth spinboxes
-        self.top_spin.setValue(0)
-        self.bottom_spin.setValue(0)
-        self.top_spin.setRange(0, 100000)
-        self.bottom_spin.setRange(0, 100000)
-
-        # Reset crossplot depth spinboxes
-        self.xplot_top_spin.setValue(0)
-        self.xplot_bottom_spin.setValue(0)
-        self.xplot_top_spin.setRange(0, 100000)
-        self.xplot_bottom_spin.setRange(0, 100000)
+        # Reset the depth boxes: nobody moved the log or chose an interval, so neither is drawn
+        # again and "Sync with Log Depth" stays as the user left it. The range first: the box
+        # would stop at the top of the old well.
+        self._updating_depth = self._updating_xplot = True
+        try:
+            for spin in (self.top_spin, self.bottom_spin,
+                         self.xplot_top_spin, self.xplot_bottom_spin):
+                spin.setRange(0, 100000)
+                spin.setValue(0)
+        finally:
+            self._updating_depth = self._updating_xplot = False
 
         # Clear interactive log if available
         if hasattr(self, "interactive_log") and self.interactive_log:
@@ -1118,7 +1205,9 @@ class LogDisplayTab(QWidget):
             self.pk_crossplot.clear()
 
         # Nothing of the old well is redrawn later or remembered
-        self._xplot_timer.stop()            # setting the boxes above may have started it
+        self._xplot_timer.stop()
+        self._interval_timer.stop()
+        self._scale_span = None
         self._clear_zone_items()
         self.zone_combo.set_spans([], 0.0, 0.0)
         self.zone_combo.setCurrentIndex(0)

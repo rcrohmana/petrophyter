@@ -1529,3 +1529,4 @@ class RockTypingTab(GuidedSteps, QWidget):
         self.status_label.setToolTip("")
         self.update_display()
         self.open_next_step()
+        self.restart_steps()

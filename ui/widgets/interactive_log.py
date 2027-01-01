@@ -1219,6 +1219,9 @@ class InteractiveLogPlot(QWidget):
         self._fit_data_tracks()
 
         self._limit_depth()
+        if self._depth_limits:              # the interval of the last log means nothing here
+            self.set_region(*self._depth_limits)
+            self.depth_region.setVisible(True)
         # Auto-range Y only on the depth track (the others follow it)
         self.depth_track.enableAutoRange(axis="y")
         for plot in self.plot_widgets:
@@ -1446,6 +1449,7 @@ class InteractiveLogPlot(QWidget):
         self._extents = []
         self._depth_limits = None
         self._limit_depth()
+        self.depth_region.setVisible(False)
         self._home_x = []
         self._core, self._core_items = {}, {}
         self._rock_rows = []
@@ -1494,8 +1498,6 @@ class InteractiveLogPlot(QWidget):
         self._limit_depth(*((top, bottom) if padding == 0 else ()))
         self._updating_region = True
         self.depth_track.setYRange(top, bottom, padding=padding)
-        if self.depth_region:
-            self.depth_region.setRegion([top, bottom])
         self._updating_region = False
         self.depth_changed.emit(top, bottom)
 

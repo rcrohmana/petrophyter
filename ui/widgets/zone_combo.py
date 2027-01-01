@@ -49,6 +49,7 @@ class ZoneCombo(QComboBox):
         self.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._spans = []
+        self._blocked = ""
         self.activated.connect(self._on_activated)
         self.set_spans([], 0.0, 0.0)
 
@@ -68,10 +69,19 @@ class ZoneCombo(QComboBox):
             self.setCurrentIndex(0)
         finally:
             self.blockSignals(False)
-        has_zones = len(entries) > 1
-        self.setEnabled(has_zones)
-        self.setToolTip("Go to the depths of a zone" if has_zones
-                        else "No formation tops are loaded for this well")
+        self._sync_enabled()
+
+    def set_blocked(self, reason: str = ""):
+        """A ``reason`` why no zone can be chosen now; "" when one can."""
+        self._blocked = reason
+        self._sync_enabled()
+
+    def _sync_enabled(self):
+        has_zones = len(self._spans) > 1
+        self.setEnabled(has_zones and not self._blocked)
+        self.setToolTip(self._blocked or (
+            "Go to the depths of a zone" if has_zones
+            else "No formation tops are loaded for this well"))
 
     def span_of(self, zone: str):
         """``(index, top, bottom)`` of a zone by name, or None."""
