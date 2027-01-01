@@ -244,7 +244,7 @@ A page list on the left groups the pages under four headings, in the order of th
 | Menu | Page | What it controls |
 |---|---|---|
 | **Analysis** | **Analysis Scope** | Whole Well or Per-Formation analysis, and which formations to include |
-| **Analysis** | **Curve Mapping** | Which curve is used as GR, RHOB, NPHI, DT, and RT, and optionally TVD (used for formation temperature). The **Mapped curves** table below the choices shows each curve's unit from the file, its coverage (share of the well's samples with a value, in warning colour below 50 %), its range, and **Auto** (the curve detected from the curve names) or **Manual** (chosen by you; the tooltip names the curve detection would pick) |
+| **Analysis** | **Curve Mapping** | Which curve is used as GR, RHOB, NPHI, DT, and RT, and optionally TVD (used for formation temperature). The **Mapped curves** table below the choices shows each curve's unit from the file, its coverage (share of the well's samples with a value, in warning colour below 50 %), its range, and **Auto** (the curve detected from the curve names) or **Manual** (chosen by you; the tooltip names the curve detection would pick). **Bit size** is for the washout fill of the log only: a bit-size curve is used when the well has one, else the value you enter, else the one in the LAS header. It changes no result |
 | **Parameters** | **VShale** | GR baseline (statistical or custom GRmin and GRmax), the Vshale methods (Linear, Larionov Tertiary, Larionov Older) and the **Primary Vsh** |
 | **Parameters** | **Rock Properties** | Matrix and fluid densities and sonic transit times, and shale parameters, including statistical estimation |
 | **Parameters** | **Porosity Method** | Primary PHIE method used downstream for Sw, permeability, and HCPV, and the **D-N combination** (Average or RMS) for PHIT and PHIE_DN |
@@ -408,12 +408,13 @@ A six-track composite log with a shared depth axis, a seventh **Rock Type** trac
 
 - **Plot Engine** (under **Advanced** at the right of the controls; its tooltip names the engine in use): **Interactive (pyqtgraph)** or **Classic (matplotlib)**. When pyqtgraph is not installed, the first item reads **Interactive (requires pyqtgraph)**, cannot be selected, and **Classic (matplotlib)** is used.
 - **Top Depth** and **Bottom Depth:** the visible depth range.
+- **Template:** which tracks the log shows; see **Templates** below. The button beside the list opens the **Track Editor**, for templates of your own.
 - **Zone:** goes to the depths of a formation, or back to **All depths**. It reads **Custom** when you have moved the log.
 - **Vertical scale:** **Fit well**, **1:200**, **1:500** or **1:1000**, from the depth at the top of the log. The scale on the screen is approximate: it relies on the size the screen reports.
 - **Show Formation Tops:** toggles the formation overlay in either engine; it is disabled, with a tooltip, when the well has no tops.
 - **Zone shading:** shades each zone in the log tracks.
 - **Core Points:** draws the core plugs of the well on the log, in both engines (see below). It is disabled, with a tooltip, when no core porosity or permeability is loaded.
-- **Tracks & Curves:** a menu with every track of the log and the curves on it. Clear a tick to hide a track or a curve; the menu stays open for the next one, and the other tracks take the room of a hidden track. **Show All** brings everything back. The button says how many are hidden. The choice is kept while the application is open, also for other wells; it changes the picture only, never the results or the exports. Interactive engine only.
+- **Tracks & Curves:** a menu with every track of the log and the curves on it. Clear a tick to hide a track or a curve; the menu stays open for the next one, and the other tracks take the room of a hidden track. **Show All** brings everything back. The button says how many are hidden. The choice is kept while the application is open, also for other wells, and each template has its own; it changes the picture only, never the results or the exports. Interactive engine only.
 - **HCPV Show** and the HCPV mode: **Net Pay**, **Net Reservoir**, **Gross**, or **Fraction Only**. Both engines draw the track you choose. With **Show** off, the other tracks get its room. The controls are disabled, with a tooltip saying why, before the results hold HCPV curves, and the mode is disabled while **Show** is off.
 
 The two engines differ as follows:
@@ -424,6 +425,33 @@ The two engines differ as follows:
 | **Classic (matplotlib)** | Static, export-quality plots with a navigation toolbar for pan, zoom, and save. |
 
 Both engines draw the same tracks on the same ranges: GR (0–150 API) with Vsh (0–1) on a second axis, porosity from 0.5 to 0 v/v, Sw from 0 to 1 with the primary Sw solid (**Sw — <model> (primary)**) and the other Sw methods dashed, resistivity on a log axis (0.2–2000 ohm.m), and permeability on a log axis (0.01–10 000 mD). A Wyllie-Rose-only run shows the Wyllie-Rose permeability.
+
+**Templates.** The **Template** list chooses the tracks of the log, in both plot engines. The depths on the screen stay when you change it.
+
+| Template | Tracks |
+|---|---|
+| **Standard Evaluation** | The tracks described above. It needs a run. |
+| **Raw Triple-Combo** | The loaded curves, also before a run. **Lithology**: GR 0–150 API, with caliper and bit size 6–16 in. **Resistivity**: Rt, medium, shallow and flushed zone, 0.2–2000 ohm.m on a log scale. **Neutron-Density**: RHOB 1.95–2.95 g/cc and NPHI 0.45 to −0.15 v/v. |
+| **CPI Interpretation Summary** | GR/Vsh, RT/Perm, porosity, Sw, **Bulk Volume**, flags, and the Rock Type track when there is one. It needs a run. |
+
+Before a run, the line above an empty log says so and opens the Raw Triple-Combo with one click. GR, RT, NPHI and RHOB are the curves of **Curve Mapping**; caliper (`CALI`, `CAL`, `CALIPER`, `HCAL`), bit size (`BS`, `BIT`, `BITSIZE`, `BSIZE`) and the other resistivities are found by their names, and a caliper in millimetres is drawn in inches. The fills of the Raw Triple-Combo are:
+
+- **Washout**: where the caliper is wider than the bit. Without a bit size there is no washout fill. Enter it on **Parameters → Curve Mapping** when the LAS file has none.
+- **Crossover**: where the density curve runs to the left of the neutron curve. Gas does this, but so do a light matrix or a neutron log on another matrix scale, so the fill names what the curves do and not the fluid.
+- **Shale**: where the neutron curve runs to the left of the density curve. On these scales a clean water-filled limestone plots close to zero separation, and a dolomite also separates this way.
+
+The **Bulk Volume** track divides the rock, from 0 at the left to 1 at the right, into hydrocarbon (PHIE × (1 − Sw)), free water, bound water, matrix, and shale/clay (Vsh). Bound water is PHIE × SWIRR, never more than PHIE × Sw, and the free water is the rest of PHIE × Sw; where SWIRR is missing all water counts as free. The right edge of the three fluids is PHIE. Where Vsh and PHIE add up to more than 1, the matrix is 0 and Vsh is cut to fit: this is done for the picture only, the results stay as calculated, and the header gives the number of samples. Depths without PHIE, Sw or Vsh stay empty.
+
+**Track Editor.** The button beside the **Template** list opens the editor in a window of its own, so you can work on the log at the same time. It edits the template the log shows. The three built-in templates cannot be changed: **Duplicate** makes a copy that can. There is nothing to save: a change shows in the log a moment later and is kept on this computer. A value that cannot be used yet, such as an empty scale value, is explained in a line, and the log waits for it. **Revert Changes** goes back to the template as it was when you chose it in the editor.
+
+| Part | What you can do |
+|---|---|
+| **Tracks** | **Add Track** (a track of curves, or one made from the results, such as **Bulk Volume**), **Remove**, **Move Up**, **Move Down**. A template has 1 to 12 tracks. |
+| **Track** | The title, and the width beside the other tracks (1 is the usual width). |
+| **Curves** | The curve, from the list or typed; the values at the left and right edge (a larger value at the left reverses the scale); the unit; **Linear** or **Log**; the colour and the line. A curve chosen from the list comes with its usual scale, or one that fits it in this well. |
+| **Fills between two curves** | The track is shaded where the first curve is to the left of the second. |
+
+A track made from the results has fixed curves and scales. Tracks with two scales write the second above the track; the values of a third are in the header (in Classic: in the legend). **Export…** writes the template to a JSON file and **Import…** reads one; a file that cannot be used is refused with the reason. A session keeps the template it was saved with, so a colleague sees the same log: it is listed as **(from the session)**, and **Keep on This Computer** makes it yours. It goes away with **New Project** or with the next session.
 
 **Rock Type track.** When rock typing is on and applied, both engines add a seventh track of stepped bands, one colour per rock type. The colours come from one ordered ramp, dark for rock type 1 (lowest flow zone indicator) to light for the highest, and unassigned depths are grey. A band is faded and hatched where the rock type comes from the log rather than from core, or where the sample lies close to a boundary between two rock types (a margin below 0.05 in log10 FZI), so a solid band is a rock type measured on core. In the Interactive engine the readout under the log gives the rock type, the FZI and the source at the cursor depth. The track is absent when the run has no rock types.
 

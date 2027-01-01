@@ -179,6 +179,22 @@ PLOT_COLORS = {
     "RES_FILL": "#FFFF00",
     # Rock type with no assignment (ROCK_TYPE == 0).
     "ROCK_TYPE_NONE": "#9A9A9A",
+    # Raw curves of the log templates. NPHI_TRACK is NPHI, lighter on the dark theme only.
+    "NPHI_TRACK": "#0000FF",
+    "CALI": "#C2570C",
+    "BIT_SIZE": "#607D8B",
+    "RM": "#1976D2",
+    "RXO": "#D32F2F",
+    # Fills between two curves, drawn translucent (with GAS_CROSSOVER).
+    "SHALE_FILL": "#8D6E63",
+    "WASHOUT_FILL": "#78909C",
+    # Bulk volumes of the CPI, left to right. Any two of them stay apart in the common kinds
+    # of colour blindness, because a layer can vanish and bring others side by side.
+    "BV_HYDROCARBON": "#2E9E4F",
+    "BV_FREE_WATER": "#6CBDF2",
+    "BV_BOUND_WATER": "#2F5FA8",
+    "BV_MATRIX": "#E9C25A",
+    "BV_CLAY": "#7D5A44",
 }
 
 # Rock types are ordered (RT 1 = lowest quality), so they share one ordinal ramp
@@ -241,5 +257,17 @@ PLOT_COLOR_OVERRIDES = {
         "ts_structural": "#FFB74D",
         "ts_clay": "#BCAAA4",
         "ts_na": "#BDBDBD",
+        "NPHI_TRACK": "#7C9BFF",
+        "CALI": "#FF9E57",
+        "BIT_SIZE": "#90A4AE",
+        "RM": "#64B5F6",
+        "RXO": "#EF7373",
+        "SHALE_FILL": "#A1887F",
+        "WASHOUT_FILL": "#90A4AE",
+        "BV_HYDROCARBON": "#3A9A58",
+        "BV_FREE_WATER": "#7CC4F2",
+        "BV_BOUND_WATER": "#4169BE",
+        "BV_MATRIX": "#E0BE60",
+        "BV_CLAY": "#7E5646",
     }
 }

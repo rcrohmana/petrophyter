@@ -410,6 +410,11 @@ class MainWindow(QMainWindow):
         self.params_window.parameters_updated.connect(self._on_parameters_updated)
         self.params_window.revert_applied.connect(self._on_params_reverted)
         self.params_window.uncertainty_config_changed.connect(self._refresh_uncertainty_actions)
+        self.params_window.bit_size_changed.connect(self._on_bit_size_changed)
+        self.params_window.curve_mapping_widget.mapping_changed.connect(
+            self._on_mapping_changed_before_run)
+        self.log_tab.template_problem.connect(
+            lambda message: self.show_banner("warning", message))
         self.uncertainty_runner.started.connect(self._refresh_uncertainty_actions)
         self.uncertainty_runner.started.connect(self._on_uncertainty_started)
         self.uncertainty_runner.finished.connect(self._refresh_uncertainty_actions)
@@ -785,6 +790,7 @@ class MainWindow(QMainWindow):
         if not self.workspace.apply_layout(layout):
             self.workspace.open("qc")
         self._refresh_start_page()
+        self.log_tab.report_saved_problems()
 
     def _refresh_start_page(self):
         """The start page is the empty state: shown while no well is loaded. The first well
@@ -1400,9 +1406,27 @@ class MainWindow(QMainWindow):
             self._recompute_stale([active])
 
     def _on_tops_of_results_changed(self):
-        """New tops of a well that was run: its log and the Zone lists are drawn again."""
+        """New tops of a well that was run: its log and the Zone lists are drawn again. A log
+        of the loaded curves has them before a run too."""
         if self.model.calculated:
             self.workspace.mark_dirty("log", "petro", "export")
+        elif self.log_tab.can_draw():
+            self.workspace.mark_dirty("log")
+
+    def _on_bit_size_changed(self):
+        """The bit size is saved with the well, and only the log shows it."""
+        self.model.mark_dirty()
+        self._redraw_log_curves()
+
+    def _on_mapping_changed_before_run(self, *_):
+        """A log of the loaded curves follows the mapping; results keep the curves of their run
+        until the next one."""
+        if not self.model.calculated:
+            self._redraw_log_curves()
+
+    def _redraw_log_curves(self):
+        if not self.workspace.is_dirty("log"):        # else it catches up when it is shown
+            self.log_tab.curves_changed()
 
     def _sync_stale_label(self):
         """Show the stale label for the active well's flag."""
@@ -1784,7 +1808,8 @@ class MainWindow(QMainWindow):
         if previous is not None:
             # Same well key: a reload. The well's own tops/core/scope carry over.
             for field in ("formation_tops", "core_data", "analysis_mode",
-                          "selected_formations", "overrides", "zone_overrides", "survey"):
+                          "selected_formations", "overrides", "zone_overrides", "survey",
+                          "bit_size"):
                 setattr(ds, field, getattr(previous, field))
             ds.display_name = previous.display_name or ds.display_name
             self._load_notes.append(f"Reloaded {ds.display_name}")
@@ -3254,7 +3279,8 @@ class MainWindow(QMainWindow):
         self.lrlc_tab.remediation_form.flush()     # a change still waiting belongs in the file
         with _wait_cursor():
             saved = self.session_service.save_session(
-                self.model, file_path, workspace_layout=self.workspace.layout_state())
+                self.model, file_path, workspace_layout=self.workspace.layout_state(),
+                log_template=self.log_tab.template_state())
         if not saved:
             QMessageBox.critical(self, "Error", "Failed to save session")
             return False
@@ -3460,6 +3486,7 @@ class MainWindow(QMainWindow):
         self._refresh_start_page()
         # A project reopens with its windows (a session of v2.0.0 has none: nothing changes).
         self.workspace.apply_layout(session_data.get("workspace_layout"))
+        self.log_tab.apply_template_state(session_data.get("log_template"))
         # Restored wells have no results and need a run.
         self._recompute_stale()
         self.ml_tab.reset_ui()
@@ -3499,6 +3526,7 @@ class MainWindow(QMainWindow):
         self._discard_uncertainty()
         self.ml_tab.cancel_task()
         self.model.reset()
+        self.log_tab.clear_session_template()
         self.banner.clear()
         self.banner.clear_history()     # notes of the closed project
         self._sync_lrlc_guard_action()

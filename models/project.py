@@ -94,6 +94,9 @@ class WellDataset:
         self.ml_inputs: Dict[str, dict] = {}
         # Deviation survey (modules.deviation_survey.make_record), {} without one. An input.
         self.survey: Dict = {}
+        # Bit size in inches entered for this well, None without one. An input for the log
+        # picture only (a BS curve comes first, modules.hole_size); no calculation reads it.
+        self.bit_size: Optional[float] = None
         self.curve_mapping: Dict[str, str] = default_curve_mapping()
         self.analysis_mode = "Whole Well"
         self.selected_formations: List[str] = []

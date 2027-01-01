@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from modules.hole_size import header_bit_size
 from modules.param_scopes import (
     ARCHIE_KEYS, AUTO, AUTO_PARAMS, GR_MANUAL, INHERIT, LITHOLOGY_CUSTOM, LITHOLOGY_PRESETS,
     MANUAL, SPECS, flat_value, gradient_from_header, gradient_header_notes,
@@ -75,6 +76,7 @@ class ParametersWindow(QDockWidget):
     revert_applied = pyqtSignal(str)   # well key whose last-run parameters were restored
     apply_perm_clicked = pyqtSignal()
     run_requested = pyqtSignal()       # Run Analysis of the footer
+    bit_size_changed = pyqtSignal()    # of the active well; for the log only
     uncertainty_config_changed = pyqtSignal()   # Monte Carlo setup edited (not a scoped parameter)
 
     def __init__(self, model, parent=None):
@@ -422,6 +424,7 @@ class ParametersWindow(QDockWidget):
         """Connect internal signals."""
         # Parameter changes
         self.curve_mapping_widget.mapping_changed.connect(self._on_params_changed)
+        self.curve_mapping_widget.bit_size_edited.connect(self._on_bit_size_edited)
         self.analysis_mode_widget.mode_changed.connect(self._on_params_changed)
         self.vsh_params_widget.params_changed.connect(self._on_params_changed)
         self.porosity_method_widget.params_changed.connect(self._on_params_changed)
@@ -585,8 +588,20 @@ class ParametersWindow(QDockWidget):
     def refresh_curve_details(self):
         """Unit, coverage, range and auto/manual of the active well's mapped curves (U11)."""
         from services.curve_details import curve_detail_rows
+        from services.log_curves import bit_size_curve
 
-        self.curve_mapping_widget.set_details(curve_detail_rows(self.model.active_well))
+        ds = self.model.active_well
+        self.curve_mapping_widget.set_details(curve_detail_rows(ds))
+        self.curve_mapping_widget.set_bit_size(
+            getattr(ds, "bit_size", None), bit_size_curve(ds),
+            header_bit_size(getattr(ds, "well_info", None)), has_well=ds is not None)
+
+    def _on_bit_size_edited(self, inches):
+        """Only the log shows it: no parameter changed and no result becomes stale."""
+        ds = self.model.active_well
+        if ds is not None and ds.bit_size != inches:
+            ds.bit_size = inches
+            self.bit_size_changed.emit()
 
     def update_formations_list(self, formations: list):
         """Update formation list in analysis mode widget."""
@@ -1289,6 +1304,7 @@ class ParametersWindow(QDockWidget):
         self.banner.clear_history()     # notes of the closed project
         self.curve_mapping_widget.set_available_curves([], None)
         self.curve_mapping_widget.set_details([])
+        self.curve_mapping_widget.set_bit_size(None, has_well=False)
         self.analysis_mode_widget.set_formations([])
         self.analysis_mode_widget.whole_well_radio.setChecked(True)
         self.set_core_available(False)

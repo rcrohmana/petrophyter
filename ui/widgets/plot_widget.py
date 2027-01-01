@@ -646,6 +646,142 @@ class CompositeLogPlot(PlotWidget):
             edgecolors=get_plot_chrome()["text"], linewidths=0.6,
         )
 
+    @staticmethod
+    def _plot_flags(ax, filtered, depth):
+        """Net pay, the rest of the net reservoir and the screening flags as shaded bands."""
+        if "NET_PAY_FLAG" in filtered.columns:
+            pay = filtered["NET_PAY_FLAG"].values
+            ax.fill_betweenx(
+                depth, 0, pay, color=get_plot_color("PAY"), alpha=0.7, label="Pay"
+            )
+        if "NET_RES_FLAG" in filtered.columns:
+            res = filtered["NET_RES_FLAG"].values
+            # Only show reservoir where not already pay
+            res_only = res.copy()
+            if "NET_PAY_FLAG" in filtered.columns:
+                res_only = res - filtered["NET_PAY_FLAG"].values
+                res_only = np.clip(res_only, 0, 1)
+            ax.fill_betweenx(
+                depth, 0, res_only, color=get_plot_color("RES_FILL"), alpha=0.5, label="Res"
+            )
+        lrlc_flags = [
+            (c, lbl)
+            for c, lbl in (("LRLC_FLAG", "LRLC"), ("ELASTIC_FLAG", "Elastic"),
+                          ("WATER_FREE_FLAG", "Water-free"))
+            if c in filtered.columns
+        ]
+        for col, lbl in lrlc_flags:
+            ax.fill_betweenx(
+                depth,
+                0,
+                np.nan_to_num(filtered[col].values.astype(float)),
+                color=get_plot_color(col),
+                alpha=0.35,
+                label=lbl,
+            )
+        ax.set_xlim(0, 1)
+        ax.set_title("Pay Flags", fontsize=TITLE_SIZE)
+        ax.set_xlabel("Flag", fontsize=LABEL_SIZE)
+        if (
+            "NET_PAY_FLAG" in filtered.columns
+            or "NET_RES_FLAG" in filtered.columns
+            or lrlc_flags
+        ):
+            ax.legend(loc="upper right", fontsize=6)
+
+    @staticmethod
+    def _plot_hcpv(ax, filtered, depth, hcpv_curves):
+        """HCPV curves, given as (column, colour, log, x_range); the cumulative ones dashed."""
+        hcpv_drawn = False
+        for name, color, _log, x_range in hcpv_curves:
+            if name not in filtered.columns:
+                continue
+            cumulative = name.startswith("HCPV_CUM")
+            ax.plot(
+                filtered[name].values,
+                depth,
+                color=color or get_plot_color(name),
+                linewidth=1.0 if cumulative else 0.8,
+                linestyle="--" if cumulative else "-",
+                label=name,
+            )
+            if x_range:
+                ax.set_xlim(*x_range)
+            hcpv_drawn = True
+
+        ax.set_title("HCPV", fontsize=TITLE_SIZE)
+        ax.set_xlabel("Volume (ft)", fontsize=LABEL_SIZE)
+        if hcpv_drawn:
+            ax.legend(loc="upper right", fontsize=6)
+
+    @staticmethod
+    def _plot_residual(ax, filtered, depth):
+        """Sw minus the saturation-height Sw on its fixed range, with a zero line."""
+        r_lo, r_hi = ts.SHF_RESID_RANGE
+        ax.plot(
+            filtered["SW_SHF_RESID"].values,
+            depth,
+            color=get_plot_color("SW_SHF_RESID"),
+            linewidth=0.8,
+            label="Sw − Sw SHF",
+        )
+        ax.axvline(0.0, color=get_plot_color("grid"), linewidth=0.8)
+        ax.set_xlim(r_lo, r_hi)
+        ax.set_title(ts.SHF_RESID_TITLE, fontsize=TITLE_SIZE)
+        ax.set_xlabel("Sw − Sw SHF (v/v)", fontsize=LABEL_SIZE)
+
+    @staticmethod
+    def _plot_tops(axes, formation_tops, depth_range=None):
+        """A line on every track at each formation top, with its name on the first track."""
+        if formation_tops is not None:
+            tops_list = []
+            if hasattr(formation_tops, "formations") and isinstance(
+                formation_tops.formations, list
+            ):
+                for fm in formation_tops.formations:
+                    tops_list.append({"name": fm.name, "top_depth": fm.top_depth})
+
+            for top in tops_list:
+                top_depth = top.get("top_depth", 0)
+                name = top.get("name", "")
+                if depth_range and not depth_range[0] <= top_depth <= depth_range[1]:
+                    continue                 # a line there would stretch the depth axis
+
+                # Draw horizontal line on all axes
+                for ax in axes:
+                    ax.axhline(
+                        y=top_depth,
+                        color=get_plot_color("FORMATION_TOP"),
+                        linestyle="--",
+                        linewidth=1,
+                        alpha=0.8,
+                    )
+
+                # Add label on first axis
+                axes[0].text(
+                    0.02,
+                    top_depth,
+                    name,
+                    fontsize=6,
+                    color=get_plot_color("FORMATION_TOP"),
+                    verticalalignment="bottom",
+                    clip_on=True,
+                    transform=axes[0].get_yaxis_transform(),
+                )
+
+    def _finish(self, axes, depth_range=None, top=0.95):
+        """The depths asked for, and the room around the tracks."""
+        if depth_range:
+            # Exactly these depths, with room above for the name of a top at the first one.
+            margin = 0.02 * (depth_range[1] - depth_range[0])
+            axes[0].set_ylim(depth_range[1] + margin, depth_range[0] - margin)
+        # Explicitly set margins to ensure x-axis labels visible
+        # Revert bottom margin to normal since we use single scale
+        self.figure.subplots_adjust(
+            left=0.06, right=0.98, top=top, bottom=0.08, wspace=0.15
+        )
+        self.canvas.draw()
+
     def plot_petrophysics_summary(
         self,
         results: pd.DataFrame,
@@ -948,73 +1084,14 @@ class CompositeLogPlot(PlotWidget):
         axes[idx["perm"]].legend(loc="upper right", fontsize=6)
 
         # Track 5: Pay flags (if available)
-        if "NET_PAY_FLAG" in filtered.columns:
-            pay = filtered["NET_PAY_FLAG"].values
-            axes[idx["flags"]].fill_betweenx(
-                depth, 0, pay, color=get_plot_color("PAY"), alpha=0.7, label="Pay"
-            )
-        if "NET_RES_FLAG" in filtered.columns:
-            res = filtered["NET_RES_FLAG"].values
-            # Only show reservoir where not already pay
-            res_only = res.copy()
-            if "NET_PAY_FLAG" in filtered.columns:
-                res_only = res - filtered["NET_PAY_FLAG"].values
-                res_only = np.clip(res_only, 0, 1)
-            axes[idx["flags"]].fill_betweenx(
-                depth, 0, res_only, color=get_plot_color("RES_FILL"), alpha=0.5, label="Res"
-            )
-        lrlc_flags = [
-            (c, lbl)
-            for c, lbl in (("LRLC_FLAG", "LRLC"), ("ELASTIC_FLAG", "Elastic"),
-                          ("WATER_FREE_FLAG", "Water-free"))
-            if c in filtered.columns
-        ]
-        for col, lbl in lrlc_flags:
-            axes[idx["flags"]].fill_betweenx(
-                depth,
-                0,
-                np.nan_to_num(filtered[col].values.astype(float)),
-                color=get_plot_color(col),
-                alpha=0.35,
-                label=lbl,
-            )
-        axes[idx["flags"]].set_xlim(0, 1)
-        axes[idx["flags"]].set_title("Pay Flags", fontsize=TITLE_SIZE)
-        axes[idx["flags"]].set_xlabel("Flag", fontsize=LABEL_SIZE)
-        if (
-            "NET_PAY_FLAG" in filtered.columns
-            or "NET_RES_FLAG" in filtered.columns
-            or lrlc_flags
-        ):
-            axes[idx["flags"]].legend(loc="upper right", fontsize=6)
+        self._plot_flags(axes[idx["flags"]], filtered, depth)
 
         # Track 6: HCPV (Net Pay by default; the Log Display tab passes its mode)
         if hcpv_curves is None:
             hcpv_curves = [("dHCPV_NET_PAY", None, False, None),
                            ("HCPV_CUM_NET_PAY", None, False, None)]
-        hcpv_drawn = False
-        hcpv_ax = axes[idx["hcpv"]] if has_hcpv else None
-        for name, color, _log, x_range in hcpv_curves:
-            if name not in filtered.columns:
-                continue
-            cumulative = name.startswith("HCPV_CUM")
-            hcpv_ax.plot(
-                filtered[name].values,
-                depth,
-                color=color or get_plot_color(name),
-                linewidth=1.0 if cumulative else 0.8,
-                linestyle="--" if cumulative else "-",
-                label=name,
-            )
-            if x_range:
-                hcpv_ax.set_xlim(*x_range)
-            hcpv_drawn = True
-
         if has_hcpv:
-            hcpv_ax.set_title("HCPV", fontsize=TITLE_SIZE)
-            hcpv_ax.set_xlabel("Volume (ft)", fontsize=LABEL_SIZE)
-        if hcpv_drawn:
-            hcpv_ax.legend(loc="upper right", fontsize=6)
+            self._plot_hcpv(axes[idx["hcpv"]], filtered, depth, hcpv_curves)
 
         # Track 7: Rock Type (categorical bands; hatched where weak)
         if has_rock:
@@ -1022,67 +1099,10 @@ class CompositeLogPlot(PlotWidget):
 
         # Residual track: Sw - Sw SHF on a fixed range with a zero line
         if has_resid:
-            rax = axes[resid_idx]
-            r_lo, r_hi = ts.SHF_RESID_RANGE
-            rax.plot(
-                filtered["SW_SHF_RESID"].values,
-                depth,
-                color=get_plot_color("SW_SHF_RESID"),
-                linewidth=0.8,
-                label="Sw − Sw SHF",
-            )
-            rax.axvline(0.0, color=get_plot_color("grid"), linewidth=0.8)
-            rax.set_xlim(r_lo, r_hi)
-            rax.set_title(ts.SHF_RESID_TITLE, fontsize=TITLE_SIZE)
-            rax.set_xlabel("Sw − Sw SHF (v/v)", fontsize=LABEL_SIZE)
+            self._plot_residual(axes[resid_idx], filtered, depth)
 
-        # Add formation tops overlay
-        if formation_tops is not None:
-            tops_list = []
-            if hasattr(formation_tops, "formations") and isinstance(
-                formation_tops.formations, list
-            ):
-                for fm in formation_tops.formations:
-                    tops_list.append({"name": fm.name, "top_depth": fm.top_depth})
-
-            for top in tops_list:
-                top_depth = top.get("top_depth", 0)
-                name = top.get("name", "")
-                if depth_range and not depth_range[0] <= top_depth <= depth_range[1]:
-                    continue                 # a line there would stretch the depth axis
-
-                # Draw horizontal line on all axes
-                for ax in axes:
-                    ax.axhline(
-                        y=top_depth,
-                        color=get_plot_color("FORMATION_TOP"),
-                        linestyle="--",
-                        linewidth=1,
-                        alpha=0.8,
-                    )
-
-                # Add label on first axis
-                axes[0].text(
-                    0.02,
-                    top_depth,
-                    name,
-                    fontsize=6,
-                    color=get_plot_color("FORMATION_TOP"),
-                    verticalalignment="bottom",
-                    clip_on=True,
-                    transform=axes[0].get_yaxis_transform(),
-                )
-
-        if depth_range:
-            # Exactly these depths, with room above for the name of a top at the first one.
-            margin = 0.02 * (depth_range[1] - depth_range[0])
-            axes[0].set_ylim(depth_range[1] + margin, depth_range[0] - margin)
-        # Explicitly set margins to ensure x-axis labels visible
-        # Revert bottom margin to normal since we use single scale
-        self.figure.subplots_adjust(
-            left=0.06, right=0.98, top=0.95, bottom=0.08, wspace=0.15
-        )
-        self.canvas.draw()
+        self._plot_tops(axes, formation_tops, depth_range)
+        self._finish(axes, depth_range)
 
 
 class TripleComboPlot(PlotWidget):

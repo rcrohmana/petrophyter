@@ -136,6 +136,7 @@ QUESTIONS = {
     ("ui/main_window.py", "New Project"): "clears all data",
     ("ui/parameters_window.py", "Revert to last run"): "discards the edited parameters",
     ("ui/tabs/ml_tab.py", "Discard model"): "deletes a trained model",
+    ("ui/widgets/track_editor.py", "Delete Template"): "deletes a template of the user",
 }
 BUILT_BOXES = {
     "ui/tabs/export_tab.py":

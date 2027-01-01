@@ -107,6 +107,12 @@ No shadows, no gradients, one 1px border weight.
   `spine` = `border_strong`; `text` = `text_secondary`; `crosshair` = `text_muted`;
   `selection` = `accent`.
 - `PLOT_COLOR_OVERRIDES["dark"]["RT"]` = `text_primary` (black RT is unreadable on dark).
+- Log templates: `CALI`, `BIT_SIZE`, `RM`, `RXO` and `NPHI_TRACK` (NPHI, lighter on the dark theme)
+  for curves; `GAS_CROSSOVER`, `SHALE_FILL` and `WASHOUT_FILL` for fills between curves, which are
+  translucent; `BV_HYDROCARBON`, `BV_FREE_WATER`, `BV_BOUND_WATER`, `BV_MATRIX` and `BV_CLAY` for the
+  opaque layers of the Bulk Volume track. A layer can be absent and bring any two others side by
+  side, so every pair was checked for colour blindness in both themes. A template names a colour by
+  its key, never by value.
 - Rock types are ordered (rock type 1 is the lowest flow zone indicator), so they share one ordinal ramp,
   `ROCK_TYPE_RAMP`: ten perceptually uniform steps from dark to light that read on both themes and do not
   change with the theme. With n types, the ramp is sampled at n evenly spaced steps through
@@ -287,8 +293,26 @@ re-applied in `PlotWidget.update_theme_colors()` so they recolor on theme change
   shows now. A row on the scale of the row above does not repeat the values.
 - Core plugs use `CORE_POR` and `CORE_PERM` with an outline in the plot text colour, and are never
   thinned out. One beyond the scale is hollow, at the edge.
-- Hidden tracks and curves are a matter of the view: they are counted on the Tracks & Curves button
+- The tracks come from a `TrackTemplate` (`ui/widgets/track_templates.py`): a track lists its curves and
+  fills, or names a *content* that is made from the results (`porosity`, `bulk_volume`). Code asks
+  `template.index_of(content)` for a track, never a fixed number. Standard Evaluation must stay as it
+  is: `tests/golden/standard_evaluation.json` records it.
+- Fills and layers are `BandItem`s (`ui/widgets/log_fills.py`) under the curves, on the same samples as the
+  curves. They are not smoothed, leave a gap at missing samples, and end where two curves cross.
+- A template that cannot be read or drawn gives Standard Evaluation and a warning banner, never an
+  empty log or an exception.
+- Hidden tracks and curves are kept per template and are a matter of the view: they are counted on the Tracks & Curves button
   and never reach the results. Its menus are `CheckMenu`s, which stay open while items are ticked.
+
+**Classic log.** Standard Evaluation is drawn by `CompositeLogPlot.plot_petrophysics_summary`, any other
+template by `ui/widgets/classic_template.py`, from the curve configuration of the Interactive engine
+(`template_curve_config`), so a curve has one scale and colour in both.
+
+**Track Editor** (`ui/widgets/track_editor.py`): a window that does not block the log and edits the
+template the log shows. Changes are written by themselves (section 5.1: a setting, so no Apply); an
+invalid one waits with its reason in a `ReasonLine`. What cannot be changed (built in, or from a session)
+is shown disabled with a link to copy it. Colours are chosen from the named lists `CURVE_COLORS` and
+`FILL_COLORS`, which are keys of `PLOT_COLORS`, so both themes have them.
 
 ### 4.11 About dialog
 
@@ -733,7 +757,7 @@ Methods is the reference and has no number, `STEP_PANELS` in `ui/tabs/lrlc_tab.p
 | Some wells failed in a multi-well run | One NotificationBanner (warning) naming each failed well; a single failed well with no other result still uses the error dialog |
 | Precondition warnings (no data loaded, a run is needed first) | Prevented by action enablement with a visible reason (4.19); otherwise NotificationBanner (warning), with an action button to the fix where there is one. From the Parameters window: that window's own banner (`MainWindow._params_note`). Never modal. |
 | Failures (parse, merge, analysis, save/load) | `QMessageBox.critical` / `.warning` |
-| Destructive confirmation (New Project with data) | `QMessageBox.question` |
+| Destructive confirmation (New Project with data, deleting a log template) | `QMessageBox.question` |
 
 `QMessageBox.information` must not appear anywhere. `QMessageBox.warning` is for a failed
 read or parse only. The banner keeps its last ten messages (**Earlier (n)**), so a message
@@ -791,7 +815,7 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `waves-horizontal` | Parameters page Permeability |
 | `monitor`, `wand-sparkles`, `zap`, `cpu` | View > Rendering and its three choices |
 | `panel-left`, `panel-right` | View > Data Browser, Dock Parameters Window |
-| `sliders-horizontal` | Parameters toolbar button; matplotlib "tune" |
+| `sliders-horizontal` | Parameters toolbar button; Track Editor, beside the Template list of Log Display; matplotlib "tune" |
 | `book-open` | User Guide; Help > Scientific References |
 | `info` | About, info banner |
 | `circle-check` | Success banner |

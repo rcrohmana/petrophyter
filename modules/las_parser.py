@@ -132,6 +132,8 @@ class LASParser:
         'TVD':   ['TVD', 'TVDKB', 'TVDRKB', 'TVDRT', 'TVDBRT'],
         'SP':    ['SP', 'SSP', 'SPONT'],
         'CALI':  ['CALI', 'CAL', 'CALIPER', 'HCAL'],
+        # Bit size, for the washout fill of the log
+        'BS':    ['BS', 'BIT', 'BITSIZE', 'BSIZE'],
         # Density correction: ZCOR umum dipakai sebagai bulk density correction
         'DRHO':  ['DRHO', 'DPHI_CORR', 'DCOR', 'ZCOR', 'ZCORR'],
         'PEF':   ['PEF', 'PE', 'PEFZ'],
@@ -328,6 +330,8 @@ class LASParser:
             'rmf_temp': ('MFST', 'MFT', 'RMFT', 'RMF_TEMP'),
             'mud_rm': ('RM',),
             'mud_rm_temp': ('MST',),
+            # Kept as text when it is no plain number, such as 8 1/2 (modules.hole_size).
+            'bit_size': ('BS', 'BIT', 'BITSIZE', 'BSIZE'),
         }
         for name, mnemonics in numeric_specs.items():
             item = self._get_header_item(*mnemonics)

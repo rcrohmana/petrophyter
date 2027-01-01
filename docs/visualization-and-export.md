@@ -9,6 +9,7 @@ The PyQtGraph display provides:
 - OpenGL GPU-accelerated rendering
 - Six-track composite log display, and a seventh **Rock Type** track when the results hold rock types *(v1.8.0)*
 - Zoom, pan, and crosshair cursor
+- Templates: Standard Evaluation, Raw Triple-Combo (also before a run) and CPI Interpretation Summary with bulk volumes
 - One depth track at the left, with a draggable depth interval
 - A header above each track with the name, unit, line and scale of its curves
 - Core plugs on the porosity and permeability tracks, and a menu to hide tracks and curves
@@ -18,7 +19,7 @@ The PyQtGraph display provides:
 
 ## Classic Log Display *(v1.0)*
 
-The Matplotlib display produces static, export-quality plots and includes a navigation toolbar for pan, zoom, and save operations. With rock types in the results it draws the same seventh track as the interactive display.
+The Matplotlib display produces static, export-quality plots and includes a navigation toolbar for pan, zoom, and save operations. It draws the same templates as the interactive display, your own included. With rock types in the results it draws the same seventh track as the interactive display.
 
 ## Rock Type Track *(v1.8.0)*
 

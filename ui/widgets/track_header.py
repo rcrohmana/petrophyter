@@ -34,6 +34,7 @@ class HeaderRow:
     left: str = ""
     right: str = ""
     log: bool = False
+    hint: str = ""           # more about it, in the tooltip
 
     @property
     def scale(self) -> tuple:
@@ -41,6 +42,8 @@ class HeaderRow:
 
     @property
     def tip(self) -> str:
+        if self.hint:
+            return f"{self.label}. {self.hint}"
         if not self.left and not self.right:
             return self.label
         return f"{self.label}: {self.left} to {self.right}" + (" (log)" if self.log else "")
@@ -68,6 +71,10 @@ class TrackHeader(pg.GraphicsWidget):
         self.setMinimumWidth(0)
 
     # ---- content ----
+    def set_title(self, title: str):
+        self.title = title
+        self.set_rows(self.rows)
+
     def set_rows(self, rows: List[HeaderRow]):
         self.rows = list(rows)
         lines = [self.title] + [row.tip for row in self.rows]

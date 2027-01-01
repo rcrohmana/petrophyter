@@ -34,6 +34,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QEvent
 from PyQt6.QtGui import QAction, QActionGroup
 from typing import List, Dict, Optional
 
+from modules.hole_size import MAX_BIT_IN, MIN_BIT_IN
 from themes.helpers import set_status
 from themes.icon_loader import get_icon
 from themes.tokens import SPACING as SP
@@ -123,6 +124,7 @@ class CurveMappingGroup(QWidget):
     """
 
     mapping_changed = pyqtSignal(str, str)  # (curve_type, curve_name)
+    bit_size_edited = pyqtSignal(object)    # inches, None when it was cleared
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -148,6 +150,17 @@ class CurveMappingGroup(QWidget):
                 )
             self.curve_combos[ctype] = combo
             layout.addRow(f"{ctype}:", combo)
+
+        # Not a mapping of the analysis: the bit size is drawn on the log, nothing reads it
+        self.bit_size_spin = QDoubleSpinBox()
+        self.bit_size_spin.setRange(MIN_BIT_IN - 0.125, MAX_BIT_IN)   # the lowest value: not set
+        self.bit_size_spin.setDecimals(3)
+        self.bit_size_spin.setSingleStep(0.125)
+        self.bit_size_spin.setSuffix(" in")
+        self.bit_size_spin.setKeyboardTracking(False)
+        self.bit_size_spin.valueChanged.connect(self._on_bit_size)
+        layout.addRow("Bit size:", self.bit_size_spin)
+        self.set_bit_size(None, has_well=False)
 
         # U11: what each mapped curve holds (unit, coverage, range, auto or manual)
         from services.curve_details import DETAIL_COLUMNS
@@ -183,6 +196,29 @@ class CurveMappingGroup(QWidget):
                 combo.setCurrentText(current)
 
             combo.blockSignals(False)
+
+    def set_bit_size(self, manual, curve: str = None, header: float = None,
+                     has_well: bool = True):
+        """The bit size of the active well: entered (``manual``), else from its ``curve`` or the
+        ``header`` of the LAS file. A curve comes first, so nothing can be entered beside it."""
+        spin = self.bit_size_spin
+        spin.blockSignals(True)
+        try:
+            spin.setSpecialValueText(
+                f"{curve} curve" if curve else f"{header:g} in (LAS header)" if header
+                else "Not set")
+            spin.setValue(spin.minimum() if curve or not manual else float(manual))
+        finally:
+            spin.blockSignals(False)
+        spin.setEnabled(has_well and not curve)
+        spin.setToolTip(
+            "Load a LAS file first" if not has_well else f"The bit size is read from the curve {curve}" if curve else
+            "Hole size drilled, for the washout fill of the Raw Triple-Combo log. It changes "
+            "the picture only, no result. The lowest value clears it")
+
+    def _on_bit_size(self, value: float):
+        self.bit_size_edited.emit(
+            None if value <= self.bit_size_spin.minimum() else round(float(value), 4))
 
     def get_mapping(self) -> Dict[str, str]:
         return {

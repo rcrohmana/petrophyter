@@ -3,6 +3,9 @@ Log Display Tab for Petrophyter PyQt v2.0
 Hybrid log viewer: pyqtgraph for interactive, matplotlib for export.
 """
 
+import logging
+from dataclasses import replace
+
 from PyQt6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -16,6 +19,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QButtonGroup,
     QRadioButton,
+    QSizePolicy,
     QToolButton,
 )
 from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
@@ -24,15 +28,21 @@ import numpy as np
 
 from ..widgets.plot_widget import CompositeLogPlot, CrossPlot
 from ..widgets.check_menu import CheckMenu
+from ..widgets.reason_line import ReasonLine
+from ..widgets import track_templates as tt
 from ..widgets.zone_combo import UNZONED, ZoneCombo, current_zone_spans
 from ..widgets.interactive_log import InteractiveLogPlot, HAS_PYQTGRAPH
 from themes.colors import get_plot_chrome, get_plot_color
+from themes.icon_loader import get_icon
 from themes.tokens import SPACING as SP
 from ui.widgets.section import SectionBox
+
+logger = logging.getLogger(__name__)
 
 # Vertical scales of a log on the screen: 1 ft of paper per N ft of hole; None: the whole log.
 VERTICAL_SCALES = (("Fit well", None), ("1:200", 200), ("1:500", 500), ("1:1000", 1000))
 PLOT_MIN_HEIGHT = 420       # the log with its headers and the values under it
+TEMPLATE_MIN_WIDTH = 120    # the Template list, when the window is narrow
 SCALE_FOLLOW_MS = 60        # a resized log gets its vertical scale again after this long
 XPLOT_FOLLOW_MS = 150       # the crossplots redraw this long after the last depth change
 
@@ -42,6 +52,8 @@ class LogDisplayTab(QWidget):
 
     # Signals
     depth_selection_changed = pyqtSignal(float, float)  # (top, bottom)
+    template_problem = pyqtSignal(str)  # a template could not be used; the log shows another
+    template_changed = pyqtSignal()  # another template, or other curves to choose from
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
@@ -50,7 +62,12 @@ class LogDisplayTab(QWidget):
         self._updating_depth = False  # Guard for the depth widgets only (not the crossplot sync)
         self._scale_span = None  # the depths on the screen at the chosen vertical scale
         self._classic_drawing = False  # True while Classic redraws itself (ignore its zoom events)
+        self.template = tt.STANDARD
+        self.track_editor = None  # made when it is first opened
+        self._user_templates, self._template_notes = tt.load_user()
+        self._session_template = None  # a template that came with the session
         self._setup_ui()
+        self._fill_template_combo()
         self._refresh_control_states()
 
     def _setup_ui(self):
@@ -132,6 +149,23 @@ class LogDisplayTab(QWidget):
 
         # Where to look: a zone, and the vertical scale on the screen
         view_layout = QHBoxLayout()
+        view_layout.addWidget(QLabel("Template:"))
+        self.template_combo = QComboBox()
+        self.template_combo.setMinimumContentsLength(20)
+        self.template_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.template_combo.setMinimumWidth(TEMPLATE_MIN_WIDTH)     # in the smallest window
+        self.template_combo.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.template_combo.activated.connect(self._on_template_chosen)
+        view_layout.addWidget(self.template_combo)
+        self.edit_btn = QToolButton()
+        self.edit_btn.setIcon(get_icon("sliders-horizontal"))
+        self.edit_btn.setAccessibleName("Track Editor")
+        self.edit_btn.setToolTip(
+            "Track Editor: make templates of your own (tracks, curves, scales and fills)")
+        self.edit_btn.clicked.connect(self.open_track_editor)
+        view_layout.addWidget(self.edit_btn)
+        view_layout.addSpacing(SP["sm"])
         view_layout.addWidget(QLabel("Zone:"))
         self.zone_combo = ZoneCombo()
         self.zone_combo.zone_chosen.connect(self._on_zone_chosen)
@@ -201,6 +235,11 @@ class LogDisplayTab(QWidget):
         layout.addLayout(track_layout)
         layout.addWidget(self.advanced_row)
         self._update_advanced_tip()
+
+        # Why the log is empty, and the template that can be shown already
+        self.placeholder = ReasonLine()
+        self.placeholder.link_activated.connect(self._open_raw)
+        layout.addWidget(self.placeholder)
 
         # =====================================================================
         # STACKED PLOT AREA (interactive / classic)
@@ -307,12 +346,6 @@ class LogDisplayTab(QWidget):
 
         layout.addWidget(self.xplot_group)
 
-        # Placeholder
-        self.placeholder = QLabel("Run analysis to view log display")
-        self.placeholder.setObjectName("PlaceholderLabel")
-        self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.placeholder)
-
         # Spacer to push content up when crossplots hidden
         layout.addStretch()
 
@@ -341,8 +374,11 @@ class LogDisplayTab(QWidget):
         # its own refresh_theme restyles the axes only.
         if self.is_interactive_mode():
             self._apply_zone_shading()
-        elif self.model.calculated and self.model.results is not None:
+        elif self.can_draw():
             self._redraw_classic()
+        self.edit_btn.setIcon(get_icon("sliders-horizontal"))
+        if self.track_editor is not None:
+            self.track_editor.refresh_theme()
 
     def crossplots_open(self) -> bool:
         return not self.xplot_group.is_folded()
@@ -393,10 +429,218 @@ class LogDisplayTab(QWidget):
         self._update_advanced_tip()
         self._refresh_control_states()
 
+        self._show_template_choice()
+
         # The other engine is drawn now, at the depths that were on the screen
-        if self.model.calculated and self.model.results is not None:
+        if self.can_draw():
             self._update_plot()
             self._return_to_depths()
+        else:
+            self.update_display()
+
+    # ---- template ----
+    def has_results(self) -> bool:
+        return bool(self.model.calculated) and self.model.results is not None
+
+    def active_template(self):
+        """The template the log shows, in both plot engines."""
+        return self.template
+
+    def can_draw(self) -> bool:
+        """Whether there is something to draw: results, or the loaded logs for a template that
+        shows nothing else."""
+        return self.has_results() or (
+            not self.active_template().needs_run and self.model.las_data is not None
+            and "DEPTH" in self.model.las_data.columns)
+
+    def _source_frame(self):
+        """The results, or the loaded logs before a run; None without either."""
+        return self.model.results if self.has_results() else self.model.las_data
+
+    def templates(self) -> list:
+        """Every template that can be chosen, the built-in ones first."""
+        extra = [self._session_template] if self._session_template is not None else []
+        return [*tt.BUILTINS, *self._user_templates, *extra]
+
+    def _fill_template_combo(self):
+        self._fill_combo_items()
+        self._show_template_choice()
+
+    def _fill_combo_items(self):
+        combo = self.template_combo
+        combo.clear()
+        for template in self.templates():
+            if template.id not in tt.BUILTIN_IDS and combo.count() == len(tt.BUILTINS):
+                combo.insertSeparator(combo.count())
+            name = template.name
+            if template is self._session_template:
+                name += " (from the session)"
+            combo.addItem(name, template.id)
+
+    def _show_template_choice(self):
+        self.template_combo.setCurrentIndex(
+            self.template_combo.findData(self.active_template().id))
+        self.template_combo.setToolTip("Which tracks the log shows")
+        self.template_changed.emit()
+
+    def _on_template_chosen(self, index: int):
+        ident = self.template_combo.itemData(index)
+        found = next((t for t in self.templates() if t.id == ident), None)
+        if found is not None:
+            self.set_template(found)
+
+    def _open_raw(self, _target: str = ""):
+        self.set_template(tt.RAW)
+
+    def set_template(self, template):
+        """Show the log with the tracks of ``template``, at the depths that are on the screen."""
+        if template == self.template:
+            self._show_template_choice()
+            return
+        drawn = self.can_draw() and self.top_spin.value() < self.bottom_spin.value()
+        self.template = template
+        self._show_template_choice()
+        if drawn and self.can_draw():
+            self._refresh_control_states()
+            self._redraw_here()
+        else:
+            self.update_display()
+
+    # ---- templates of the user ----
+    def open_track_editor(self):
+        """The Track Editor beside the log: it edits the template the log shows."""
+        if self.track_editor is None:
+            from ui.widgets.track_editor import TrackEditor
+            self.track_editor = TrackEditor(self)
+        self.track_editor.show()
+        self.track_editor.raise_()
+        self.track_editor.activateWindow()
+
+    def is_user_template(self, template) -> bool:
+        return any(t.id == template.id for t in self._user_templates)
+
+    def is_session_template(self, template) -> bool:
+        return self._session_template is not None and template.id == self._session_template.id
+
+    def add_template(self, template):
+        """Keep a copy of ``template`` on this computer, under a name and an id of its own, and
+        show it. A template of the session becomes one of the user."""
+        keep = self.is_session_template(template)
+        others = [t for t in self.templates() if not (keep and t is self._session_template)]
+        added = replace(template, name=tt.unique_name(template.name, [t.name for t in others]),
+                        id=tt.unique_id(template.name, {t.id for t in others}), builtin=False)
+        if keep:
+            self._session_template = None
+        self._user_templates.append(added)
+        tt.save_user(self._user_templates)
+        self._list_templates_and_show(added)
+        return added
+
+    def store_template(self, template):
+        """Write a changed template of the user; the log follows when it shows that one."""
+        self._user_templates = [template if t.id == template.id else t
+                                for t in self._user_templates]
+        tt.save_user(self._user_templates)
+        self._list_templates_and_show(
+            template if self.template.id == template.id else self.template)
+
+    def delete_template(self, template):
+        self._user_templates = [t for t in self._user_templates if t.id != template.id]
+        tt.save_user(self._user_templates)
+        self._list_templates_and_show(
+            tt.STANDARD if self.template.id == template.id else self.template)
+
+    def _list_templates_and_show(self, template):
+        """The Template list after a change of the templates, then the log."""
+        if template == self.template:
+            self._fill_template_combo()
+            return
+        self.template_combo.blockSignals(True)
+        try:
+            self._fill_combo_items()
+        finally:
+            self.template_combo.blockSignals(False)
+        self.set_template(template)
+
+    def clear_session_template(self):
+        """Another project: the template that came with the last session goes with it. The log
+        shows Standard Evaluation when that one was in use."""
+        if self._session_template is None:
+            return
+        used = self.is_session_template(self.template)
+        self._session_template = None
+        self._list_templates_and_show(tt.STANDARD if used else self.template)
+
+    def available_curves(self) -> list:
+        """The curves a track can list: the common names, then those of the well's frame."""
+        frame = self._source_frame()
+        columns = [] if frame is None else [
+            str(c) for c in frame.columns
+            if c != "DEPTH" and np.issubdtype(frame[c].dtype, np.number)]
+        return list(dict.fromkeys([*tt.RAW.curve_names(), *columns]))
+
+    def curve_for(self, name: str):
+        """A curve of a track for ``name``, on a scale that fits it in this well."""
+        frame, ds = self._source_frame(), self.model.active_well
+        info = getattr(getattr(ds, "las_parser", None), "curve_info", None) or {}
+        values = None
+        if frame is not None and name in frame.columns:
+            values = frame[name].to_numpy(dtype=float)
+        return tt.default_curve(name, values, (info.get(name) or {}).get("unit") or "")
+
+    def template_state(self) -> dict:
+        """What a session keeps: the template in use, with a copy of one that is not built in."""
+        state = {"id": self.template.id}
+        if self.template.id not in tt.BUILTIN_IDS:
+            state["template"] = tt.to_dict(self.template)
+        return state
+
+    def apply_template_state(self, state):
+        """Show the template a session was saved with. One that is not on this computer, or is
+        another version of it, is shown from the copy in the session. A broken one leaves
+        Standard Evaluation and a warning. Without ``state`` (an older session) the template
+        in use stays, except one that came with the session before."""
+        if state is None:
+            self.clear_session_template()
+            return
+        self._session_template, problem = None, ""
+        ident = state.get("id") if isinstance(state, dict) else None
+        found = next((t for t in tt.BUILTINS if t.id == ident), None)
+        if found is None:
+            try:
+                copy = tt.from_dict(state.get("template") if isinstance(state, dict) else None)
+                found = next((t for t in self._user_templates if t == copy), None)
+                if found is None:
+                    taken = {t.id for t in self._user_templates}
+                    found = self._session_template = replace(
+                        copy, id=tt.unique_id(copy.name, taken))
+            except tt.TemplateError as error:
+                problem = str(error)
+        template = found or tt.STANDARD
+        changed = template != self.template
+        self.template = template
+        self._fill_template_combo()
+        if changed:
+            self.update_display()
+        if problem:
+            self._report_problem(f"The log template of the session could not be used: {problem}. "
+                                 "The log shows Standard Evaluation.")
+
+    def _report_problem(self, message: str):
+        logger.warning(message)
+        self.template_problem.emit(message)
+
+    def report_saved_problems(self):
+        """Say once which saved templates could not be read."""
+        notes, self._template_notes = self._template_notes, []
+        if notes:
+            self._report_problem(" ".join(notes))
+
+    def curves_changed(self):
+        """The bit size of the well, or the curve mapping before a run: the log is drawn again
+        when it shows the loaded curves."""
+        if self.can_draw() and self.active_template().curve_names():
+            self._redraw_here()
 
     def _on_spinbox_depth_changed(self):
         """Handle depth spinbox changes."""
@@ -505,7 +749,7 @@ class LogDisplayTab(QWidget):
         """The log has another height: the chosen scale then shows more or fewer depths."""
         ratio = self.scale_combo.currentData()
         if (ratio and self._scale_span and self.is_interactive_mode() and self.isVisible()
-                and self.model.results is not None):
+                and self.can_draw()):
             span = self._track_height_inches() * ratio / 12.0
             if abs(span - self._scale_span) > 0.002 * self._scale_span:
                 self._on_scale_chosen(self.scale_combo.currentIndex())
@@ -534,7 +778,7 @@ class LogDisplayTab(QWidget):
                 self.interactive_log.set_depth_range(top, bottom, padding=0 if exact else None)
             finally:
                 self._updating_depth = False
-        elif self.model.results is not None:
+        elif self.can_draw():
             self._update_classic_log()
             axes = self.classic_log.figure.axes
             if exact and axes:
@@ -608,12 +852,12 @@ class LogDisplayTab(QWidget):
                 self.interactive_log.set_formation_tops(self.model.formation_tops)
             else:
                 self.interactive_log.clear_formation_tops()
-        elif self.model.calculated and self.model.results is not None:
+        elif self.can_draw():
             self._redraw_classic()
 
     def _on_show_zones_changed(self, _on: bool):
         """The bands lie over the log: the log itself is not drawn again for them."""
-        if not self.model.calculated or self.model.results is None:
+        if not self.can_draw():
             return
         if self.is_interactive_mode():
             self._apply_zone_shading()
@@ -628,6 +872,7 @@ class LogDisplayTab(QWidget):
     def _refresh_control_states(self):
         """Disable a control that cannot act, with a tooltip saying why."""
         results = self.model.results
+        template, drawn = self.active_template(), self.can_draw()
         columns = [] if results is None else list(getattr(results, "columns", []))
         has_hcpv = any(str(c).startswith(("dHCPV", "HCPV")) for c in columns)
         has_tops = bool(self.model.formation_tops)
@@ -637,32 +882,39 @@ class LogDisplayTab(QWidget):
             "Overlay the formation tops on the log" if has_tops
             else "No formation tops are loaded for this well")
 
-        self.scale_combo.setEnabled(results is not None)
+        self.scale_combo.setEnabled(drawn)
 
         interactive = self.is_interactive_mode()
         only = "Only the Interactive plot engine has this (Advanced)"
         core = self.model.core_data
         has_core = core is not None and bool(core.porosity_col or core.perm_col)
-        self.core_check.setEnabled(has_core)
+        core_track = any(template.index_of(c) is not None for c in ("porosity", "resistivity"))
+        self.core_check.setEnabled(has_core and core_track)
         self.core_check.setToolTip(
-            "Draw the core plugs on the porosity and permeability tracks" if has_core
+            f"{template.name} has no porosity or permeability track" if not core_track
+            else "Draw the core plugs on the porosity and permeability tracks" if has_core
             else "No core porosity or permeability is loaded for this well")
-        self.tracks_btn.setEnabled(interactive and results is not None)
+        self.tracks_btn.setEnabled(interactive and drawn)
         self.tracks_btn.setToolTip(
             only if not interactive
-            else "Choose the tracks and curves to show" if results is not None
+            else "Choose the tracks and curves to show" if drawn
             else "Run the analysis first")
         self._name_tracks_button()
 
-        self.show_hcpv_check.setEnabled(has_hcpv)
+        hcpv_track = template.index_of("hcpv") is not None
+        no_track = f"{template.name} has no HCPV track"
+        self.show_hcpv_check.setEnabled(has_hcpv and hcpv_track)
         self.show_hcpv_check.setToolTip(
-            "Show or hide the HCPV track" if has_hcpv
+            no_track if not hcpv_track
+            else "Show or hide the HCPV track" if has_hcpv
             else "The results have no HCPV curves yet - run the analysis first")
 
-        mode_on = has_hcpv and self.show_hcpv_check.isChecked()
+        mode_on = has_hcpv and hcpv_track and self.show_hcpv_check.isChecked()
         self.hcpv_mode_combo.setEnabled(mode_on)
         if mode_on:
             self.hcpv_mode_combo.setToolTip("Select HCPV display mode")
+        elif not hcpv_track:
+            self.hcpv_mode_combo.setToolTip(no_track)
         elif not has_hcpv:
             self.hcpv_mode_combo.setToolTip(
                 "The results have no HCPV curves yet - run the analysis first")
@@ -716,7 +968,7 @@ class LogDisplayTab(QWidget):
         """The plugs of the active well with the log at their depths, matched as Diagnostics
         matches them (Core Matching)."""
         core, results = self.model.core_data, self.model.results
-        if (core is None or results is None or not self.core_check.isChecked()
+        if (core is None or not self.has_results() or not self.core_check.isChecked()
                 or "DEPTH" not in results.columns):
             return {}
         columns = results.columns
@@ -743,7 +995,7 @@ class LogDisplayTab(QWidget):
         if self.is_interactive_mode():
             self.interactive_log.set_core_points(self._core_points())
             self._name_tracks_button()
-        elif self.model.calculated and self.model.results is not None:
+        elif self.can_draw():
             self._redraw_classic()
 
     def _on_hcpv_mode_changed(self, index: int):
@@ -834,7 +1086,7 @@ class LogDisplayTab(QWidget):
     # ---- drawn again at the depths on the screen ----
     def _redraw_here(self):
         """Other curves, the same depths: the log is drawn again where it is."""
-        if not self.model.calculated or self.model.results is None:
+        if not self.can_draw():
             return
         if not self.is_interactive_mode():
             self._redraw_classic()
@@ -879,7 +1131,7 @@ class LogDisplayTab(QWidget):
     def _zone_spans(self) -> list:
         """[(zone, top, bottom)] of the active well."""
         return [span for span in current_zone_spans(
-                    self.model.results, self.model.formation_tops) if span[0] != UNZONED]
+                    self._source_frame(), self.model.formation_tops) if span[0] != UNZONED]
 
     def _clear_zone_items(self):
         plots = getattr(self.interactive_log, "plot_widgets", None) or []
@@ -895,7 +1147,7 @@ class LogDisplayTab(QWidget):
         """Draw (or remove) zone shading on whichever log viewer is showing."""
         interactive = self.plot_stack.currentIndex() == 0 and HAS_PYQTGRAPH
         plots = self._clear_zone_items()
-        if not self.show_zones_check.isChecked() or self.model.results is None:
+        if not self.show_zones_check.isChecked() or not self.can_draw():
             return
         spans = self._zone_spans()
         if not spans:
@@ -965,33 +1217,52 @@ class LogDisplayTab(QWidget):
             self.model.active_well,
             with_standard_names(self.model.results, self.model.curve_mapping))
 
+    def _template_frame(self):
+        """The frame a template is drawn from: the results, or the loaded logs before a run,
+        with the curves the template asks for under their common names."""
+        from services.log_curves import with_template_curves
+        from ui.widgets.track_specs import with_standard_names
+
+        frame = (self._display_results() if self.has_results() else
+                 with_standard_names(self.model.las_data, self.model.curve_mapping))
+        names = self.template.curve_names()
+        return with_template_curves(frame, self.model.active_well, names) if names else frame
+
     def _update_interactive_log(self):
         """Update interactive pyqtgraph viewer."""
-        if self.model.results is None:
-            return
+        if self.can_draw():
+            self._draw_or_fall_back(self._draw_template)
 
-        self.interactive_log.rt_margin_min, self.interactive_log.rt_count = (
-            self._rock_type_options())
+    def _draw_or_fall_back(self, draw):
+        """``draw()``; a template that cannot be drawn gives way to Standard Evaluation, with a
+        warning."""
+        try:
+            draw()
+        except Exception as error:
+            if self.template.id == tt.STANDARD.id:
+                raise
+            logger.exception("The log template %s could not be drawn", self.template.name)
+            name, self.template = self.template.name, tt.STANDARD
+            self._show_template_choice()
+            self._report_problem(f"The log template {name} could not be drawn ({error}). "
+                                 "The log shows Standard Evaluation.")
+            if not self.has_results():
+                self.reset_ui()
+                return
+            self._refresh_control_states()
+            draw()
 
-        frame = self._display_results()
-
-        # Get custom curve config with HCPV mode
+    def _draw_template(self):
+        log = self.interactive_log
+        log.rt_margin_min, log.rt_count = self._rock_type_options()
+        log.set_template(self.template)
+        frame = self._template_frame()
         columns = frame.columns.tolist()
-        custom_config = None
-
-        if hasattr(self, "show_hcpv_check"):
-            # Build custom config including HCPV settings
-            hcpv_curves = self._get_hcpv_curve_config(columns)
-            # Always use custom config to properly control HCPV visibility
-            default_config = self.interactive_log._default_curve_config(columns)
-            default_config[5] = hcpv_curves  # Empty list if unchecked
-            custom_config = default_config
-
-        # Plot curves
-        if custom_config:
-            self.interactive_log.plot_curves(frame, custom_config)
-        else:
-            self.interactive_log.plot_curves(frame)
+        config = log.template_curve_config(columns)
+        hcpv_track = self.template.index_of("hcpv")
+        if hcpv_track is not None:
+            config[hcpv_track] = self._get_hcpv_curve_config(columns)     # empty if unchecked
+        log.plot_curves(frame, config)
 
         # Add formation tops if enabled
         if self.show_tops_check.isChecked() and self.model.formation_tops:
@@ -1003,9 +1274,32 @@ class LogDisplayTab(QWidget):
 
     def _update_classic_log(self):
         """Update classic matplotlib viewer."""
-        if self.model.results is None:
-            return
+        if self.can_draw():
+            self._draw_or_fall_back(self._draw_classic)
 
+    def _draw_classic_template(self, depth_range, formation_tops):
+        from ui.widgets.classic_template import draw_template
+
+        frame = self._template_frame()
+        columns = frame.columns.tolist()
+        config = self.interactive_log.template_curve_config(columns, self.template)
+        hcpv_track = self.template.index_of("hcpv")
+        if hcpv_track is not None:
+            config[hcpv_track] = self._get_hcpv_curve_config(columns)
+        margin_min, rt_count = self._rock_type_options()
+        self._classic_drawing = True
+        try:
+            draw_template(self.classic_log, frame, self.template, config,
+                          depth_range=depth_range, formation_tops=formation_tops,
+                          rt_margin_min=margin_min, rt_count=rt_count,
+                          core_points=self._core_points())
+            axes = self.classic_log.figure.axes
+            if axes:
+                axes[0].callbacks.connect("ylim_changed", self._on_classic_ylim_changed)
+        finally:
+            self._classic_drawing = False
+
+    def _draw_classic(self):
         top = self.top_spin.value()
         bottom = self.bottom_spin.value()
 
@@ -1013,6 +1307,10 @@ class LogDisplayTab(QWidget):
         formation_tops = None
         if self.show_tops_check.isChecked() and self.model.formation_tops:
             formation_tops = self.model.formation_tops
+
+        if self.template.id != tt.STANDARD.id:
+            self._draw_classic_template((top, bottom) if top < bottom else None, formation_tops)
+            return
 
         # Same HCPV show and mode as the interactive engine
         hcpv_curves = self._get_hcpv_curve_config(self.model.results.columns.tolist())
@@ -1051,14 +1349,15 @@ class LogDisplayTab(QWidget):
             self._classic_drawing = False
 
     def update_display(self):
-        """Update display with analysis results."""
-        if not self.model.calculated or self.model.results is None:
+        """Draw the log of the active well: its results, or the loaded curves before a run."""
+        if not self.can_draw():
             self.reset_ui()
             return
 
-        self.placeholder.setVisible(False)
+        self.placeholder.set_reason("")
+        QTimer.singleShot(0, self._fit_plot_height)
 
-        results = self.model.results
+        results = self._source_frame()
 
         # Update depth range from data
         if "DEPTH" in results.columns:
@@ -1085,8 +1384,12 @@ class LogDisplayTab(QWidget):
         # Update current plot engine
         self._refresh_control_states()
         self._update_plot()
+        self.template_changed.emit()        # the Track Editor offers the curves of this well
 
-        if self.crossplots_open():
+        if not self.has_results():
+            self.nd_crossplot.clear()       # the crossplots are made of results
+            self.pk_crossplot.clear()
+        elif self.crossplots_open():
             self._update_crossplots()
 
     def _update_crossplots(self):
@@ -1214,5 +1517,16 @@ class LogDisplayTab(QWidget):
         self.scale_combo.setCurrentIndex(0)
 
         # Show placeholder
-        self.placeholder.setVisible(True)
+        self._say_why_empty()
         self._refresh_control_states()
+
+    def _say_why_empty(self):
+        """What to do to see the log, with a link to the template that needs no run."""
+        name = self.active_template().name
+        if self.model.las_data is None:
+            self.placeholder.set_reason("Load a LAS file to view its log.")
+        else:
+            self.placeholder.set_reason(
+                f"Run the analysis to view {name}. Raw Triple-Combo shows the loaded curves now.",
+                "Open Raw Triple-Combo", tt.RAW.id)
+        QTimer.singleShot(0, self._fit_plot_height)

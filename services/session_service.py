@@ -14,6 +14,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 
 from modules.deviation_survey import clean_record
+from modules.hole_size import clean_bit_size
 from modules.fingerprint import fingerprint_file
 from models.app_model import MERGE_GAP_RANGE, MERGE_STEP_RANGE, clamp_merge_value
 from modules.shf_config import merge_shf, shf_in_use
@@ -672,7 +673,8 @@ class SessionService(QObject):
         self.last_error = ""    # why the last load_session returned None
         self.last_notice = ""   # a successful load that dropped settings of a newer minor
     
-    def save_session(self, model, file_path: str, workspace_layout=None) -> bool:
+    def save_session(self, model, file_path: str, workspace_layout=None,
+                     log_template=None) -> bool:
         """
         Save current session parameters to JSON file.
         
@@ -690,6 +692,9 @@ class SessionService(QObject):
             # version, and a release that does not know it (v2.0.0) ignores it.
             if isinstance(workspace_layout, dict):
                 session_data["workspace_layout"] = workspace_layout
+            # The template of the log, with a copy of one the user made. Added the same way.
+            if isinstance(log_template, dict):
+                session_data["log_template"] = log_template
 
             directory = os.path.dirname(os.path.abspath(file_path)) or "."
             fd, temporary_path = tempfile.mkstemp(
@@ -1175,6 +1180,7 @@ class SessionService(QObject):
         ds.lrlc_curves = clean_curves(entry.get("lrlc_curves"))
         ds.ml_inputs = merge_ml_inputs(entry.get("ml_inputs"))
         ds.survey = clean_record(entry.get("deviation_survey"))
+        ds.bit_size = clean_bit_size(entry.get("bit_size"))
         if entry.get("deviation_survey") and not ds.survey:
             notes.append(f"{label}: the deviation survey in the session could not be read and was "
                          "left out.")
@@ -1293,6 +1299,7 @@ class SessionService(QObject):
                    if getattr(ds, "ml_inputs", None) else {}),
                 **({"deviation_survey": copy.deepcopy(ds.survey)}
                    if getattr(ds, "survey", None) else {}),
+                **({"bit_size": ds.bit_size} if getattr(ds, "bit_size", None) else {}),
                 **({"pc_path": ds.pc_path, "pc_import": getattr(ds, "pc_import", None)}
                    if getattr(ds, "pc_path", None) else {}),
                 **hashes,
