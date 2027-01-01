@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
-from PyQt6.QtGui import QFontMetricsF, QMouseEvent
+from PyQt6.QtGui import QFontMetricsF, QMouseEvent, QWheelEvent
 
 pytest.importorskip("pyqtgraph")
 
@@ -228,7 +228,260 @@ def tab(qtbot):
     return widget
 
 
-def test_core_points_needs_core_and_the_interactive_engine(tab):
+def _classic_plugs(tab):
+    """{track title: plugs} of the Classic log."""
+    return {ax.get_title(): plugs for ax in tab.classic_log.figure.axes
+            for plugs in ax.collections if plugs.get_label() == "Core"}
+
+
+def test_the_classic_log_draws_the_plugs_too(tab):
+    depth = tab.model.results["DEPTH"].to_numpy()
+    tab.engine_combo.setCurrentIndex(1)
+    assert _classic_plugs(tab) == {}
+    below = depth.max() + 500.0                                # not on this log
+    tab.model.core_data = _core([depth[20], depth[40], below], [0.2, 0.1, 0.1],
+                                [10.0, 0.001, 1.0])
+    tab.core_changed()                                         # loaded while Classic is shown
+    plugs = _classic_plugs(tab)
+    assert list(plugs) == [ts.TRACK_SPECS["porosity"].title, ts.TRACK_SPECS["permeability"].title]
+    por, perm = (np.asarray(p.get_offsets()) for p in plugs.values())
+    assert por == pytest.approx(np.array([[0.2, depth[20]], [0.1, depth[40]]]))
+    assert perm == pytest.approx(np.array([[10.0, depth[20]], [0.01, depth[40]]]))    # at the edge
+    faces = list(plugs.values())[1].get_facecolors()
+    assert faces[0][3] == 1.0 and faces[1][3] == 0.0           # the plug off the scale is hollow
+    bottom, top = tab.classic_log.figure.axes[0].get_ylim()
+    assert top < bottom < below                                # the plug below does not count
+    tab.core_check.setChecked(False)
+    assert _classic_plugs(tab) == {}
+    tab.core_check.setChecked(True)
+    tab.engine_combo.setCurrentIndex(0)
+    assert set(tab.interactive_log._core_items) == {"porosity", "permeability"}
+
+
+@pytest.mark.parametrize("extra", [
+    {}, {"ROCK_TYPE": 1.0}, {"ROCK_TYPE": 1.0, "SW_SHF_RESID": 0.0}])
+def test_the_classic_depth_grows_downward_with_any_number_of_tracks(qtbot, extra):
+    from ui.widgets.plot_widget import CompositeLogPlot
+
+    plot = CompositeLogPlot()
+    qtbot.addWidget(plot)
+    depth = np.arange(1000.0, 1100.0)
+    plot.plot_petrophysics_summary(
+        pd.DataFrame({"DEPTH": depth, "GR": 50.0, "PHIE": 0.2, "SW": 0.5}).assign(**extra))
+    for ax in plot.figure.axes:
+        bottom, top = ax.get_ylim()
+        assert bottom > top
+
+
+@pytest.mark.parametrize("n_tracks", [5, 6])
+def test_the_tracks_of_a_log_track_plot_grow_downward(qtbot, n_tracks):
+    from ui.widgets.plot_widget import LogTrackPlot
+
+    plot = LogTrackPlot(n_tracks=n_tracks)
+    qtbot.addWidget(plot)
+    for ax in plot.create_tracks(np.arange(1000.0, 1100.0)):
+        bottom, top = ax.get_ylim()
+        assert bottom > top
+
+
+def test_a_cleared_log_gives_the_room_of_the_readout_back(log, qtbot):
+    log.resize(590, 700)
+    _settle(qtbot)
+    _point_at(log, 1030.0)
+    height = log.value_label.height()
+    log.clear()
+    assert log.value_label.text() == "" and log.value_label.height() < height / 2
+    log.plot_curves(_log_data())
+    _settle(qtbot)
+    assert log.value_label.height() == height
+
+
+def _wheel(view, clicks=-1, ctrl=False):
+    """Turn the wheel over the middle of the log; whether the log took the event."""
+    at = QPointF(view.viewport().rect().center())
+    event = QWheelEvent(
+        at, view.viewport().mapToGlobal(at), QPoint(), QPoint(0, 120 * clicks),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.ControlModifier if ctrl else Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase, False)
+    event.ignore()
+    view.wheelEvent(event)
+    return event.isAccepted()
+
+
+def _depths(log):
+    return sorted(log.depth_track.getViewBox().viewRange()[1])
+
+
+def _across(log):
+    return [p.getViewBox().viewRange()[0] for p in log.plot_widgets]
+
+
+def test_the_wheel_moves_along_the_well_and_ctrl_zooms(log, qtbot):
+    view, across = log.graphics_layout, _across(log)
+    assert not _wheel(view)                                    # all in view: the page scrolls
+    low, high = _depths(log)
+    assert _wheel(view, 2, ctrl=True)
+    _settle(qtbot, 10)
+    near, far = _depths(log)
+    assert far - near < high - low
+    log.set_depth_range(1020, 1040, padding=0)
+    assert _wheel(view)                                        # towards the user: down
+    _settle(qtbot, 10)
+    assert _depths(log) == pytest.approx([1023, 1043])
+    for plot in (log.plot_widgets[i] for i in _shown(log)):
+        assert sorted(plot.getViewBox().viewRange()[1]) == pytest.approx([1023, 1043])
+    _wheel(view, 1)
+    assert _depths(log) == pytest.approx([1020, 1040])
+    for _ in range(40):
+        assert _wheel(view)                                    # stops at the end, same scale
+    low, high = _depths(log)
+    assert high - low == pytest.approx(20) and 1099 <= high < 1105
+    assert _across(log) == across                              # never a horizontal scale
+
+
+def test_keys_move_along_the_well(log, qtbot):
+    log.set_depth_range(1020, 1040, padding=0)
+    for key, top in ((Qt.Key.Key_PageDown, 1038), (Qt.Key.Key_PageUp, 1020),
+                     (Qt.Key.Key_Down, 1021), (Qt.Key.Key_Up, 1020)):
+        qtbot.keyClick(log.graphics_layout, key)
+        assert _depths(log) == pytest.approx([top, top + 20])
+    qtbot.keyClick(log.graphics_layout, Qt.Key.Key_End)
+    assert _depths(log)[1] == pytest.approx(log._view_limits[1])
+    qtbot.keyClick(log.graphics_layout, Qt.Key.Key_Home)
+    assert _depths(log) == pytest.approx([log._view_limits[0], log._view_limits[0] + 20])
+
+
+def test_a_zoom_right_after_a_move_stays_where_the_log_is(log, qtbot):
+    log.set_depth_range(1010, 1020, padding=0)
+    _settle(qtbot)
+    qtbot.keyClick(log.graphics_layout, Qt.Key.Key_End)        # not painted yet
+    low, high = _depths(log)
+    _wheel(log.graphics_layout, 1, ctrl=True)
+    near, far = _depths(log)
+    assert low <= near < far <= high
+
+
+def test_the_scroll_bar_and_the_log_move_each_other(log, qtbot):
+    bar = log.depth_bar
+    assert not bar.isEnabled() and bar.maximum() == 0          # the whole well is in view
+    log.set_depth_range(1020, 1040, padding=0)
+    assert bar.isEnabled()
+    top, base = log._view_limits
+    assert bar.pageStep() / (bar.maximum() + bar.pageStep()) == pytest.approx(
+        20 / (base - top), abs=0.001)                          # the handle is the part in view
+    bar.setValue(bar.maximum())
+    assert _depths(log) == pytest.approx([base - 20, base], abs=0.02)
+    _wheel(log.graphics_layout, 1)
+    assert bar.value() == pytest.approx(bar.maximum() - 300, abs=2)
+    log.reset_view()
+    _settle(qtbot)
+    assert not bar.isEnabled()
+    log.set_depth_range(1020, 1040, padding=0)
+    log.clear()
+    assert not bar.isEnabled() and not log.graphics_layout.can_move
+
+
+def test_the_view_stays_on_the_well(log, qtbot):
+    top, base = log._view_limits
+    assert 990 < top < base < 1110
+    for track in (log.depth_track, log.plot_widgets[0], log.plot_widgets[2]):
+        log.set_depth_range(1020, 1040, padding=0)
+        box = track.getViewBox()
+        box.translateBy(y=5000)                                # dragged far too deep
+        _settle(qtbot, 10)
+        assert _depths(log) == pytest.approx([base - 20, base])
+        box.scaleBy(y=100)
+        _settle(qtbot, 10)
+        assert _depths(log) == pytest.approx([top, base])
+    log.set_depth_range(1000, 1400, padding=0)                 # a scale of a short log
+    assert _depths(log) == pytest.approx([1000, 1400], abs=3)
+    assert _depths(log)[1] - _depths(log)[0] == pytest.approx(400)
+    log.reset_view()
+    _settle(qtbot)
+    assert _depths(log) == pytest.approx([top, base])
+
+
+def test_only_the_edges_of_the_depth_interval_are_dragged(log):
+    region = log.depth_region
+    assert not region.movable and all(line.movable for line in region.lines)
+    picked = []
+    log.depth_region_changed.connect(lambda *span: picked.append(span))
+    region.lines[0].setValue(1025.0)
+    assert picked and 1025.0 in picked[-1]
+
+
+@pytest.mark.parametrize("width", [590, 1200])
+def test_the_readout_never_resizes_the_log(log, qtbot, width):
+    log.resize(width, 700)
+    log.set_core_points({
+        "porosity": ([1010.0, 1050.0], [0.21, 0.1], [0.2, np.nan], "PHIE"),
+        "permeability": ([1010.0], [50.0], [25.0], "PERM_TIMUR")})
+    _settle(qtbot)
+    height, label = log.graphics_layout.height(), log.value_label
+    lines = set()
+    for depth in (1010.0, 1030.0, 1050.0, 900.0, 1099.0, 5000.0):
+        text = _point_at(log, depth)
+        _settle(qtbot, 10)
+        assert log.graphics_layout.height() == height, text
+        assert label._height_of(text) <= label.height()            # nothing is cut
+        lines.add(label._height_of(text))
+    label.setText("")
+    _settle(qtbot, 10)
+    assert log.graphics_layout.height() == height
+    assert width > 590 or len(lines) > 1                       # it did wrap differently
+
+
+def test_with_the_whole_well_in_view_the_wheel_scrolls_the_page(tab):
+    page = tab._page.verticalScrollBar()
+    assert page.maximum() > 0
+    _wheel(tab.interactive_log.graphics_layout)
+    assert page.value() > 0
+    page.setValue(0)
+    tab.interactive_log.set_depth_range(1020, 1040, padding=0)
+    _wheel(tab.interactive_log.graphics_layout)
+    assert page.value() == 0
+
+
+def test_a_vertical_scale_holds_while_the_log_is_scrolled(tab, qtbot):
+    log = tab.interactive_log
+    index = tab.scale_combo.findData(200)
+    tab.scale_combo.setCurrentIndex(index)
+    tab._on_scale_chosen(index)
+    low, high = _depths(log)
+    assert high - low < 90 and log.depth_bar.isEnabled()
+    assert tab._page.verticalScrollBar().value() == 0
+    _wheel(log.graphics_layout, -2)
+    _settle(qtbot, 10)
+    assert _depths(log)[0] > low and tab.scale_combo.currentData() == 200
+    assert tab.top_spin.value() == pytest.approx(_depths(log)[0], abs=0.1)
+    assert tab.zone_combo.currentIndex() == -1                 # Custom
+    top, (low, high) = tab.top_spin.value(), _depths(log)
+    tab.resize(1100, 900)                                      # a higher log shows more of it
+    _settle(qtbot, 200)
+    taller = _depths(log)
+    assert tab.scale_combo.currentData() == 200 and taller[1] - taller[0] > 1.2 * (high - low)
+    assert taller[0] == pytest.approx(top, abs=0.1) or taller[1] == pytest.approx(1100, abs=5)
+    _wheel(log.graphics_layout, 1, ctrl=True)
+    _settle(qtbot, 10)
+    assert tab.scale_combo.currentIndex() == -1                # a zoom is another scale
+
+
+@pytest.mark.parametrize("height", [620, 1000])
+def test_the_values_under_the_log_are_seen_without_scrolling(tab, qtbot, height):
+    tab.resize(1000, height)
+    _settle(qtbot)
+    page = tab._page.viewport()
+    for widget in (tab.interactive_log.value_label, tab.interactive_log.reset_btn):
+        assert widget.mapTo(page, widget.rect().bottomLeft()).y() <= page.height()
+    assert tab.plot_stack.height() > 0.7 * page.height()
+    tab.advanced_btn.setChecked(True)                          # one more row above it
+    _settle(qtbot)
+    button = tab.interactive_log.reset_btn
+    assert button.mapTo(page, button.rect().bottomLeft()).y() <= page.height()
+
+
+def test_core_points_needs_core(tab):
     assert not tab.core_check.isEnabled() and "No core" in tab.core_check.toolTip()
     assert tab.interactive_log._core_items == {}
     depth = tab.model.results["DEPTH"].to_numpy()
@@ -245,8 +498,8 @@ def test_core_points_needs_core_and_the_interactive_engine(tab):
     assert tab.interactive_log._core_items == {}
     tab.core_check.setChecked(True)
     tab.engine_combo.setCurrentIndex(1)
-    for control in (tab.core_check, tab.tracks_btn):
-        assert not control.isEnabled() and "Interactive" in control.toolTip()
+    assert tab.core_check.isEnabled()                          # both engines draw the plugs
+    assert not tab.tracks_btn.isEnabled() and "Interactive" in tab.tracks_btn.toolTip()
     tab.engine_combo.setCurrentIndex(0)
     assert tab.core_check.isEnabled() and tab.interactive_log._core_items
 

@@ -10,7 +10,7 @@ Write the title in sentence case; the capitals are added here (QSS has no ``text
 """
 
 from PyQt6.QtCore import QEvent, QSettings, Qt, pyqtSignal
-from PyQt6.QtWidgets import QGroupBox, QLabel, QStyle, QStyleOptionGroupBox, QWidget
+from PyQt6.QtWidgets import QGroupBox, QLabel, QSizePolicy, QStyle, QStyleOptionGroupBox, QWidget
 
 from themes.tokens import SPACING as SP
 
@@ -30,6 +30,40 @@ def subsection_label(text: str = "") -> QLabel:
     label = QLabel(str(text))
     label.setObjectName("SubsectionLabel")
     return label
+
+
+class ReadoutLabel(QLabel):
+    """The wrapped values under the log, in a height that fits the longest text the well can
+    give. Were it as high as its text, every change of the number of lines under the moving
+    pointer would resize the log above it."""
+
+    def __init__(self):
+        super().__init__("")
+        self.setObjectName("SubsectionLabel")
+        self._longest = ""
+        self.setWordWrap(True)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def reserve(self, longest: str):
+        self._longest = longest
+        self.setFixedHeight(self._height_of(longest))
+
+    def _height_of(self, text: str) -> int:
+        box = self.contentsRect()
+        lines = self.fontMetrics().boundingRect(
+            0, 0, max(box.width(), 1), QWIDGETSIZE_MAX, Qt.TextFlag.TextWordWrap, text or " ")
+        return lines.height() + self.height() - box.height()
+
+    def setText(self, text: str):                        # noqa: N802 (Qt name)
+        super().setText(text)
+        if self._height_of(text) > self.height():        # never cut off
+            self.setFixedHeight(self._height_of(text))
+
+    def resizeEvent(self, event):                        # noqa: N802 (Qt name)
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self.reserve(self._longest)
 
 
 FOLDED, OPEN = "\u25B8 ", "\u25BE "         # the mark before the title of a foldable section

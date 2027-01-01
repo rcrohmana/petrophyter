@@ -263,6 +263,11 @@ Splitter handle 4px, `bg_base`, `border_strong` on hover. The main splitter (Dat
 workspace, `QSplitter#MainSplitter`) is 5px with a 1px `border_strong` line in the middle,
 `accent` under the pointer and while dragged.
 
+The Interactive log has a depth scroll bar of its own (`InteractiveLogPlot.depth_bar`). The wheel moves
+the log along the well and `Ctrl`+wheel zooms; with the whole well in view the wheel scrolls the page.
+The mouse never changes a horizontal scale, and the view stops at the ends of the well. What stands
+under the log (`ReadoutLabel`) has a fixed height, so the pointer never resizes the log.
+
 ### 4.10 Plot chrome
 
 Figure/axes `bg_surface`, grid `border`, spines `border_strong`, text `text_secondary`.

@@ -291,10 +291,10 @@ class LogTrackPlot(PlotWidget):
                     1, self.n_tracks, i + 1, sharey=self.axes[0]
                 )
 
-            ax.invert_yaxis()
             ax.grid(True, alpha=0.3)
             self._style_axes(ax)
             self.axes.append(ax)
+        self.axes[0].invert_yaxis()                # once: the tracks share the axis
 
         # Set depth range
         if depth_range:
@@ -623,6 +623,29 @@ class CompositeLogPlot(PlotWidget):
         ax.yaxis.set_major_formatter(FuncFormatter(text))
         ax.set_ylabel("Depth (ft), TVD in brackets", fontsize=LABEL_SIZE)
 
+    @staticmethod
+    def _plot_core(ax, points, kind: str, color_key: str, spec, depth):
+        """Core plugs within the drawn depths, as diamonds; one beyond the scale of the track
+        is a hollow marker at its edge, as in the Interactive view."""
+        if not points or kind not in points or len(depth) == 0:
+            return
+        plug_depth, values = (np.asarray(a, dtype=float) for a in points[kind][:2])
+        shown = (np.isfinite(values) & (plug_depth >= np.nanmin(depth))
+                 & (plug_depth <= np.nanmax(depth)))
+        if not shown.any():
+            return
+        plug_depth, values = plug_depth[shown], values[shown]
+        low, high = sorted((spec.lo, spec.hi))
+        inside = (values >= low) & (values <= high)
+        order = np.argsort(~inside, kind="stable")     # the legend shows the first marker
+        plug_depth, values, inside = plug_depth[order], values[order], inside[order]
+        color = get_plot_color(color_key)
+        ax.scatter(
+            np.clip(values, low, high), plug_depth, s=20, marker="D", zorder=5, label="Core",
+            facecolors=[color if ok else "none" for ok in inside],
+            edgecolors=get_plot_chrome()["text"], linewidths=0.6,
+        )
+
     def plot_petrophysics_summary(
         self,
         results: pd.DataFrame,
@@ -632,6 +655,7 @@ class CompositeLogPlot(PlotWidget):
         rt_margin_min: float = 0.05,
         rt_count: int = None,
         rt_curve: str = "RT",
+        core_points: dict = None,
     ):
         """
         Create a 5-track petrophysics summary log:
@@ -653,6 +677,7 @@ class CompositeLogPlot(PlotWidget):
             rt_count: number of rock types in the definitions (colour spacing).
             rt_curve: mapped resistivity mnemonic; the Resistivity track is drawn
                 only when LRLC columns (RT_SW, RT_CUT, LRLC_FLAG) are present.
+            core_points: core plugs as ``InteractiveLogPlot.set_core_points`` takes them.
         """
         self.figure.clear()
 
@@ -698,10 +723,11 @@ class CompositeLogPlot(PlotWidget):
                 ax = self.figure.add_subplot(1, n_axes, i + 1)
             else:
                 ax = self.figure.add_subplot(1, n_axes, i + 1, sharey=axes[0])
-            ax.invert_yaxis()
             ax.grid(True, alpha=0.3)
             self._style_axes(ax)
             axes.append(ax)
+        # Once: the tracks share the axis, so a second call would turn it back.
+        axes[0].invert_yaxis()
 
         axes[0].set_ylabel("Depth (ft)", fontsize=LABEL_SIZE)
         if "TVD_CALC" in filtered.columns:
@@ -788,6 +814,7 @@ class CompositeLogPlot(PlotWidget):
         # labelled (ML), as in the Interactive view. RHOB keeps its own scale on a second axis.
         for ctype in ("NPHI", "PHIT", "PHIE"):
             _plot_ml_curve(axes[idx["phi"]], filtered, depth, ctype)
+        self._plot_core(axes[idx["phi"]], core_points, "porosity", "CORE_POR", por_spec, depth)
         phi_lines, phi_labels = axes[idx["phi"]].get_legend_handles_labels()
         if _has_ml_curve(filtered, "RHOB"):
             rhob_cs = ts.curve_spec("porosity", "RHOB")
@@ -911,6 +938,8 @@ class CompositeLogPlot(PlotWidget):
                 linewidth=0.8,
                 label=curve.replace("PERM_", ""),
             )
+        self._plot_core(axes[idx["perm"]], core_points, "permeability", "CORE_PERM", perm_spec,
+                        depth)
         axes[idx["perm"]].set_xscale("log")
         axes[idx["perm"]].set_xlim(perm_spec.lo, perm_spec.hi)
         axes[idx["perm"]].set_title(perm_spec.title, fontsize=TITLE_SIZE)

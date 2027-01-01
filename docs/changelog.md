@@ -2,6 +2,28 @@
 
 # Version History
 
+## Unreleased
+
+Moving along the well in Log Display, and five fixes there. No calculation and no session format changes.
+
+- **Depth scroll bar** beside the Interactive log: it shows which part of the well is in view, and moves it.
+- **The mouse wheel moves along the well** at the same scale; `Ctrl`+wheel zooms. `Up`, `Down`, `Page Up`, `Page Down`,
+  `Home` and `End` move the log too. The wheel used to zoom, which lost a scale such as 1:200.
+- **Vertical scale** holds while the log is moved and when the window changes size.
+- The view stops at the ends of the well; the curves can no longer be dragged or zoomed out of sight.
+- The log takes the height of the tab, so the values under it and **Reset View** are in view on a small screen.
+- On the depth track, a drag moves the log. The interval for the crossplots is set by its two edges.
+
+Fixed:
+
+- The Classic engine drew the log upside down, the deepest sample at the top, when it had an even number of tracks
+  (six without rock types or other extra tracks).
+- **Core Points** are also drawn by the Classic engine; they were left out when the engine was changed.
+- The mouse no longer changes the horizontal scale of a track in the Interactive log.
+- The Interactive log flickered while the pointer moved: the values under it took one line more or less and resized the
+  log. They now have a fixed height.
+- A new project kept the values of the last well under the empty log.
+
 ## v2.3.3 (Build 20270101) — Current Release
 
 See the [release notes](releases/v2.3.3.md) for a summary.

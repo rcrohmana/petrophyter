@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QRadioButton,
     QToolButton,
 )
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
 
 import numpy as np
 
@@ -32,6 +32,8 @@ from ui.widgets.section import SectionBox
 
 # Vertical scales of a log on the screen: 1 ft of paper per N ft of hole; None: the whole log.
 VERTICAL_SCALES = (("Fit well", None), ("1:200", 200), ("1:500", 500), ("1:1000", 1000))
+PLOT_MIN_HEIGHT = 420       # the log with its headers and the values under it
+SCALE_FOLLOW_MS = 60        # a resized log gets its vertical scale again after this long
 XPLOT_FOLLOW_MS = 150       # the crossplots redraw this long after the last depth change
 
 
@@ -45,6 +47,7 @@ class LogDisplayTab(QWidget):
         super().__init__(parent)
         self.model = model
         self._updating_depth = False  # Guard for the depth widgets only (not the crossplot sync)
+        self._scale_span = None  # the depths on the screen at the chosen vertical scale
         self._classic_drawing = False  # True while Classic redraws itself (ignore its zoom events)
         self._setup_ui()
         self._refresh_control_states()
@@ -199,10 +202,10 @@ class LogDisplayTab(QWidget):
         self._update_advanced_tip()
 
         # =====================================================================
-        # STACKED PLOT AREA (interactive / classic) - FIXED HEIGHT
+        # STACKED PLOT AREA (interactive / classic)
         # =====================================================================
         self.plot_stack = QStackedWidget()
-        self.plot_stack.setMinimumHeight(650)  # Fixed minimum height for log
+        self.plot_stack.setMinimumHeight(PLOT_MIN_HEIGHT)      # _fit_plot_height
 
         # Page 0: Interactive (pyqtgraph)
         self.interactive_log = InteractiveLogPlot(n_tracks=8)
@@ -214,6 +217,11 @@ class LogDisplayTab(QWidget):
                 self._on_region_selection_changed
             )
             self.interactive_log.visibility_changed.connect(self._on_visibility_changed)
+            self._scale_timer = QTimer(self)
+            self._scale_timer.setSingleShot(True)
+            self._scale_timer.setInterval(SCALE_FOLLOW_MS)
+            self._scale_timer.timeout.connect(self._hold_scale)
+            self.interactive_log.resized.connect(self._scale_timer.start)
         self.plot_stack.addWidget(self.interactive_log)
 
         # Page 1: Classic (matplotlib)
@@ -223,7 +231,7 @@ class LogDisplayTab(QWidget):
         # Default to interactive if available
         self.plot_stack.setCurrentIndex(0 if HAS_PYQTGRAPH else 1)
 
-        layout.addWidget(self.plot_stack)
+        layout.addWidget(self.plot_stack, stretch=1)
 
         # =====================================================================
         # CROSSPLOTS SECTION (Expands BELOW - not taking log space)
@@ -304,6 +312,8 @@ class LogDisplayTab(QWidget):
         # Set container to scroll area
         scroll_area.setWidget(container)
         main_layout.addWidget(scroll_area)
+        self._page = scroll_area
+        scroll_area.viewport().installEventFilter(self)
 
         # Connect depth spinboxes
         self.top_spin.valueChanged.connect(self._on_spinbox_depth_changed)
@@ -349,6 +359,19 @@ class LogDisplayTab(QWidget):
         self.advanced_row.setVisible(shown)
         self.advanced_btn.setArrowType(
             Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
+        QTimer.singleShot(0, self._fit_plot_height)
+
+    def eventFilter(self, watched, event):                    # noqa: N802 (Qt name)
+        if event.type() == QEvent.Type.Resize and watched is self._page.viewport():
+            QTimer.singleShot(0, self._fit_plot_height)
+        return super().eventFilter(watched, event)
+
+    def _fit_plot_height(self):
+        """The log with the values under it fills the tab, whatever its height; only the title
+        of the crossplots shows below. The page scrolls to them."""
+        title = self.fontMetrics().height() + 2 * SP["sm"]
+        room = self._page.viewport().height() - self.plot_stack.y() - title
+        self.plot_stack.setMinimumHeight(max(PLOT_MIN_HEIGHT, room))
 
     def _update_advanced_tip(self):
         self.advanced_btn.setToolTip(
@@ -407,9 +430,14 @@ class LogDisplayTab(QWidget):
             self._xplot_timer.start()
 
     # ---- zone and vertical scale ----
-    def _depth_moved(self, top: float, bottom: float):
-        """The depths changed without the Zone or Vertical scale list: they show what fits."""
+    def _depth_moved(self, top: float, bottom: float, span: float = None):
+        """The depths changed without the Zone or Vertical scale list: they show what fits.
+        ``span``: the depths on the screen; while it is that of the chosen scale, the log was
+        only moved along the well and the scale still holds."""
         self.zone_combo.follow(top, bottom)
+        if (span is not None and self._scale_span and self.scale_combo.currentData()
+                and abs(span - self._scale_span) < 0.002 * self._scale_span):
+            return
         self.scale_combo.setCurrentIndex(0 if self.zone_combo.currentIndex() == 0 else -1)
 
     def show_zone(self, zone: str) -> bool:
@@ -437,10 +465,20 @@ class LogDisplayTab(QWidget):
             self._go_to(low, high)
             return
         span = self._track_height_inches() * ratio / 12.0
+        self._scale_span = span
         # From the depth now at the top, moved up when the log ends before the screen does.
         start = max(low, min(self.top_spin.value(), high - span))
         self.zone_combo.set_custom()
         self._go_to(start, start + span, exact=True)
+
+    def _hold_scale(self):
+        """The log has another height: the chosen scale then shows more or fewer depths."""
+        ratio = self.scale_combo.currentData()
+        if (ratio and self._scale_span and self.is_interactive_mode() and self.isVisible()
+                and self.model.results is not None):
+            span = self._track_height_inches() * ratio / 12.0
+            if abs(span - self._scale_span) > 0.002 * self._scale_span:
+                self._on_scale_chosen(self.scale_combo.currentIndex())
 
     def _track_height_inches(self) -> float:
         """The height of the depth axis on the screen, by the size the screen reports."""
@@ -498,7 +536,7 @@ class LogDisplayTab(QWidget):
         self._set_depth_boxes(top, bottom)
         # The boxes stop at the ends of the log: the whole log with the margin the view
         # leaves around it is still the whole log.
-        self._depth_moved(self.top_spin.value(), self.bottom_spin.value())
+        self._depth_moved(self.top_spin.value(), self.bottom_spin.value(), bottom - top)
         self._sync_crossplot(top, bottom)
 
         self.depth_selection_changed.emit(top, bottom)
@@ -523,7 +561,7 @@ class LogDisplayTab(QWidget):
             return
         self._set_depth_boxes(lo, hi)
         top, bottom = self.top_spin.value(), self.bottom_spin.value()
-        self._depth_moved(top, bottom)
+        self._depth_moved(top, bottom, hi - lo)
         self._sync_crossplot(top, bottom)
         self.depth_selection_changed.emit(top, bottom)
 
@@ -562,10 +600,9 @@ class LogDisplayTab(QWidget):
         only = "Only the Interactive plot engine has this (Advanced)"
         core = self.model.core_data
         has_core = core is not None and bool(core.porosity_col or core.perm_col)
-        self.core_check.setEnabled(interactive and has_core)
+        self.core_check.setEnabled(has_core)
         self.core_check.setToolTip(
-            only if not interactive
-            else "Draw the core plugs on the porosity and permeability tracks" if has_core
+            "Draw the core plugs on the porosity and permeability tracks" if has_core
             else "No core porosity or permeability is loaded for this well")
         self.tracks_btn.setEnabled(interactive and results is not None)
         self.tracks_btn.setToolTip(
@@ -663,6 +700,9 @@ class LogDisplayTab(QWidget):
         if self.is_interactive_mode():
             self.interactive_log.set_core_points(self._core_points())
             self._name_tracks_button()
+        elif self.model.calculated and self.model.results is not None:
+            self._update_classic_log()
+            self._apply_zone_shading()
 
     def _on_hcpv_mode_changed(self, index: int):
         """Handle HCPV mode change."""
@@ -893,6 +933,7 @@ class LogDisplayTab(QWidget):
         margin_min, rt_count = self._rock_type_options()
         rt_curve = (self.model.curve_mapping or {}).get("RT") or "RT"
         results = self._display_results()
+        core_points = self._core_points()
         self._classic_drawing = True
         try:
             if top < bottom:
@@ -904,6 +945,7 @@ class LogDisplayTab(QWidget):
                     rt_margin_min=margin_min,
                     rt_count=rt_count,
                     rt_curve=rt_curve,
+                    core_points=core_points,
                 )
             else:
                 self.classic_log.plot_petrophysics_summary(
@@ -913,6 +955,7 @@ class LogDisplayTab(QWidget):
                     rt_margin_min=margin_min,
                     rt_count=rt_count,
                     rt_curve=rt_curve,
+                    core_points=core_points,
                 )
             axes = self.classic_log.figure.axes
             if axes:

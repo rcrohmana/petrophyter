@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QCheckBox,
     QScrollArea,
-    QSizePolicy,
+    QScrollBar,
 )
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFontMetricsF, QPen
@@ -27,7 +27,8 @@ from themes.icon_loader import get_icon
 from themes.tokens import PLOT_COLORS, SPACING as SP
 
 from . import track_specs as ts
-from .section import QWIDGETSIZE_MAX, subsection_label
+from .lrlc_pickett import forward_wheel_to_scroll
+from .section import QWIDGETSIZE_MAX, ReadoutLabel, subsection_label
 from .lod import buckets_for, covered_window, envelope, rises
 from ..rendering import rendering
 
@@ -94,6 +95,45 @@ if HAS_PYQTGRAPH:
 
         def paint(self, *args):
             pass
+
+    class LogView(pg.GraphicsLayoutWidget):
+        """The log's view: the wheel and the keys move along the well, Ctrl+wheel zooms the
+        depth. With the whole well in view there is nowhere to go, and they scroll the page."""
+
+        moved = pyqtSignal(float)    # by this share of the visible depths, down the well
+        ended = pyqtSignal(bool)     # to the end of the well (True) or its top
+
+        WHEEL_SHARE = 0.15           # of the visible depths, for one click of the wheel
+        KEYS = {Qt.Key.Key_Up: -0.05, Qt.Key.Key_Down: 0.05,
+                Qt.Key.Key_PageUp: -0.9, Qt.Key.Key_PageDown: 0.9}
+        ENDS = {Qt.Key.Key_Home: False, Qt.Key.Key_End: True}
+
+        def __init__(self):
+            super().__init__()
+            self.can_move = False
+
+        def wheelEvent(self, event):                     # noqa: N802 (Qt name)
+            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                # pyqtgraph zooms about the pointer as of the last paint: right after a move it
+                # would jump back to the depths that were there before.
+                for item in self.ci.items:
+                    if isinstance(item, pg.PlotItem):
+                        item.getViewBox().updateMatrix()
+                super().wheelEvent(event)
+                event.accept()
+            elif self.can_move and event.angleDelta().y():
+                self.moved.emit(-event.angleDelta().y() / 120.0 * self.WHEEL_SHARE)
+                event.accept()
+            elif not forward_wheel_to_scroll(self, event):
+                event.ignore()
+
+        def keyPressEvent(self, event):                  # noqa: N802 (Qt name)
+            if self.can_move and event.key() in self.KEYS:
+                self.moved.emit(self.KEYS[event.key()])
+            elif self.can_move and event.key() in self.ENDS:
+                self.ended.emit(self.ENDS[event.key()])
+            else:
+                super().keyPressEvent(event)
 
     class RealValueAxis(pg.AxisItem):
         """Axis of a normalised track whose ticks read in real curve values.
@@ -219,7 +259,8 @@ class InteractiveLogPlot(QWidget):
     - A header above each track: its curves with their unit, line and scale
     - Core plugs on the porosity and permeability tracks
     - Tracks and curves that can be hidden
-    - Zoom/pan with mouse wheel and drag
+    - Along the well with the scroll bar, wheel, drag and keys; Ctrl+wheel zooms the depth.
+      The horizontal scales stay
     - Crosshair cursor with depth/value readout
     - Region depth selection (interval picking)
     - Formation tops overlay
@@ -231,6 +272,7 @@ class InteractiveLogPlot(QWidget):
         float, float
     )  # (top, bottom) from region selection
     cursor_moved = pyqtSignal(float, dict)  # (depth, {curve: value})
+    resized = pyqtSignal()  # the depth axis has another height on the screen
     visibility_changed = pyqtSignal()  # a track or curve was hidden or shown
 
     TRACK_TITLES = ("GR/Vsh", "Porosity", "Sw", "RT/Perm", "Flags", "HCPV",
@@ -241,6 +283,7 @@ class InteractiveLogPlot(QWidget):
         "permeability": (3, "permeability", "PERM_TIMUR", "Core perm (mD)", "mD"),
     }
     CORE_COLORS = {"porosity": "CORE_POR", "permeability": "CORE_PERM"}
+    BAR_STEPS = 100      # steps of the depth scroll bar in one foot
     CORE_REACH_PX = 6    # the readout names a plug this near to the pointer
     RT_TRACK = 6  # index of the Rock Type track; never in the normalised-track list
     HCPV_TRACK = 5  # shown only when it has a curve (HCPV Show)
@@ -261,6 +304,7 @@ class InteractiveLogPlot(QWidget):
         self._rock_rows = []  # (label, colour) of the rock types drawn
         self._extents = []  # (track, item) telling auto-range how far the curves reach
         self._depth_limits = None
+        self._view_limits = None  # the depths the view can reach
         self._core = {}  # kind -> (depths, values, log values, log curve name)
         self._core_items = {}
         self._tops = []  # what set_formation_tops was given, as a list
@@ -322,7 +366,9 @@ class InteractiveLogPlot(QWidget):
         # =====================================================================
         # PLOT AREA
         # =====================================================================
-        self.graphics_layout = pg.GraphicsLayoutWidget()
+        self.graphics_layout = LogView()
+        self.graphics_layout.moved.connect(self.scroll_depth)
+        self.graphics_layout.ended.connect(self._scroll_to_end)
         self._gpu = False
         self._lod_timer = QTimer(self)
         self._lod_timer.setSingleShot(True)
@@ -332,7 +378,17 @@ class InteractiveLogPlot(QWidget):
         rendering().changed.connect(self.set_gpu)
         self.graphics_layout.setBackground(self._chrome["figure"])
         self.graphics_layout.ci.layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.graphics_layout, stretch=1)
+        # Where the view is along the well, beside the log it moves
+        self.depth_bar = QScrollBar(Qt.Orientation.Vertical)
+        self.depth_bar.setToolTip("Move along the well")
+        self.depth_bar.setEnabled(False)
+        self.depth_bar.valueChanged.connect(self._on_bar_moved)
+        self._syncing_bar = False
+        view_row = QHBoxLayout()
+        view_row.setSpacing(SP["xxs"])
+        view_row.addWidget(self.graphics_layout, stretch=1)
+        view_row.addWidget(self.depth_bar)
+        layout.addLayout(view_row, stretch=1)
 
         # Create tracks
         self._create_tracks()
@@ -350,11 +406,7 @@ class InteractiveLogPlot(QWidget):
         controls_layout.addWidget(self.depth_label)
 
         # Value readout
-        self.value_label = subsection_label()
-        self.value_label.setWordWrap(True)
-        self.value_label.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
-        )
+        self.value_label = ReadoutLabel()
         controls_layout.addWidget(self.value_label, stretch=1)
 
         # Reset view button
@@ -521,6 +573,11 @@ class InteractiveLogPlot(QWidget):
 
         self.depth_region = pg.LinearRegionItem(
             orientation="horizontal", brush=_selection_brush(), movable=True)
+        # Its edges pick the interval; a drag between them moves the log, as on every track.
+        self.depth_region.setMovable(False)
+        for line in self.depth_region.lines:
+            line.setMovable(True)
+            line.setCursor(Qt.CursorShape.SizeVerCursor)
         self.depth_region.setZValue(-10)
         # ignoreBounds: the default [0, 1] region must not pull auto-range to depth 0
         plot.addItem(self.depth_region, ignoreBounds=True)
@@ -532,7 +589,9 @@ class InteractiveLogPlot(QWidget):
         box = plot.getViewBox()
         box.sigRangeChanged.connect(self._on_view_range_changed)
         box.sigRangeChanged.connect(self._schedule_lod)
+        box.sigRangeChanged.connect(self._sync_bar)
         box.sigResized.connect(self._schedule_lod)
+        box.sigResized.connect(self._on_box_resized)
         self.depth_track = plot
         self.depth_header = TrackHeader("Depth")
         self.depth_header.set_rows([HeaderRow("MD (ft)", QColor(Qt.GlobalColor.transparent))])
@@ -551,6 +610,7 @@ class InteractiveLogPlot(QWidget):
             plot.getAxis("left").setStyle(showValues=False)
             plot.getAxis("left").setWidth(1)
             plot.setYLink(self.depth_track)
+            plot.setMouseEnabled(x=False, y=True)      # a log is read at a fixed scale
             plot.getViewBox().sigXRangeChanged.connect(self._on_x_range_changed)
 
             v_line = pg.InfiniteLine(angle=90, movable=False, pen=self._cross_pen())
@@ -669,7 +729,9 @@ class InteractiveLogPlot(QWidget):
         self._show_present_tracks()
         self._show_curves()
         self._set_extents()
+        self._fit_data_tracks()
         self._refresh_headers()
+        self._reserve_readout()
         self._draw_tops()
         self.visibility_changed.emit()
 
@@ -733,6 +795,7 @@ class InteractiveLogPlot(QWidget):
             for kind, (depth, values, log, curve) in (points or {}).items() if len(depth)}
         self._draw_core_points()
         self._refresh_headers()
+        self._reserve_readout()
 
     def _draw_core_points(self):
         for kind, item in self._core_items.items():
@@ -769,19 +832,58 @@ class InteractiveLogPlot(QWidget):
         reach = self.CORE_REACH_PX * abs(high - low) / max(box.height(), 1.0)
         if abs(nearest - depth) > max(reach, 0.25):
             return ""
-        parts = []
-        for kind in kinds:
-            depths, values, logs, curve = self._core[kind]
-            unit = self.CORE_KINDS[kind][4]
-            for i in np.flatnonzero(depths == nearest):
-                text = f"{kind} {values[i]:.3f} {unit}"
-                if np.isfinite(logs[i]):
-                    if kind == "porosity":
-                        text += f" (core − {curve} {values[i] - logs[i]:+.3f})"
-                    elif logs[i] > 0:
-                        text += f" (core / {curve} {values[i] / logs[i]:.3g})"
-                parts.append(text)
+        parts = [self._plug_text(kind, i) for kind in kinds
+                 for i in np.flatnonzero(self._core[kind][0] == nearest)]
         return f"Core {nearest:.1f} ft: " + ", ".join(parts)
+
+    def _fit_data_tracks(self):
+        """Fix the horizontal scale of the tracks that follow their data (HCPV). Left to
+        auto-range, it would move a little with every depth zoom."""
+        reach = {id(plot): item for plot, item in self._extents}
+        for plot, home in zip(self.plot_widgets, self._home_x):
+            if home is None and id(plot) in reach:
+                plot.setXRange(*reach[id(plot)].dataBounds(0), padding=0.05)
+
+    def _plug_text(self, kind: str, i: int) -> str:
+        _depths, values, logs, curve = self._core[kind]
+        text = f"{kind} {values[i]:.3f} {self.CORE_KINDS[kind][4]}"
+        if np.isfinite(logs[i]):
+            if kind == "porosity":
+                text += f" (core − {curve} {values[i] - logs[i]:+.3f})"
+            elif logs[i] > 0:
+                text += f" (core / {curve} {values[i] / logs[i]:.3g})"
+        return text
+
+    def _reserve_readout(self):
+        """Give the readout the height of the longest text it can hold for this well."""
+        parts = []
+        for name, (_depth, data) in self.curves_data.items():
+            if not self._in_readout(name):
+                continue
+            data = np.asarray(data, dtype=float)
+            data = data[np.isfinite(data)]
+            if len(data):
+                parts.append(max((ts.readout_text({name: float(v)}, self.curve_units)
+                                  for v in (data.min(), data.max())), key=len))
+        if self._rt_source is not None and self._in_readout("ROCK_TYPE"):
+            parts.append("source: " + max(
+                (str(s) for s in pd.unique(pd.Series(self._rt_source[1]))), key=len, default=""))
+        plugs = {}
+        for kind in self._core_items:
+            if kind in self._hidden_curves or not self.track_shown(self.CORE_KINDS[kind][0]):
+                continue
+            for i, depth in enumerate(self._core[kind][0]):
+                plugs.setdefault(depth, []).append(self._plug_text(kind, i))
+        if plugs:
+            parts.append(max((f"Core {depth:.1f} ft: " + ", ".join(texts)
+                              for depth, texts in plugs.items()), key=len))
+        self.value_label.reserve(" | ".join(parts))
+        # The same for the depth beside it, which takes its width from the values.
+        digits = len(f"{max(map(abs, self._depth_limits or (0.0,))):.0f}")
+        text = self.depth_label.text()
+        self.depth_label.setText(f"Depth: -{'0' * digits}.0 ft")
+        self.depth_label.setMinimumWidth(max(120, self.depth_label.sizeHint().width()))
+        self.depth_label.setText(text)
 
     def _on_mouse_moved(self, pos):
         """Handle mouse movement for crosshair (throttled for performance)."""
@@ -1114,12 +1216,15 @@ class InteractiveLogPlot(QWidget):
             else tuple(plot.getViewBox().viewRange()[0])
             for plot in self.plot_widgets
         ]
+        self._fit_data_tracks()
 
+        self._limit_depth()
         # Auto-range Y only on the depth track (the others follow it)
         self.depth_track.enableAutoRange(axis="y")
         for plot in self.plot_widgets:
             plot.disableAutoRange(axis="y")
         self._refresh_headers()
+        self._reserve_readout()
 
     @staticmethod
     def _theme_key(name: str, color) -> str:
@@ -1340,6 +1445,7 @@ class InteractiveLogPlot(QWidget):
             plot.removeItem(item)
         self._extents = []
         self._depth_limits = None
+        self._limit_depth()
         self._home_x = []
         self._core, self._core_items = {}, {}
         self._rock_rows = []
@@ -1357,6 +1463,8 @@ class InteractiveLogPlot(QWidget):
         self.curve_labels.clear()
         self._dashed.clear()
         self._rt_source = None
+        self.value_label.setText("")
+        self.value_label.reserve("")        # not the height of the last well
         self._depth_array = None
         self.clear_formation_tops()
         self._refresh_headers()
@@ -1371,6 +1479,8 @@ class InteractiveLogPlot(QWidget):
                 plot.enableAutoRange(axis="x")
             else:
                 plot.setXRange(*x_range, padding=0)
+        self._fit_data_tracks()
+        self._limit_depth()
         # Y only on the depth track: the others are linked to it.
         self.depth_track.enableAutoRange(axis="y")
 
@@ -1380,12 +1490,65 @@ class InteractiveLogPlot(QWidget):
         if not HAS_PYQTGRAPH or not self.plot_widgets:
             return
 
+        # An exact range may reach past a log that is shorter than the screen at that scale.
+        self._limit_depth(*((top, bottom) if padding == 0 else ()))
         self._updating_region = True
         self.depth_track.setYRange(top, bottom, padding=padding)
         if self.depth_region:
             self.depth_region.setRegion([top, bottom])
         self._updating_region = False
         self.depth_changed.emit(top, bottom)
+
+    def _limit_depth(self, *shown):
+        """Keep the view on the well: its depths with a small margin, and ``shown``."""
+        if self._depth_limits is None:
+            low = high = None
+        else:
+            top, base = self._depth_limits
+            margin = min(0.02 * (base - top), 10.0)
+            low, high = min([top - margin, *shown]), max([base + margin, *shown])
+        self._view_limits = None if low is None or high <= low else (low, high)
+        was, self._updating_region = self._updating_region, True
+        for plot in [self.depth_track, *self.plot_widgets]:
+            plot.getViewBox().setLimits(yMin=low, yMax=high)
+        self._updating_region = was
+        self._sync_bar()
+
+    def _sync_bar(self, *_):
+        """Show the visible depths on the scroll bar."""
+        low, high = sorted(self.depth_track.getViewBox().viewRange()[1])
+        top, base = self._view_limits or (low, high)
+        room = (base - top) - (high - low)
+        can_move = bool(room > 0.001 * (base - top))       # Qt refuses a numpy bool
+        self._syncing_bar = True
+        self.depth_bar.setPageStep(max(1, round((high - low) * self.BAR_STEPS)))
+        self.depth_bar.setSingleStep(max(1, round(0.05 * (high - low) * self.BAR_STEPS)))
+        self.depth_bar.setRange(0, round(room * self.BAR_STEPS) if can_move else 0)
+        self.depth_bar.setValue(round((low - top) * self.BAR_STEPS))
+        self.depth_bar.setEnabled(can_move)
+        self._syncing_bar = False
+        self.graphics_layout.can_move = can_move
+
+    def _on_bar_moved(self, value: int):
+        if not self._syncing_bar and self._view_limits is not None:
+            self._show_from(self._view_limits[0] + value / self.BAR_STEPS)
+
+    def scroll_depth(self, share: float):
+        """Move the view down the well by ``share`` of the visible depths, at the same scale."""
+        low, high = sorted(self.depth_track.getViewBox().viewRange()[1])
+        self._show_from(low + share * (high - low))
+
+    def _scroll_to_end(self, end: bool):
+        if self._view_limits is not None:
+            self._show_from(self._view_limits[1 if end else 0])
+
+    def _show_from(self, top: float):
+        if self._view_limits is None:
+            return
+        low, high = sorted(self.depth_track.getViewBox().viewRange()[1])
+        first, last = self._view_limits
+        top = max(first, min(top, last - (high - low)))
+        self.depth_track.setYRange(top, top + high - low, padding=0)
 
     def set_region(self, top: float, bottom: float):
         """Set the depth region selection programmatically."""
@@ -1412,6 +1575,9 @@ class InteractiveLogPlot(QWidget):
         top = float(min(region))
         bottom = float(max(region))
         self.depth_region_changed.emit(top, bottom)
+
+    def _on_box_resized(self, *_):
+        self.resized.emit()
 
     def _on_view_range_changed(self, viewbox, ranges):
         """Handle zoom/pan on viewbox."""
