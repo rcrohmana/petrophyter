@@ -275,6 +275,10 @@ class PetrophysicsCalculator:
         # Detections are not evaluated there; well-level estimators leave them out.
         self.detect_exclude = None
         self.estimate_exclude = None
+        # Samples in bad hole that the Rw and Swirr estimates leave out (bool per row), None
+        # without them, and what the Swirr estimates left out.
+        self.bad_hole = None
+        self.swirr_left_out = []
         # Rows whose Sw is needed (Monte Carlo): the iterative Simandoux solve leaves the others
         # NaN. None: every row.
         self.sw_rows = None
@@ -1821,9 +1825,23 @@ class PetrophysicsCalculator:
 
     def _estimator_sw(self, sw: pd.Series) -> pd.Series:
         """``sw`` as a well-level estimator reads it: NaN on the samples it must leave out."""
-        if self.estimate_exclude is None:
-            return sw
-        return sw.mask(np.asarray(self.estimate_exclude, dtype=bool))
+        if self.estimate_exclude is not None:
+            sw = sw.mask(np.asarray(self.estimate_exclude, dtype=bool))
+        return sw if self.bad_hole is None else sw.mask(self.bad_hole)
+
+    def _note_bad_hole(self, use: str, candidates, needed: int) -> None:
+        """Record how many of the samples an estimate would use are in bad hole."""
+        if self.bad_hole is None:
+            return
+        candidates = np.asarray(candidates, dtype=bool)
+        if self.estimate_exclude is not None:
+            candidates = candidates & ~np.asarray(self.estimate_exclude, dtype=bool)
+        excluded = int((candidates & self.bad_hole).sum())
+        used = int(candidates.sum()) - excluded
+        if excluded:
+            self.swirr_left_out.append({
+                "use": use, "excluded": excluded, "used": used,
+                "needed": needed, "short": used < needed <= used + excluded})
 
     def calculate_swirr_clean_zone(
         self,
@@ -1855,6 +1873,7 @@ class PetrophysicsCalculator:
             vsh = self.results.get("VSH", self._make_series(0.3))
 
         # Identify clean hydrocarbon zones
+        self._note_bad_hole("swirr_clean", (vsh < vsh_threshold) & (sw < sw_threshold), 1)
         sw = self._estimator_sw(sw)
         clean_hc_zone = (vsh < vsh_threshold) & (sw < sw_threshold)
         sw_valid = sw.dropna()
@@ -1903,6 +1922,7 @@ class PetrophysicsCalculator:
             vsh = self.results.get("VSH", self._make_series(0.3))
 
         # Use Sw in relatively clean zones
+        self._note_bad_hole("swirr_stat", (vsh < 0.4) & sw.notna(), 1)
         sw = self._estimator_sw(sw)
         clean_mask = vsh < 0.4
 
@@ -1976,6 +1996,8 @@ class PetrophysicsCalculator:
         }
 
         # Step 1: Try to find Clean Hydrocarbon Zone (Vsh < 10%, Sw < 50%)
+        self._note_bad_hole(
+            "swirr", (vsh < vsh_clean_threshold) & (sw < sw_hc_threshold) & (phie > 0.05), 11)
         sw_est = self._estimator_sw(sw)
         clean_hc_zone = (
             (vsh < vsh_clean_threshold) & (sw_est < sw_hc_threshold) & (phie > 0.05)

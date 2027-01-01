@@ -329,6 +329,7 @@ def _tool_at_minimum_size(qtbot, tool_id):
 
 
 PRIMARY = {
+    "cond": lambda w: [w.cond_tab.add_btn],
     "shf": lambda w: [w.shf_tab.fit_button, w.shf_tab.fit_logs_button, w.shf_tab.apply_button],
     "rock": lambda w: [w.rock_tab.fit_button],
     "ml": lambda w: [w.ml_tab.train_button],
@@ -354,13 +355,21 @@ def _out_of_date(w):
 
 
 # What brings the action on the screen: the step that holds it, or (LRLC) out-of-date results.
-PREPARE = {"shf": lambda w: w.shf_tab.go_to_step(1), "lrlc": _out_of_date,
+PREPARE = {"cond": lambda w: w.cond_tab.show_page("despike"), "shf": lambda w: w.shf_tab.go_to_step(1), "lrlc": _out_of_date,
            "rock": lambda w: w.rock_tab.go_to_step(1), "ml": lambda w: w.ml_tab.go_to_step(1)}
 
 
 def test_every_tool_is_checked_for_a_primary_action_or_says_why_not():
     assert not set(PRIMARY) & set(NO_PRIMARY)
     assert set(PRIMARY) | set(NO_PRIMARY) == {tool.id for tool in TOOLS}
+
+
+def test_apply_shift_is_seen_at_the_minimum_size(qtbot, real_fonts):
+    w = _tool_at_minimum_size(qtbot, "cond")
+    w.cond_tab.show_page("core_shift")
+    qtbot.wait(150)
+    for button in (w.cond_tab.apply_btn, w.cond_tab.clear_btn):
+        assert button.visibleRegion().boundingRect().size() == button.size()
 
 
 @pytest.mark.parametrize("tool_id", sorted(PRIMARY))

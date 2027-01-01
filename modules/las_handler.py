@@ -68,8 +68,48 @@ class MergeReport:
     well_name: str
     # Per merged curve: unit, description and source_file of the primary source.
     curve_info: Dict[str, Dict] = field(default_factory=dict)
+    # Splice audit, per merged curve: {"intervals": [{"file", "top", "bottom", "samples"}],
+    # "overlaps": [{"file", "samples", "offset", "typical", "log10", "units_differ"}]}. It reports
+    # only; the merge itself does not depend on it.
+    splice: Dict[str, Dict] = field(default_factory=dict)
     # First file's header with start/stop/step taken from the master grid (FT).
     well_info: Dict = field(default_factory=dict)
+
+
+def splice_intervals(depth, source, files: List[str]) -> List[Dict]:
+    """The depth intervals of a merged curve by the file they came from, from the top down.
+
+    ``source`` is the position in ``files`` per sample, -1 where the curve has no value. A hole
+    in the curve does not end an interval when the same file goes on below it.
+    """
+    depth, source = np.asarray(depth, dtype=float), np.asarray(source, dtype=int)
+    rows = np.flatnonzero(source >= 0)
+    if not len(rows):
+        return []
+    starts = np.concatenate(([0], np.flatnonzero(np.diff(source[rows])) + 1))
+    ends = np.concatenate((starts[1:], [len(rows)]))
+    return [{"file": files[source[rows[a]]], "top": float(depth[rows[a]]),
+             "bottom": float(depth[rows[b - 1]]), "samples": int(b - a)}
+            for a, b in zip(starts, ends)]
+
+
+def splice_mismatch(primary, secondary, log10: bool = False) -> Optional[Dict]:
+    """How two files differ where both have the curve: the median of ``secondary - primary``
+    (``offset``) and the median of its size (``typical``). None without an overlap.
+
+    With ``log10`` both are ratios, ``secondary / primary``: resistivity differs by a factor.
+    """
+    a, b = np.asarray(primary, dtype=float), np.asarray(secondary, dtype=float)
+    both = np.isfinite(a) & np.isfinite(b)
+    if log10:
+        both &= (a > 0) & (b > 0)
+    if not both.any():
+        return None
+    difference = np.log10(b[both] / a[both]) if log10 else b[both] - a[both]
+    offset, typical = float(np.median(difference)), float(np.median(np.abs(difference)))
+    return {"samples": int(both.sum()), "log10": bool(log10),
+            "offset": 10.0 ** offset if log10 else offset,
+            "typical": 10.0 ** typical if log10 else typical}
 
 
 def _get_las_metadata(las_obj, key: str, default: Any = None) -> Any:
@@ -671,6 +711,7 @@ class LASHandler:
         merged_df = pd.DataFrame({'DEPTH': master_depth})
         curve_sources = {}
         merged_curve_info = {}
+        splice = {}
 
         for curve in all_curves:
             rankings = self.select_best_source(curve, projected_dfs, qc_scores)
@@ -712,6 +753,20 @@ class LASHandler:
                     f"from secondary files, only {primary_file} was used."
                 )
 
+            # Splice audit: the measured values of the files, before anything is filled.
+            files_of_curve = [fn for fn, _, _ in rankings]
+            by_file = {fn: df[curve].to_numpy(dtype=float) for fn, df in projected_dfs
+                       if fn in files_of_curve and curve in df.columns
+                       and pd.api.types.is_numeric_dtype(df[curve])}
+            source = np.where(merged_df[curve].notna(), 0, -1)
+            log10 = bool(resistivity_curves([curve], merged_curve_info))
+            overlaps = []
+            for fn in files_of_curve[1:]:
+                found = (splice_mismatch(by_file[primary_file], by_file[fn], log10)
+                         if primary_file in by_file and fn in by_file else None)
+                if found is not None:
+                    overlaps.append({"file": fn, "units_differ": not fill_allowed, **found})
+
             # Fill gaps from secondary sources
             total_gaps_filled = 0
             secondary_sources = []
@@ -723,6 +778,8 @@ class LASHandler:
                         merged_df[curve], filled = self.fill_gaps_from_secondary(
                             merged_df[curve], sec_df[curve]
                         )
+                        source[(source < 0) & merged_df[curve].notna().to_numpy()] = (
+                            files_of_curve.index(sec_file))
                         if filled > 0:
                             total_gaps_filled += filled
                             secondary_sources.append(sec_file)
@@ -735,6 +792,8 @@ class LASHandler:
                 ", ".join(secondary_sources) if secondary_sources else None
             )
             curve_sources[curve]['gaps_count'] = total_gaps_filled
+            splice[curve] = {"intervals": splice_intervals(master_depth, source, files_of_curve),
+                             "overlaps": overlaps}
         
         # Header of the first file, re-based on the merged (feet) grid.
         merged_well_info = dict(getattr(las_objects[0], 'well_info', None) or {})
@@ -762,6 +821,7 @@ class LASHandler:
             well_name=well_name,
             curve_info=merged_curve_info,
             well_info=merged_well_info,
+            splice=splice,
         )
         
         self.merged_df = merged_df
@@ -888,6 +948,12 @@ def _safe_las_mnemonics(columns: List[str]) -> List[Tuple[str, str]]:
 
 
 
+def _despiked_unit(mnemonic: str) -> Optional[str]:
+    """The unit of ``RHOB`` for ``RHOB_DSP``; None for any other curve."""
+    from modules.conditioning import despike_source
+    return _LAS_UNIT_DEFAULTS.get(despike_source(mnemonic) or "")
+
+
 def _ml_unit(mnemonic: str) -> str:
     """Unit of a model column (``NPHI_ML``, ``RHOB_FILLED``, ``PERM_ML``), else UNITLESS."""
     from modules.ml.provenance import ml_units
@@ -898,7 +964,8 @@ def _resolve_las_unit(source_column: str, safe_mnemonic: str, well_info: Dict) -
     curve_info = well_info.get("curve_info", {}) if isinstance(well_info, dict) else {}
     source_info = curve_info.get(source_column, {}) if isinstance(curve_info, dict) else {}
     declared = source_info.get("unit") if isinstance(source_info, dict) else None
-    unit = declared or _LAS_UNIT_DEFAULTS.get(safe_mnemonic) or _ml_unit(safe_mnemonic)
+    unit = declared or _LAS_UNIT_DEFAULTS.get(safe_mnemonic) or _despiked_unit(
+        safe_mnemonic) or _ml_unit(safe_mnemonic)
     unit = re.sub(r"[^A-Za-z0-9/%._-]+", "", str(unit).upper())
     return unit or "UNITLESS"
 

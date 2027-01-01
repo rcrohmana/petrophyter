@@ -8,12 +8,14 @@ active well, so views that only ever show one well keep working unchanged.
 """
 
 import itertools
+import json
 import os
 from collections import OrderedDict
 from typing import Dict, Iterator, List, Optional
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
+from modules.conditioning import shifted_core
 from modules.las_utils import normalize_well_name, well_key
 from modules.shf_config import shf_defaults
 from modules.lrlc.config import project_lrlc_defaults
@@ -61,6 +63,11 @@ class WellDataset:
         self.las_data = None
         self.las_filename = ""
         self.formation_tops = None
+        # Conditioning recipe (modules.conditioning), {} without one. An input: the shift of the
+        # core, the bad-hole rule and the despiked curves are calculated from it. The columns of
+        # ``las_data`` that it made are listed, so they can be made again.
+        self.conditioning: Dict = {}
+        self.conditioned_columns: tuple = ()
         self.core_data = None
         # Where the tops / core came from, and how they were imported (session 2.1).
         self.tops_path = None
@@ -94,8 +101,8 @@ class WellDataset:
         self.ml_inputs: Dict[str, dict] = {}
         # Deviation survey (modules.deviation_survey.make_record), {} without one. An input.
         self.survey: Dict = {}
-        # Bit size in inches entered for this well, None without one. An input for the log
-        # picture only (a BS curve comes first, modules.hole_size); no calculation reads it.
+        # Bit size in inches entered for this well, None without one (a BS curve comes first,
+        # modules.hole_size). For the log picture and the bad-hole rule.
         self.bit_size: Optional[float] = None
         self.curve_mapping: Dict[str, str] = default_curve_mapping()
         self.analysis_mode = "Whole Well"
@@ -118,6 +125,33 @@ class WellDataset:
         """Replacing the data bumps ``data_version`` (UI refresh bookkeeping)."""
         self._las_data = value
         self.data_version = next(_DATA_VERSIONS)
+
+    @property
+    def core_original(self):
+        """The core at the depths of its file."""
+        return self._core
+
+    @property
+    def core_data(self):
+        """The core at the depths in use: shifted when the well has a core depth shift.
+
+        The shifted copy is made once per core and shift, so its identity can key a cache.
+        """
+        shift = self.conditioning.get("core_shift")
+        if self._core is None or not shift:
+            return self._core
+        refs = (self._core, getattr(self._core, "data", None))
+        key = json.dumps(shift, sort_keys=True)
+        if (self._shifted is None or self._shifted[1] != key
+                or any(a is not b for a, b in zip(self._shifted[0], refs))):
+            self._shifted = (refs, key, shifted_core(self._core, shift))
+        return self._shifted[2]
+
+    @core_data.setter
+    def core_data(self, value):
+        """A new core comes at the depths of its file: a shift was for the one before it."""
+        self._core, self._shifted = value, None
+        self.conditioning = {k: v for k, v in self.conditioning.items() if k != "core_shift"}
 
     def clear_derived(self):
         """Forget results that were computed from the previous data."""

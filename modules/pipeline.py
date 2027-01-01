@@ -20,6 +20,9 @@ import pandas as pd
 
 from modules.issue_codes import ISSUE_CODES, IssueLog  # noqa: F401  (re-exported)
 from modules.las_utils import mask_nonpositive
+from modules.conditioning import (
+    BAD_HOLE_FLAG, USE_LABELS, changed_runs, depth_runs, despike_text, flags_from_block, rule_text,
+    rules_not_applied, runs_text, uses_text)
 from modules.lrlc import l2
 from modules.lrlc.chain import DERIVES, MEASUREMENT_ONLY, apply_rt_chain, chain_active_anywhere
 from modules.lrlc.config import LRLC_DEFAULTS, WELL_ONLY_KEYS
@@ -269,7 +272,119 @@ def _ml_calc(calc, data, p):
     if p.get("ml"):
         calc.detect_exclude = imputed_mask(data, p, ("NPHI", "RHOB"))
         calc.estimate_exclude = imputed_mask(data, p)
+    calc.bad_hole = _bad_mask(p, data.index)
     return calc
+
+
+# ---------------------------------------------------------------------------
+# Bad hole (modules.conditioning): a flag, and optionally samples the statistics leave out
+# ---------------------------------------------------------------------------
+def _bad_hole_setup(data, p, labels):
+    """Flag ``data`` with the well's bad-hole rule; None for a run without one.
+
+    When the rule excludes, ``p["_bad_hole"]`` holds the flagged rows for the shale point, the
+    automatic Rw and the Swirr estimates, and collects what each left out. The GR baseline and
+    Rsh keep every sample: washouts sit in shale, and a shale line without shale is wrong. The
+    results of the flagged samples themselves do not change.
+    """
+    block = (p.get("conditioning") or {}).get("bad_hole")
+    if not block:
+        return None
+    found = flags_from_block(data, block, labels)
+    if block.get("exclude"):
+        p["_bad_hole"] = {"mask": pd.Series(found.flag, index=data.index), "rows": []}
+    return found
+
+
+def bad_hole_mask(data, conditioning, formation_tops=None) -> Optional[pd.Series]:
+    """The rows of ``data`` that the statistics of a well leave out; None when they keep all.
+
+    ``conditioning`` is ``modules.conditioning.run_block`` of the well.
+    """
+    p = {"conditioning": conditioning}
+    _bad_hole_setup(data, p, None if formation_tops is None
+                    else assign_zones(data["DEPTH"], formation_tops)[0])
+    return p["_bad_hole"]["mask"] if "_bad_hole" in p else None
+
+
+def _bad_mask(p, index) -> Optional[np.ndarray]:
+    """True per row of ``index`` that a statistic leaves out; None when there is none."""
+    store = p.get("_bad_hole")
+    if store is None:
+        return None
+    mask = store["mask"].reindex(index, fill_value=False).to_numpy(dtype=bool)
+    return mask if mask.any() else None
+
+
+def _bad_row(p, row: Dict) -> None:
+    """Record what one estimate left out: use, excluded, used, needed and short (too few left)."""
+    store = p.get("_bad_hole")
+    if store is not None and row["excluded"]:
+        store["rows"].append({"zone": p.get("_zone"), **row})
+
+
+def _bad_shale_row(p, estimate) -> None:
+    excluded = (estimate or {}).get("bad_hole_excluded", 0)
+    used, needed = (estimate or {}).get("shale_points_after", 0), int(p.get("shale_min_points", 50))
+    _bad_row(p, {"use": "shale_point", "excluded": excluded, "used": used, "needed": needed,
+                 "short": used < needed <= used + excluded})
+
+
+def _bad_hole_short(p, warnings) -> None:
+    """Warn for each estimate that had enough samples before the bad hole was left out."""
+    for row in (p.get("_bad_hole") or {}).get("rows", ()):
+        if row["short"]:
+            zone = f" in {row['zone']}" if row["zone"] else ""
+            warnings.add(
+                "BAD_HOLE_TOO_FEW",
+                f"{USE_LABELS[row['use']][0].upper()}{USE_LABELS[row['use']][1:]}{zone}: "
+                f"{row['excluded']} samples excluded as bad hole, leaving {row['used']} usable "
+                f"({row['needed']} needed); the fallback value was used. Widen the bad-hole limits "
+                "or turn the exclusion off.")
+
+
+def _conditioning_summary(p, data, found, results, warnings) -> dict:
+    """``summary["conditioning"]`` and its issues for one run."""
+    block, out = p["conditioning"], {}
+    if found is not None:
+        rule = block["bad_hole"]
+        rows = (p.get("_bad_hole") or {}).get("rows", [])
+        pay = (np.asarray(results["NET_PAY_FLAG"]).astype(bool)
+               if "NET_PAY_FLAG" in results.columns else np.zeros(len(data), dtype=bool))
+        n, flagged = len(data), int(found.flag.sum())
+        out["bad_hole"] = {
+            "rule": rule_text(rule), "samples": n, "flagged": flagged,
+            "by_caliper": int(found.by_caliper.sum()), "by_drho": int(found.by_drho.sum()),
+            "unchecked": int(found.unchecked.sum()), "net_pay_samples": int(pay.sum()),
+            "net_pay_flagged": int((pay & found.flag).sum()), "exclude": bool(rule.get("exclude")),
+            "excluded": [dict(r) for r in rows],
+            "intervals": runs_text(depth_runs(data["DEPTH"], found.flag))}
+        reasons = rules_not_applied(data, rule)
+        usable = (rule.get("caliper_on", False) + rule.get("drho_on", False)) > len(reasons)
+        for text in reasons:
+            warnings.add("BAD_HOLE_RULE_OFF", text, severity="info" if usable else "warning")
+        if usable:
+            row = out["bad_hole"]
+            text = (f"{flagged} of {n} samples are flagged as bad hole ({row['rule']}; caliper "
+                    f"{row['by_caliper']}, DRHO {row['by_drho']}), {row['net_pay_flagged']} of "
+                    f"{row['net_pay_samples']} net-pay samples among them.")
+            if row["unchecked"]:
+                text += f" {row['unchecked']} samples have no value to check."
+            warnings.add("BAD_HOLE_FLAGGED", text)
+        if rows:
+            warnings.add("BAD_HOLE_EXCLUDED",
+                         "Samples left out as bad hole: " + uses_text(rows) + ".")
+        _bad_hole_short(p, warnings)
+    spikes = []
+    for entry in block.get("despike") or []:
+        if entry["name"] in data.columns and entry["curve"] in data.columns:
+            runs = changed_runs(data, entry)
+            spikes.append({"name": entry["name"], "curve": entry["curve"],
+                           "text": despike_text(entry), "changed": sum(r[2] for r in runs),
+                           "intervals": runs_text(runs)})
+    if spikes:
+        out["despike"] = spikes
+    return out
 
 
 def _measured_frame(data, curve_mapping, p, names, consumer="shale_point"):
@@ -321,7 +436,9 @@ def _resolve_shale_auto(data, curve_mapping, p, gr_min, gr_max, warnings):
     if not names:
         return []
     estimate = estimate_shale_point(_measured_frame(data, curve_mapping, p, names),
-                                    curve_mapping, p, gr_min, gr_max)
+                                    curve_mapping, p, gr_min, gr_max,
+                                    exclude=_bad_mask(p, data.index))
+    _bad_shale_row(p, estimate)
     if not is_estimate(estimate):
         warnings.add(
             "SHALE_POINT_UNAVAILABLE",
@@ -498,6 +615,15 @@ def _auto_rw(stats_util, calc, vsh, rt_curve, p, temp_factor=None, info=None):
         # A porosity that rests on a modelled curve does not calibrate Rw.
         phi = phi.mask(np.asarray(calc.estimate_exclude, dtype=bool))
         _ml_note(p, "auto_rw", calc.estimate_exclude, phi.index)
+    bad = None
+    if calc.bad_hole is not None:
+        # Nor does one that was read in bad hole.
+        rt = pd.to_numeric(stats_util.data[rt_curve], errors="coerce").to_numpy(dtype=float)
+        candidates = phi.notna().to_numpy() & np.isfinite(rt)
+        excluded = int((candidates & calc.bad_hole).sum())
+        bad = {"use": "auto_rw", "excluded": excluded, "used": int(candidates.sum()) - excluded,
+               "needed": 1}
+        phi = phi.mask(calc.bad_hole)
     if temp_factor is not None:
         frame = stats_util.data.copy()
         frame[rt_curve] = frame[rt_curve] / temp_factor.loc[frame.index]
@@ -505,6 +631,9 @@ def _auto_rw(stats_util, calc, vsh, rt_curve, p, temp_factor=None, info=None):
     rw, quality = stats_util.estimate_rw_from_rt_water_zone(
         rt_curve, phi, 0.15, p["a"], p["m"], vsh_series=vsh, n=p["n"]
     )
+    if bad is not None:
+        bad["short"] = rw is None and bad["used"] == 0
+        _bad_row(p, bad)
     if info is not None:
         detail = getattr(stats_util, "rw_info", None) or {}
         info.update(quality=quality, n_water=detail.get("n_water", 0),
@@ -652,6 +781,9 @@ def estimate_rw_rsh(
     if p.get("ml"):
         p["_ml_masked"] = ml_masked
     data = _filter_formations(data.copy(), p, formation_tops)
+    if (p.get("conditioning") or {}).get("bad_hole") and len(data):
+        _bad_hole_setup(data, p, None if formation_tops is None
+                        else assign_zones(data["DEPTH"], formation_tops)[0])
     if zone and formation_tops is not None:
         labels, _ = assign_zones(data["DEPTH"], formation_tops)
         data = data[labels == normalize_zone(zone)]
@@ -677,6 +809,12 @@ def estimate_rw_rsh(
         warnings.add("ML_ESTIMATOR_MASKED",
                      f"{len(ml_masked['auto_rw'])} samples with an imputed input were left out "
                      "of the Rw estimate.", severity="warning")
+    bad_rows = (p.get("_bad_hole") or {}).get("rows")
+    if bad_rows:
+        warnings.add("BAD_HOLE_EXCLUDED",
+                     "Samples left out as bad hole: " + uses_text(bad_rows) + ".",
+                     severity="warning")
+        _bad_hole_short(p, warnings)
     return {
         "rw": rw,
         "rsh": rsh,
@@ -1016,6 +1154,7 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
     """
     zone_keys, zone_auto = plan_entry["zone_keys"], plan_entry["zone_auto"]
     sp = dict(p)
+    sp["_zone"] = zone
     for name in zone_keys:
         for key in SPECS[name].keys:
             sp[key] = plan_entry["params"].get(key, sp.get(key))
@@ -1052,8 +1191,9 @@ def _zone_curves(seg, curve_mapping, p, plan_entry, well, tctx, warnings, zone=N
         if _enough_data(seg, gr_curve):
             estimate = estimate_shale_point(
                 _measured_frame(seg, curve_mapping, sp, shale_auto), curve_mapping, sp,
-                sp["gr_min_manual"], sp["gr_max_manual"]
+                sp["gr_min_manual"], sp["gr_max_manual"], exclude=_bad_mask(sp, seg.index)
             )
+            _bad_shale_row(sp, estimate)
         for name in shale_auto:
             if is_estimate(estimate):
                 sp[name] = estimate[name]
@@ -1679,6 +1819,8 @@ def _saturation_to_pay(calc, data, curve_mapping, p, vsh, rw, rsh, tctx, warning
             vsh_threshold=0.2,
             methods=SWIRR_METHOD_MAP.get(swirr_method, ["buckles"]),
         )
+    for row in calc.swirr_left_out:
+        _bad_row(p, row)
     # Every Swirr method sets SWIRR; no constant stands in for a missing one.
     swirr = calc.results.get("SWIRR", pd.Series(np.nan, index=data.index))
 
@@ -2195,6 +2337,8 @@ def run_pipeline(
         present = set(labels.unique())
         plan = {z: e for z, e in (p.get("zone_plan") or {}).items() if z in present}
 
+    bad_hole = _bad_hole_setup(data, p, labels)
+
     emit("Initializing calculator...", 10)
     calc = _ml_calc(PetrophysicsCalculator(data), data, p)
     stats_util = StatisticsUtils(data)
@@ -2344,6 +2488,8 @@ def run_pipeline(
         ml_flag = ml_input_flag(data, p)
         if ml_flag is not None:
             calc.results["ML_INPUT_FLAG"] = pd.Series(ml_flag, index=data.index)
+    if bad_hole is not None:
+        calc.results[BAD_HOLE_FLAG] = pd.Series(bad_hole.flag.astype(int), index=data.index)
     elastic_out = (_lrlc_elastic_pass(lrlc_run, calc, data, curve_mapping, pay, warnings, p)
                    if lrlc_run is not None else None)
     results = calc.export_results()
@@ -2423,6 +2569,9 @@ def run_pipeline(
     if p.get("ml"):
         summary["ml"] = ml_run_summary(
             p, data, calc.results, {k: len(v) for k, v in ml_masked.items()}, warnings)
+
+    if p.get("conditioning"):
+        summary["conditioning"] = _conditioning_summary(p, data, bad_hole, calc.results, warnings)
 
     if lrlc_run is not None:
         rt_measured = pd.to_numeric(data[rt_curve], errors="coerce").to_numpy(dtype=float)

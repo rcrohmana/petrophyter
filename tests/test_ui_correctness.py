@@ -439,6 +439,9 @@ def test_core_validation_uses_configured_max_distance(qtbot, monkeypatch):
             calls.append(("permeability", max_dist_ft))
             return None
 
+        def get_matched_data(self, depth, **logs):
+            return pd.DataFrame()
+
     model = AppModel()
     model._well.calculated = True
     model._well.results = pd.DataFrame({"DEPTH": [100.0, 101.0], "PHIE": [0.1, 0.2], "PERM_TIMUR": [1.0, 2.0]})

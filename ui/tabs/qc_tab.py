@@ -18,8 +18,33 @@ from ..widgets.info_strip import InfoStrip
 from ..widgets.plot_widget import TripleComboPlot
 from ..widgets.table_model import PandasTableModel
 from themes.helpers import set_status
-from ui.widgets.section import SectionBox
+from ui.widgets.section import SectionBox, subsection_label
 from ui.widgets.tables import style_table
+
+
+def splice_tables(report):
+    """``(splices, overlaps)`` of a merge report as tables. A curve that comes from one file has
+    no splice and is left out of the first."""
+    splices, overlaps = [], []
+    for curve, audit in (getattr(report, "splice", None) or {}).items():
+        unit = ((report.curve_info or {}).get(curve) or {}).get("unit") or ""
+        if len({row["file"] for row in audit["intervals"]}) > 1:
+            splices += [{"Curve": curve, "Interval (ft)": f"{row['top']:.1f} - {row['bottom']:.1f}",
+                         "Source": row["file"], "Samples": row["samples"]}
+                        for row in audit["intervals"]]
+        for row in audit["overlaps"]:
+            if row["units_differ"]:
+                offset = typical = "units differ"
+            elif row["log10"]:
+                offset, typical = f"x {row['offset']:.3g}", f"x {row['typical']:.3g}"
+            else:
+                offset = f"{row['offset']:+.3g} {unit}".strip()
+                typical = f"{row['typical']:.3g} {unit}".strip()
+            overlaps.append({"Curve": curve, "Other file": row["file"],
+                             "Used": report.curves[curve]["source_file"],
+                             "Samples": row["samples"], "Median difference": offset,
+                             "Typical size": typical})
+    return pd.DataFrame(splices), pd.DataFrame(overlaps)
 
 
 class QCTab(QWidget):
@@ -152,6 +177,30 @@ class QCTab(QWidget):
         self.merge_table.setMaximumHeight(150)
         merge_layout.addWidget(self.merge_table)
 
+        # Splice audit: which file each interval came from, and how the files differ where
+        # they overlap. It reports; nothing is changed by it.
+        self.splice_title = subsection_label("Splices: the file behind each interval")
+        merge_layout.addWidget(self.splice_title)
+        self.splice_table = QTableView()
+        style_table(self.splice_table)
+        self.splice_table_model = PandasTableModel()
+        self.splice_table.setModel(self.splice_table_model)
+        self.splice_table.setMinimumHeight(130)
+        self.splice_table.setMaximumHeight(200)
+        merge_layout.addWidget(self.splice_table)
+        self.overlap_title = subsection_label("Overlaps: the other file against the one used")
+        self.overlap_title.setToolTip(
+            "Median difference where both files have the curve, and its typical size. Resistivity "
+            "is compared as a ratio")
+        merge_layout.addWidget(self.overlap_title)
+        self.overlap_table = QTableView()
+        style_table(self.overlap_table)
+        self.overlap_table_model = PandasTableModel()
+        self.overlap_table.setModel(self.overlap_table_model)
+        self.overlap_table.setMinimumHeight(130)
+        self.overlap_table.setMaximumHeight(200)
+        merge_layout.addWidget(self.overlap_table)
+
         self.merge_group.setVisible(False)
         content_layout.addWidget(self.merge_group)
 
@@ -261,6 +310,7 @@ class QCTab(QWidget):
                 )
             if curve_data:
                 self.merge_table_model.set_dataframe(pd.DataFrame(curve_data))
+            self._show_splices(merge_report)
         else:
             self.merge_group.setVisible(False)
 
@@ -277,6 +327,17 @@ class QCTab(QWidget):
             self.tops_table_model.set_dataframe(tops_df)
         else:
             self.tops_group.setVisible(False)
+
+    def _show_splices(self, report):
+        """Curves that come from more than one file, and the overlaps of every curve."""
+        splices, overlaps = splice_tables(report)
+        for frame, model, widgets in (
+                (splices, self.splice_table_model, (self.splice_title, self.splice_table)),
+                (overlaps, self.overlap_table_model, (self.overlap_title, self.overlap_table))):
+            model.set_dataframe(frame)
+            widgets[1].resizeColumnsToContents()
+            for widget in widgets:
+                widget.setVisible(len(frame) > 0)
 
     def reset_ui(self):
         """Reset UI to fresh state for New Project."""
@@ -300,6 +361,7 @@ class QCTab(QWidget):
         for key in ("files", "min", "max", "points"):
             self.merge_strip.set_value(key, "-")
         self.merge_table_model.set_dataframe(pd.DataFrame())
+        self._show_splices(None)
         self.merge_group.setVisible(False)
 
         # Clear triple combo plot

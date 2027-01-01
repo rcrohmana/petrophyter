@@ -14,6 +14,7 @@ from contextlib import contextmanager
 
 import pandas as pd
 
+from modules.conditioning import conditioning_descriptions, conditioning_provenance
 from modules.las_handler import export_merged_las
 from modules.lrlc.provenance import lrlc_curve_descriptions
 from modules.ml.provenance import (
@@ -432,6 +433,7 @@ def provenance_block(ds, depth_range=None) -> dict:
         block["TVD source"] = summary["tvd_source"]
         block["Survey file"] = _import_summary((getattr(ds, "survey", None) or {}).get("source"),
                                                (getattr(ds, "survey", None) or {}).get("sha256"))
+    block.update(conditioning_provenance(ds))
     block.update(ml_provenance(summary))
     return block
 
@@ -465,6 +467,9 @@ def _las_other_lines(block: dict) -> list:
     if "Invasion tool" in block:
         lines.append(f"Invasion tool {block['Invasion tool']}")
     for key in ("TVD source", "Survey file"):
+        if key in block:
+            lines.append(f"{key} {block[key]}")
+    for key in ("Core depth shift", "Bad hole", "Despiked curves"):
         if key in block:
             lines.append(f"{key} {block[key]}")
     for key in ("ML inputs", "ML rock types", "ML permeability", "scikit-learn"):
@@ -1266,6 +1271,7 @@ class ExportService(QObject):
                                       ds.well_info,
                                       curve_descriptions={
                                           "TVD_CALC": TVD_CALC_DESCRIPTION,
+                                          **conditioning_descriptions(ds),
                                           **lrlc_curve_descriptions(ds),
                                           **ml_curve_descriptions(ds, self.ml_specs)}),
                     provenance_block(ds, depth_range))

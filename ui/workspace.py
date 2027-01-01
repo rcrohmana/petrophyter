@@ -52,6 +52,7 @@ class Tool:
 DEFAULT_OPEN = ("qc",)       # the tools open in a new workspace
 TOOLS: Tuple[Tool, ...] = (
     Tool("qc", "Data QC", True, "circle-check", "Ctrl+1", "data"),
+    Tool("cond", "Conditioning", True, "audio-waveform", "Ctrl+D", "data", (700, 480)),
     Tool("petro", "Petrophysics", True, "calculator", "Ctrl+2", "results"),
     Tool("log", "Log Display", True, "spline", "Ctrl+3", "results", (590, 480)),
     Tool("diag", "Diagnostics", True, "crosshair", "Ctrl+4", "results", (600, 420)),

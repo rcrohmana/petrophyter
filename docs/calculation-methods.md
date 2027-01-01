@@ -36,6 +36,28 @@ well". A clean sand with GR 30–60 in a well with baseline 20–120 thus gets a
 - **Stability Sweep:** Sweeps a threshold range to find the most stable parameters.
 - Log gating and IQR outlier filtering are applied.
 
+## Log conditioning *(v2.4.1)*
+
+The steps of the [Conditioning](user-guide.md#conditioning) tool. None is on by default.
+
+**Bad hole.** `BAD_HOLE_FLAG = 1` when `CALI − BS > caliper limit` or `|DRHO| > DRHO limit`, for the rules that are on. The defaults are 1.5 in and 0.15 g/cc; the usual range of the first is 1 to 2 in. `DRHO` is tested on both sides, because a pad that stands off in a washout gives a large positive correction and barite mud cake a large negative one. A caliper in millimetres or centimetres and a correction in kg/m³ are converted first. The flag changes no porosity, Sw or pay.
+
+With **Leave bad hole out of the statistics**, the flagged samples are not candidates for:
+
+| Left out of | Not left out of |
+|---|---|
+| the shale point (RHOB, NPHI and DT of shale) | the GR baseline |
+| the automatic Rw | Rsh |
+| the Swirr estimates | the results: every sample keeps its Vsh, porosity, Sw, permeability and pay |
+| the permeability estimate from PHIE | the volumes and pay of the Monte Carlo |
+| the comparison of core with the log | the training of ML models, the LRLC estimates |
+
+Each count is reported. An estimate left with too few samples uses its fallback value, with a warning.
+
+**Despiking.** A moving-median (Hampel) filter. With `m` the median of the window and `σ = 1.4826 × MAD`, a sample is an outlier when `|x − m| > threshold × σ`. The median absolute deviation is used because the spike itself would inflate a standard deviation. `σ` has a lower limit (GR 1.5 API, RHOB 0.01 g/cc, NPHI 0.005 v/v, DT 1 µs/ft, resistivity 0.02 decades, 1 % of the P5–P95 range for other curves), so that the last digit of a flat interval does not become a spike. Neighbouring outliers that cover more than **Widest spike** are a bed and are kept. The defaults are a window of 5 ft, a threshold of 5 and 1 ft. Resistivity is filtered as log10.
+
+**Core depth shift.** `depth on the log = depth in the core file + shift`, where the shift is that of the interval that holds the plug, or else that of the whole core. The plugs must keep their order.
+
 ## Porosity
 
 | Method | Description | Version |

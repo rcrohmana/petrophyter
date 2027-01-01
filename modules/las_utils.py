@@ -215,6 +215,7 @@ _FT_PER_M = 3.28084
 _NEUTRON_PERCENT_MEDIAN = 1.0
 _DENSITY_KGM3_MEDIAN = 100.0
 _SONIC_US_M_MEDIAN = 300.0
+_DRHO_KGM3_MEDIAN = 1.0        # of |DRHO|: a typical correction above 1 g/cc is impossible
 # Medians of the final (working-unit) values that a physical curve can have.
 _SANITY_RANGES = {"NPHI": (-0.1, 1.0), "RHOB": (1.0, 3.5), "DT": (30.0, 250.0)}
 
@@ -293,11 +294,38 @@ def mask_intake_nonpositive(df: pd.DataFrame, curve_info: Optional[dict] = None)
     return [f"{col}: {n} samples ≤ 0 set to NaN" for col, n in counts.items()]
 
 
+def _is_density_correction(mnemonic: str) -> bool:
+    from .las_parser import LASParser  # deferred: las_parser imports this module
+
+    return str(mnemonic).upper() in LASParser.CURVE_ALIASES["DRHO"]
+
+
+def density_correction_factor(values, unit="") -> float:
+    """What a density-correction curve is multiplied by to give g/cc: 0.001 or 1.
+
+    kg/m3 by its unit, or by a median ``|DRHO|`` that no g/cc curve can have. A curve in
+    porosity units is left alone.
+    """
+    token = canonical_unit(unit)
+    if token in ("V/V", "%"):
+        return 1.0
+    if token == "KG/M3":
+        return 0.001
+    values = np.abs(np.asarray(values, dtype=float))
+    values = values[np.isfinite(values)]
+    return 0.001 if len(values) and float(np.median(values)) > _DRHO_KGM3_MEDIAN else 1.0
+
+
+def density_correction_gcc(values, unit="") -> np.ndarray:
+    """A density-correction curve in g/cc."""
+    return np.asarray(values, dtype=float) * density_correction_factor(values, unit)
+
+
 def normalize_curve_units(df: pd.DataFrame, curve_info: dict) -> tuple:
     """Convert neutron, density and sonic curves to the app's working units.
 
     Returns ``(df, curve_info, warnings)``. Neutron percent becomes V/V,
-    kg/m3 density becomes G/C3 and us/m slowness becomes US/F. When the unit
+    kg/m3 density (and density correction) becomes G/C3 and us/m slowness becomes US/F. When the unit
     is empty or unrecognised the median of the valid values decides, and the
     warning says the unit was inferred. Resistivity that looks like
     conductivity is only flagged, never converted. A converted curve is marked
@@ -318,6 +346,17 @@ def normalize_curve_units(df: pd.DataFrame, curve_info: dict) -> tuple:
                 entry["unit_converted_from"] = entry.get("unit")
                 entry["unit"] = "FT"
                 warnings.append(f"{col} converted to FT (from {entry['unit_converted_from']}).")
+            continue
+        if _is_density_correction(col):
+            entry = info.setdefault(col, {"unit": "", "description": ""})
+            if (entry.get("unit_converted_from") is None
+                    and density_correction_factor(df[col], entry.get("unit")) != 1.0):
+                raw_unit = entry.get("unit") or ""
+                reason = (f"from {raw_unit}" if canonical_unit(raw_unit) == "KG/M3" else
+                          f"unit inferred from the value range, declared {raw_unit or 'no unit'}")
+                df[col] = df[col] * 0.001
+                entry["unit_converted_from"], entry["unit"] = raw_unit, "G/C3"
+                warnings.append(f"{col} converted to G/C3 ({reason}).")
             continue
         curve_type = _curve_type_for(col)
         if curve_type is None:

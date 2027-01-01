@@ -36,8 +36,8 @@ def ws(qtbot, request):
 
 def test_registry_lists_the_tools_in_order(ws):
     assert ws.tool_ids() == [t.id for t in TOOLS]
-    assert ws.titles()[:3] == ["Data QC", "Petrophysics", "Log Display"]
-    assert len(TOOL_BY_ID) == len(TOOLS) == 11
+    assert ws.titles()[:3] == ["Data QC", "Conditioning", "Petrophysics"]
+    assert len(TOOL_BY_ID) == len(TOOLS) == 12
     assert ws.is_lazy("log") and not ws.is_lazy("summary")
     assert ws.id_of(ws.widget("ml")) == "ml" and ws.id_of(QWidget()) is None
 
@@ -121,11 +121,11 @@ def test_the_tools_are_frameless_sub_windows_in_tabbed_view(qtbot):
     assert [w.windowTitle() for w in windows] == workspace.titles()
     assert all(w.windowFlags() & Qt.WindowType.FramelessWindowHint for w in windows)
     bar = area.findChild(QTabBar)
-    assert bar.count() == 11 and not bar.expanding() and bar.tabsClosable()
+    assert bar.count() == 12 and not bar.expanding() and bar.tabsClosable()
     workspace.show()
     qtbot.waitExposed(workspace)
     assert workspace.current() == "qc" and bar.currentIndex() == 0     # showing keeps the open tool
-    bar.setCurrentIndex(3)                                              # a click on a tab
+    bar.setCurrentIndex(4)                                              # a click on a tab
     assert workspace.current() == "diag"
     # only the open tool's widget is shown: the covered ones must not repaint
     assert [t for t in workspace.tool_ids() if workspace.widget(t).isVisible()] == ["diag"]
@@ -285,7 +285,7 @@ def test_a_tab_has_a_close_button(mdi):
 
     bar = mdi._mdi.findChild(QTabBar)
     assert bar.tabsClosable() and bar.count() == len(TOOLS)
-    bar.tabCloseRequested.emit(1)                   # the x of the Petrophysics tab
+    bar.tabCloseRequested.emit(2)                   # the x of the Petrophysics tab
     QApplication.processEvents()
     QApplication.processEvents()
     assert "petro" not in mdi.open_ids() and bar.count() == len(TOOLS) - 1
@@ -306,13 +306,13 @@ def test_a_closed_tool_loses_its_tab_and_comes_back_in_place_with_its_state(mdi)
     mdi.visibility_changed.connect(lambda tool_id, on: events.append((tool_id, on)))
     assert mdi.close_tool("petro") is True
     assert not mdi.is_open("petro") and not mdi.is_visible("petro")
-    assert "Petrophysics" not in _tab_titles(mdi) and len(_tab_titles(mdi)) == 10
+    assert "Petrophysics" not in _tab_titles(mdi) and len(_tab_titles(mdi)) == 11
     assert mdi.current() == "log"                       # the next tool takes over
     assert events == [("petro", False), ("log", True)]
     assert mdi.close_tool("petro") is False             # already closed
     mdi.mark_dirty("petro")
     assert mdi.open("petro") is tool and tool.note == "kept"
-    assert _tab_titles(mdi)[:3] == ["Data QC", "Petrophysics", "Log Display"]
+    assert _tab_titles(mdi)[:4] == ["Data QC", "Conditioning", "Petrophysics", "Log Display"]
     assert mdi.current() == "petro" and tool.draws == 1     # caught up when it came back
 
 
@@ -326,7 +326,7 @@ def test_the_close_button_of_a_window_closes_the_tool_not_the_widget(mdi, qtbot)
 
 
 def test_close_all_empties_the_workspace_and_a_jump_reopens(mdi):
-    assert mdi.close_all() == 11
+    assert mdi.close_all() == 12
     assert mdi.open_ids() == [] and mdi.current() is None and _tab_titles(mdi) == []
     assert mdi.close_all() == 0
     mdi.open("summary")
@@ -339,7 +339,7 @@ def test_classic_tabs_show_every_tool_and_cannot_close(mdi):
     assert not mdi.can_close() and mdi.is_open("qc") and mdi.close_tool("log") is False
     assert mdi.close_all() == 0
     mdi.set_classic(False)
-    assert not mdi.is_open("qc") and len(mdi.open_ids()) == 10     # closed again on return
+    assert not mdi.is_open("qc") and len(mdi.open_ids()) == 11     # closed again on return
 
 
 def test_sub_window_view_shows_framed_windows_no_smaller_than_their_minimum(mdi):
@@ -496,7 +496,7 @@ def test_tool_windows_have_a_flat_title_bar_in_the_theme_colours(mdi):
 def test_layout_state_round_trips_view_open_tools_current_and_geometry(mdi, qtbot):
     from PyQt6.QtCore import QRect
 
-    for tool_id in ("rock", "shf", "lrlc", "ml", "uncertainty"):
+    for tool_id in ("cond", "rock", "shf", "lrlc", "ml", "uncertainty"):
         mdi.close_tool(tool_id)
     mdi.set_view(VIEW_WINDOWS)
     mdi._windows["log"].setGeometry(QRect(40, 60, 800, 500))

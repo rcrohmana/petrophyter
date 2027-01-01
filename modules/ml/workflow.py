@@ -10,9 +10,9 @@ import pandas as pd
 
 from modules.ml import FLAG_NONE, FLAG_REDUCED, SKLEARN_VERSION, TARGET_TASKS
 from modules.ml.dataset import (
-    DEPTH_NOTE, PROPERTY_NOTE, TrainingSet, WellInput, build_imputation_set, build_perm_set,
+    PROPERTY_NOTE, TrainingSet, WellInput, build_imputation_set, build_perm_set,
     build_property_set, build_rocktype_set,
-    check_gates)
+    check_gates, depth_note)
 from modules.ml.features import (
     FeatureSpec, column_name, domain_of_applicability, dominant_out_of_domain, feature_frame,
     resolved_mnemonics)
@@ -189,7 +189,7 @@ def train(request: MLRequest, wells: Sequence[WellInput],
         notes.append(PROPERTY_NOTE)
     elif request.task != "impute":
         from modules.rock_typing import OVERBURDEN_NOTE
-        notes += [DEPTH_NOTE, SUPPORT_NOTE, OVERBURDEN_NOTE, "core permeability is horizontal"]
+        notes += [depth_note([w for w in wells if w.key in wells_used]), SUPPORT_NOTE, OVERBURDEN_NOTE, "core permeability is horizontal"]
     if is_classifier(request.task):
         notes.append(PROBA_NOTE)
     if request.family == "hgb":

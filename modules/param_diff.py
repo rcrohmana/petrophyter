@@ -54,6 +54,25 @@ def _ml_text(block) -> str:
     return "; ".join(parts) or "none"
 
 
+CONDITIONING_NAME = "Conditioning"
+
+
+def _conditioning_text(block) -> str:
+    """One line for a ``flat["conditioning"]`` block: the bad-hole rule and the despiked curves."""
+    from modules.conditioning import rule_text
+
+    if block is MISSING or not block:
+        return "none"
+    parts = []
+    if block.get("bad_hole"):
+        use = "left out of statistics" if block["bad_hole"].get("exclude") else "flag only"
+        parts.append(f"bad hole {rule_text(block['bad_hole'])}, {use}")
+    for entry in block.get("despike") or []:
+        parts.append(f"{entry['name']} ({entry['window_ft']:g} ft, {entry['threshold']:g} dev, "
+                     f"{entry['max_width_ft']:g} ft wide, {entry['replace']})")
+    return "; ".join(parts) or "none"
+
+
 def _flat(params: Dict) -> Dict:
     return {k: v for k, v in params.items() if k not in _SKIP and not k.startswith("_")}
 
@@ -91,6 +110,9 @@ def param_changes(old: Dict, new: Dict, old_tops=None, new_tops=None) -> List[Di
             # The model outputs a run takes are set in the Machine Learning tab, not reverted here.
             change.update(name=ML_NAME, old=_ml_text(change["old"]), new=_ml_text(change["new"]),
                           revertible=False)
+        elif change["name"] == "conditioning":
+            change.update(name=CONDITIONING_NAME, old=_conditioning_text(change["old"]),
+                          new=_conditioning_text(change["new"]))
     old_map, new_map = old.get("curve_mapping") or {}, new.get("curve_mapping") or {}
     for ctype in list(old_map) + [c for c in new_map if c not in old_map]:
         a, b = old_map.get(ctype, "None"), new_map.get(ctype, "None")
@@ -103,6 +125,8 @@ def param_changes(old: Dict, new: Dict, old_tops=None, new_tops=None) -> List[Di
         old_zone, new_zone = _zone_params(old, zone), _zone_params(new, zone)
         for change in _diff(old_zone, new_zone, zone):
             key = change["name"]
+            if key == "conditioning":
+                continue            # kept per well, with the limits of its zones
             follows_well = (_same(old_zone.get(key), old_well.get(key))
                             and _same(new_zone.get(key), new_well.get(key)))
             if not follows_well:

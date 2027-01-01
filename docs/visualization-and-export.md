@@ -54,7 +54,7 @@ Present only when the results hold LRLC columns (LRLC analysis on, and a run mad
 - **Readout only.** `VPYR` (v/v) and `QV_EST` (meq/mL) are not drawn. The Interactive display shows them in the cursor readout; the Classic display does not show them.
 - **Readout only** *(v1.13.0)*. `M_VAR` and `N_VAR` (unitless) and `DI_INV` (in) are not drawn. The Interactive display shows them in the cursor readout; the Classic display does not.
 - **Readout only** *(v1.14.0)*. `AI` ((g/cc)(m/s)) and `VPVS` (unitless) are not drawn. The Interactive display shows them in the cursor readout; the Classic display does not.
-- **Shaded flags.** The Pay Flags track shades the depth intervals flagged by `LRLC_FLAG` (**LRLC**), `ELASTIC_FLAG` (**Elastic**, *(v1.14.0)*) and `WATER_FREE_FLAG` (**Water-free**) with a translucent fill, in the legend of the track. In the Interactive display the readout gives the flag values at the cursor depth.
+- **Shaded flags.** The Pay Flags track shades the depth intervals flagged by `LRLC_FLAG` (**LRLC**), `ELASTIC_FLAG` (**Elastic**, *(v1.14.0)*) `WATER_FREE_FLAG` (**Water-free**) and `BAD_HOLE_FLAG` (**Bad hole**, *(v2.4.1)*) with a translucent fill, in the legend of the track. In the Interactive display the readout gives the flag values at the cursor depth.
 
 The **LRLC Workbench** tab has its own plots: Pickett, Buckles, the Thomas-Stieber crossplot of `PHIT` against `Vsh` coloured by class, the PEF against RHOB crossplot of the pyrite tool, the Sw before and after plot of the Validation panel, and, from v1.13.0, the plots of the Remediation panel: the fitted against observed `m` and `m` against porosity of the variable m/n fit, and the invasion profile at a depth and the RS/RT against RM/RT crossplot of the radial invasion tool. From v1.14.0 the Remediation panel also plots the Rt deconvolution (the reference curve, the measured and deconvolved deep curves and the bed boundaries, with the boundaries that you add or remove), the Screening panel plots the relative AI and Vp/Vs of the elastic flag against porosity, and the Pickett plot draws its iso-saturation lines with the variable m model for a single zone in curve mode. See the [User Guide](user-guide.md#lrlc-workbench).
 
@@ -79,7 +79,7 @@ The plots follow the light and dark themes. See the [User Guide](user-guide.md#u
 | Excel (`.xlsx`) | Multi-sheet workbook containing results and a summary | v1.0 |
 | CSV (`.csv`) | Full results DataFrame | v1.0 |
 
-Merged data can also be downloaded as LAS (`.las`).
+Merged data can also be downloaded as LAS (`.las`). That file holds the measured curves only, not the despiked ones.
 
 ### Uncertainty in the exports *(v1.9.0)*
 

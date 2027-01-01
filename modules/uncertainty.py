@@ -827,7 +827,7 @@ def freeze_well(key, name, data, curve_mapping, params, formation_tops=None, ml=
         calc = _ml_calc(PetrophysicsCalculator(seg_data), seg_data, b.params)
         calc.results["PHIE"] = pd.Series(b.phie, index=seg_data.index)
         calc.results["PHIT"] = pd.Series(b.phit, index=seg_data.index)
-        seg_params = {k: v for k, v in b.params.items() if k != "_ml_masked"}
+        seg_params = {k: v for k, v in b.params.items() if k not in ("_ml_masked", "_bad_hole", "_zone")}
         if seg_params["vsh_baseline_method"] != GR_MANUAL:
             # The baseline the run estimated, so that a repeated Vsh does not estimate it again.
             seg_params.update(vsh_baseline_method=GR_MANUAL, gr_min_manual=summary["gr_min"],

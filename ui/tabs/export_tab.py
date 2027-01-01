@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal
 import pandas as pd
 from services.uncertainty_service import result_is_stale
+from modules.conditioning import conditioning_descriptions
 from modules.lrlc.provenance import lrlc_curve_descriptions
 from ..widgets.table_model import PandasTableModel
 from ..widgets.zone_combo import ZoneCombo, current_zone_spans
@@ -516,7 +517,8 @@ class ExportTab(QWidget):
             self._service.export_las(apply_depth_range(las_frame(ds), depth_range),
                                      ds.well_info, file_path,
                                      provenance_block(ds, depth_range),
-                                     curve_descriptions=lrlc_curve_descriptions(ds) or None)
+                                     curve_descriptions={**conditioning_descriptions(ds),
+                                                         **lrlc_curve_descriptions(ds)} or None)
 
     def _on_export_definitions(self):
         """Save the rock-type definitions table (project level, no freshness check)."""

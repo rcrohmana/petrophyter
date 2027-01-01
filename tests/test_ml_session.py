@@ -26,7 +26,7 @@ def _keys(obj):
 
 def test_no_ml_keeps_2x_and_writes_nothing(three_wells, tmp_path):  # noqa: F811
     model, keys = three_wells
-    assert SessionService.SESSION_VERSION == "2.12"
+    assert SessionService.SESSION_VERSION == "2.13"
     _, saved = _save(model, tmp_path)
     assert saved["_session_version"] == session_version_for(model) == "2.1"
     assert "ml" not in saved
@@ -131,7 +131,7 @@ def test_newer_major_refused_and_minor_noticed(tmp_path):
     four.write_text(json.dumps({"_session_version": "3.0", "rw": 0.1}))
     assert svc.load_session(str(four)) is None and "newer Petrophyter" in svc.last_error
     three_one = tmp_path / "t31.json"
-    three_one.write_text(json.dumps({"_session_version": "2.13", "wells": []}))
+    three_one.write_text(json.dumps({"_session_version": "2.14", "wells": []}))
     assert svc.load_session(str(three_one)) is not None and svc.last_notice
     for v in ("1.0", "2.0", "2.9", "2.11"):
         f = tmp_path / f"v{v}.json"

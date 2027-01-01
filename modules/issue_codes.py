@@ -21,6 +21,11 @@ ISSUE_CODES: Dict[str, Tuple[str, Optional[str]]] = {
     "INPUT_RENAMED": ("warning", None),
     "VSH_DEFAULTED": ("warning", None),
     "SHALE_POINT_UNAVAILABLE": ("warning", None),
+    # Bad hole (only when a well has a bad-hole rule)
+    "BAD_HOLE_FLAGGED": ("info", "tool.cond.bad_hole"),
+    "BAD_HOLE_EXCLUDED": ("info", "tool.cond.bad_hole"),
+    "BAD_HOLE_TOO_FEW": ("warning", "tool.cond.bad_hole"),
+    "BAD_HOLE_RULE_OFF": ("info", "tool.cond.bad_hole"),
     # Porosity
     "NPHI_PERCENT": ("warning", "params.porosity"),
     "PHIT_UNAVAILABLE": ("warning", "params.porosity"),

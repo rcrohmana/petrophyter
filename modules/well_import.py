@@ -29,6 +29,7 @@ from typing import Dict, List, Optional, Tuple, Union
 from modules.formation_tops import FormationTops, extend_last_bottom
 from modules.las_utils import same_well
 from modules.param_scopes import normalize_zone
+from modules.conditioning import original_core
 from modules.well_matching import depth_coverage_warning, group_key
 
 M_TO_FT = FormationTops.M_TO_FT
@@ -647,5 +648,5 @@ def well_refs(project, kind: str = "tops") -> List[WellRef]:
             log_top=top, log_bottom=bottom, existing_count=count, existing_path=path,
             zones_with_params=_zones_with_params(project, ds),
             selected_formations=list(ds.selected_formations),
-            core=ds.core_data if kind == "pc" else None))
+            core=original_core(ds) if kind == "pc" else None))
     return refs

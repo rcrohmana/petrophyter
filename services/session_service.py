@@ -13,6 +13,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal
 
 
+from modules.conditioning import clean_conditioning, original_core
 from modules.deviation_survey import clean_record
 from modules.hole_size import clean_bit_size
 from modules.fingerprint import fingerprint_file
@@ -204,6 +205,7 @@ def _clean_contacts(raw) -> Dict:
 def session_version_for(project_or_model) -> str:
     """The highest version among the features the project uses.
 
+    "2.13" when a well has a conditioning recipe (core depth shift, bad-hole rule, despiked curves);
     "2.12" when a well has a deviation survey or marks its mapped RT as vertically enhanced, or
     the uncertainty setup varies porosity, GR or the temperature gradient or draws per well;
     "2.11" when the project holds an ML model spec, ML rock-type propagation, or a well fill
@@ -223,8 +225,10 @@ def session_version_for(project_or_model) -> str:
     rock = (bool(getattr(project_or_model, "rock_typing_enabled", False))
             or bool(getattr(project, "rock_types", None)))
     surveyed = any(getattr(ds, "survey", None) for ds in getattr(project, "wells", None) or ())
+    conditioned = any(getattr(ds, "conditioning", None)
+                      for ds in getattr(project, "wells", None) or ())
     setup = getattr(project, "uncertainty", None)
-    ladder = ((surveyed or lrlc_l6_configured(project)
+    ladder = ((conditioned, "2.13"), (surveyed or lrlc_l6_configured(project)
                or (setup is not None and uses_later_setup(setup)), "2.12"), (ml_in_use(project), "2.11"), (lrlc_l5_configured(project), "2.9"), (lrlc_l4_configured(project), "2.8"), (lrlc_l3_configured(project), "2.7"), (lrlc_l2_configured(project), "2.6"), (lrlc_in_use(project), "2.5"), (shf_in_use(project), "2.4"), (_uncertainty_configured(project), "2.3"),
               (rock, "2.2"))
     return max((v for on, v in ladder if on), key=version_tuple, default="2.1")
@@ -416,7 +420,7 @@ def attach_pc(well, path: str, record: Optional[dict] = None) -> List[str]:
         if well.key not in matches:
             return [f"{os.path.basename(path)} has no Pc data for well {well.display_name}"]
         handler = matches[well.key]
-    handler.complete_from_core(getattr(well, "core_data", None))
+    handler.complete_from_core(original_core(well))
     well.pc_data = handler
     well.pc_path = path
     well.pc_import = record or None
@@ -665,7 +669,7 @@ class SessionService(QObject):
     error = pyqtSignal(str)
     
     # Session file version for compatibility
-    SESSION_VERSION = "2.12"
+    SESSION_VERSION = "2.13"
     SESSION_FIELDS = tuple(_SESSION_DEFAULTS)
     
     def __init__(self, parent=None):
@@ -1106,6 +1110,7 @@ class SessionService(QObject):
     def _restore_one_well(entry, step, gap, notes, parse_file, build_well, LASHandler,
                           parse_cache=None):
         from modules.las_handler import MERGE_POLICY
+        from services.conditioning_service import refresh_curves, set_core_shift
 
         if parse_cache is None:
             parse_cache = {}
@@ -1163,6 +1168,14 @@ class SessionService(QObject):
         if entry.get("display_name"):
             ds.display_name = entry["display_name"]
 
+        # The despiked curves come first: the saved mapping may point at one.
+        recipe = clean_conditioning(entry.get("conditioning"))
+        if entry.get("conditioning") and not recipe:
+            notes.append(f"{label}: the conditioning settings in the session could not be read and "
+                         "were left out.")
+        ds.conditioning = {k: v for k, v in recipe.items() if k != "core_shift"}
+        notes.extend(f"{label}: {n}" for n in refresh_curves(ds))
+
         columns = set(ds.las_data.columns)
         for ctype, curve in (entry.get("curve_mapping") or {}).items():
             if curve == "None" or curve in columns:
@@ -1200,6 +1213,11 @@ class SessionService(QObject):
                     parse_cache, entry.get("core_sha256")))
             else:
                 notes.append(f"{label}: core file not found ({os.path.basename(path)}).")
+        if recipe.get("core_shift"):
+            problems = (set_core_shift(ds, **recipe["core_shift"]) if ds.core_original is not None
+                        else ["the core was not loaded."])
+            if problems:
+                notes.append(f"{label}: the core depth shift was left out: {' '.join(problems)}")
         if entry.get("pc_path"):
             path = entry["pc_path"]
             if os.path.isfile(path):
@@ -1300,6 +1318,8 @@ class SessionService(QObject):
                 **({"deviation_survey": copy.deepcopy(ds.survey)}
                    if getattr(ds, "survey", None) else {}),
                 **({"bit_size": ds.bit_size} if getattr(ds, "bit_size", None) else {}),
+                **({"conditioning": copy.deepcopy(ds.conditioning)}
+                   if getattr(ds, "conditioning", None) else {}),
                 **({"pc_path": ds.pc_path, "pc_import": getattr(ds, "pc_import", None)}
                    if getattr(ds, "pc_path", None) else {}),
                 **hashes,

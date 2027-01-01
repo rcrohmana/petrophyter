@@ -31,7 +31,7 @@ The main window has five areas:
 - **Menu bar.** From left to right, in the order of the work: **File** (open data, save and load a session, export), **Parameters** (the Parameters window and its pages), **Run** (run and stop the analysis and the Monte Carlo), **Interpretation** (the tools, see [The Interpretation menu](#the-interpretation-menu)), **View**, **Window** (how the tools are laid out, see [The Window menu](#the-window-menu)), and **Help**. **Help → Scientific References…** lists the literature behind the methods.
 - **Main toolbar.** Four controls on the left: **Open LAS File(s)…**, **Save Session…**, **Parameters Window**, and **Run Analysis**, plus **Run All Wells** once two or more wells are loaded. On the right, a well selector appears once two or more wells are loaded, then two buttons that show the tools as tabs or as windows, the **Layouts** button (see [The Window menu](#the-window-menu)), and a well indicator that shows a status dot and a summary of the active well such as `Well name · 12,345 rows · 18 curves`, or `No data loaded`.
 - **Data Browser.** A read-only tree on the left that summarizes the loaded well. See [What the Data Browser shows](#what-the-data-browser-shows).
-- **Workspace.** The central area shows the tools you have opened: **Data QC**, **Petrophysics**, **Log Display**, **Diagnostics**, **Rock Typing**, **Saturation-Height**, **LRLC Workbench**, **Machine Learning**, **Summary**, **Uncertainty**, and **Export**. Open a tool from the **Interpretation** menu (Export from **File**) or by its shortcut; the open tools are shown one at a time in tabs, or side by side as windows (see [The Window menu](#the-window-menu)). The **+** button at the right end of the tabs lists every tool, with the open ones marked. A note appears as a small card at the bottom of the Data Browser when there is something to report. The divider between the Data Browser and the workspace can be dragged.
+- **Workspace.** The central area shows the tools you have opened: **Data QC**, **Conditioning**, **Petrophysics**, **Log Display**, **Diagnostics**, **Rock Typing**, **Saturation-Height**, **LRLC Workbench**, **Machine Learning**, **Summary**, **Uncertainty**, and **Export**. Open a tool from the **Interpretation** menu (Export from **File**) or by its shortcut; the open tools are shown one at a time in tabs, or side by side as windows (see [The Window menu](#the-window-menu)). The **+** button at the right end of the tabs lists every tool, with the open ones marked. A note appears as a small card at the bottom of the Data Browser when there is something to report. The divider between the Data Browser and the workspace can be dragged.
 - **Status bar.** The left side shows the latest message. The right side holds the out-of-date label, a progress bar, and the QC chip. See [Running the analysis](#running-the-analysis).
 
 Parameters have their own [Parameters window](#the-parameters-window), which opens beside the workspace or as a separate window.
@@ -47,6 +47,7 @@ The menu lists the tools in three groups, each with a shortcut. **Export** is a 
 | Group | Tool | Shortcut |
 |---|---|---|
 | Data | Data QC | `Ctrl+1` |
+| | Conditioning | `Ctrl+D` |
 | Results | Petrophysics | `Ctrl+2` |
 | | Log Display | `Ctrl+3` |
 | | Diagnostics | `Ctrl+4` |
@@ -60,7 +61,7 @@ The menu lists the tools in three groups, each with a shortcut. **Export** is a 
 
 Under **LRLC Workbench**, the submenu **LRLC Panels** opens the workbench on one of its panels: **LRLC Screening…** (`Ctrl+L`), **Rt Cutoff Overlay…**, **Variable m/n…**, the four Rt corrections, and the **Shoulder-bed Guard (laminated zones)** switch.
 
-The digits follow the order of the tools. Choosing a tool shows it in the workspace; the tool keeps what it showed before.
+The digits follow the order of the tools; **Conditioning** and **Export** have a letter instead. Choosing a tool shows it in the workspace; the tool keeps what it showed before.
 
 ### The Window menu
 
@@ -137,7 +138,7 @@ The **Group** column proposes a grouping. Files whose header identifies the same
 
 Merging selects the best curve for each type using quality scoring and interpolates short gaps. After a merge:
 
-- The Data QC tab shows a **LAS Merge Report** that identifies the source file, coverage, QC score, and gaps filled for each curve.
+- The Data QC tab shows a **LAS Merge Report** that identifies the source file, coverage, QC score, and gaps filled for each curve. Under it, **Splices** lists the depth interval that each file supplied for a curve made from more than one file, and **Overlaps** compares the other files with the one used where both have the curve: the median difference and its typical size, as a ratio for resistivity (`x 1.25` reads 25 % higher), or **units differ** when the files do not agree on the unit. It is a report: the merge itself is the same. A large difference means that one of the tools needs a correction before the curve is used across the splice.
 - **File → Save Merged LAS…** is available while the active well is a merged well, so you can write its data to a new `.las` file.
 - To merge files, open them together with **File → Open LAS File(s)…**; merging happens per group in the Load Summary.
 
@@ -244,7 +245,7 @@ A page list on the left groups the pages under four headings, in the order of th
 | Menu | Page | What it controls |
 |---|---|---|
 | **Analysis** | **Analysis Scope** | Whole Well or Per-Formation analysis, and which formations to include |
-| **Analysis** | **Curve Mapping** | Which curve is used as GR, RHOB, NPHI, DT, and RT, and optionally TVD (used for formation temperature). The **Mapped curves** table below the choices shows each curve's unit from the file, its coverage (share of the well's samples with a value, in warning colour below 50 %), its range, and **Auto** (the curve detected from the curve names) or **Manual** (chosen by you; the tooltip names the curve detection would pick). **Bit size** is for the washout fill of the log only: a bit-size curve is used when the well has one, else the value you enter, else the one in the LAS header. It changes no result |
+| **Analysis** | **Curve Mapping** | Which curve is used as GR, RHOB, NPHI, DT, and RT, and optionally TVD (used for formation temperature). The **Mapped curves** table below the choices shows each curve's unit from the file, its coverage (share of the well's samples with a value, in warning colour below 50 %), its range, and **Auto** (the curve detected from the curve names) or **Manual** (chosen by you; the tooltip names the curve detection would pick). **Bit size** is for the washout fill of the log only: a bit-size curve is used when the well has one, else the value you enter, else the one in the LAS header. It changes no result unless the caliper rule for bad hole is on (see [Conditioning](#conditioning)). A despiked curve is in these lists under its own name, such as `RHOB_DSP`, and the analysis uses it only when you choose it here |
 | **Parameters** | **VShale** | GR baseline (statistical or custom GRmin and GRmax), the Vshale methods (Linear, Larionov Tertiary, Larionov Older) and the **Primary Vsh** |
 | **Parameters** | **Rock Properties** | Matrix and fluid densities and sonic transit times, and shale parameters, including statistical estimation |
 | **Parameters** | **Porosity Method** | Primary PHIE method used downstream for Sw, permeability, and HCPV, and the **D-N combination** (Average or RMS) for PHIT and PHIE_DN |
@@ -330,7 +331,7 @@ A well's results are out of date when its current effective parameters (includin
 
 The existing result tabs keep showing the previous run until you run the analysis again. Changing a value back to what was used clears the flag, and so does running the analysis or loading new data.
 
-**What changed, and Revert.** At the bottom of the Parameters window, a line lists what changed since the active well's last run, for example **2 changes since the last run: m: 2 → 2.25; UPPER SAND · rw: 0.05 → 0.06**; hover it for the full list (the out-of-date label in the status bar has the same list in its tooltip). A zone is listed only where it does not simply follow the well. **Run Analysis**, beside it, runs the active well like the toolbar button and `F5`. **Revert to last run** puts back the parameters that run used, after a confirmation: project values, project zone values, the well's own and zone values, curve mapping, and analysis scope. Project values are shared, so other wells get the restored project values too; the confirmation says so. Formation tops are data, not parameters: a tops change is listed but not reverted. After loading a session there is no last run yet (results are not saved), so the line appears after the first run.
+**What changed, and Revert.** At the bottom of the Parameters window, a line lists what changed since the active well's last run, for example **2 changes since the last run: m: 2 → 2.25; UPPER SAND · rw: 0.05 → 0.06**; hover it for the full list (the out-of-date label in the status bar has the same list in its tooltip). A zone is listed only where it does not simply follow the well. **Run Analysis**, beside it, runs the active well like the toolbar button and `F5`. **Revert to last run** puts back the parameters that run used, after a confirmation: project values, project zone values, the well's own and zone values, curve mapping, and analysis scope. Project values are shared, so other wells get the restored project values too; the confirmation says so. Formation tops are data, not parameters: a tops change is listed but not reverted. The bad-hole rule and the despiked curves of Conditioning are not reverted either; the bit size is, when the last run used it. After loading a session there is no last run yet (results are not saved), so the line appears after the first run.
 
 ## Running the analysis
 
@@ -397,6 +398,25 @@ Before the first run, the tabs show a placeholder such as **Run analysis to view
 ### Data QC
 
 Data quality for the loaded well: well name, depth range, total points, and quality score; available and missing required curves; per-curve statistics (valid percentage, minimum, maximum, mean, standard deviation, score); the formation tops table when tops are loaded; the declared NULL value; the **LAS Merge Report** after a merge; and a triple-combo preview of the logs.
+
+### Conditioning
+
+Quality steps between loading and the analysis, for the active well *(v2.4.1)*. Nothing is set when you open the tool, and a well without any of these steps gives the same results as before. The measured curves and the core file are never changed: the well keeps the settings, and everything is calculated from them again. The tool has three pages; a dot on each tab is green when that step is in use and amber when something in it needs a look.
+
+**Bad hole** marks the samples that were read where the hole is enlarged or rough, in a result curve `BAD_HOLE_FLAG` (0 or 1). A sample is flagged when one of the rules that are switched on says so:
+
+| Rule | Flags a sample when | Needs |
+|---|---|---|
+| Caliper | the caliper exceeds the bit size by more than the limit (1.5 in to start with) | a caliper curve, and a bit size from a curve, from **Curve Mapping** or from the LAS header |
+| Density correction | the size of `DRHO`, positive or negative, is more than the limit (0.15 g/cc to start with) | a density-correction curve; **Correction curve** chooses another one |
+
+A rule that lacks its curve or bit size says so and is not applied; no bit size is guessed. A missing value never flags a sample. When the well has tops, **Limits by zone** takes other limits for a zone, and an empty cell follows the well. The plot shows the curves, the limits and the flagged intervals, and the line under the controls counts them. The changes are kept as you make them, and the run is then out of date.
+
+**Leave bad hole out of the statistics** is off to start with. Switched on, the next run leaves the flagged samples out of the shale point, the automatic Rw and the Swirr estimates, and the permeability estimate from PHIE and the comparison with core leave them out as well. The flagged samples stay in the results with their own porosity, Sw and pay; these move only as far as an estimate the run uses, such as the automatic Rw, has moved. The GR baseline and Rsh use every sample: washouts sit in shale, and a shale line needs its shale. **Diagnostics → Issues** says how many samples each estimate left out, and warns when too few were left and the fallback value was used. The training of a machine-learning model and the LRLC tools do not leave bad hole out. **Diagnostics → Core** draws the plugs that were left out as hollow marks.
+
+**Despike** makes a copy of a curve without its spikes, named after it: `RHOB_DSP`. A sample is a spike when it lies further from the median of the window around it than **Threshold** robust standard deviations, over no more depth than **Widest spike**; a wider departure is a bed and is kept. Resistivity is judged in log10. A spike is replaced by the local median, or left blank. A spike right at a bed boundary can stay, because the values around it already differ much; a lower **Threshold** tends to remove good samples before it reaches such a spike, so look at the plot. Samples near the ends of a curve, or of a gap in it, are not judged, and no value is written into a gap. Before **Add RHOB_DSP** the plot is a preview; afterwards the curve follows its settings at once. **The analysis does not use the new curve until you choose it** on **Parameters → Curve Mapping**. **Remove RHOB_DSP** takes it away again and maps the measured curve where it was used.
+
+**Core shift** moves the core to the depths of the log. Type **Whole core** (positive is deeper), or drag a plug on the plot. An interval with its own shift takes the plugs between its **Top** and **Bottom**, which are depths of the core file; intervals must not overlap, and the plugs must keep their order. The line under the controls compares the core with PHIE of the last run, at the depths of the file and with the shift on the screen, by rank correlation. The shift is never found automatically. Nothing moves until **Apply shift**; then Log Display, Diagnostics, Rock Typing and the machine-learning tools use the shifted plugs, and Rock Typing asks for a new fit when its definitions were made from the core of this well. **Remove shift** goes back to the depths of the file. Loading another core file for the well drops the shift, with a note.
 
 ### Petrophysics
 
@@ -785,6 +805,8 @@ With saturation-height modelling run, the results (CSV, Excel and LAS) carry `SW
 
 With rock typing on, the results (CSV, and the well sheets and the combined sheet of the workbook) carry the extra columns `RQI`, `FZI`, `ROCK_TYPE`, `ROCK_TYPE_SOURCE` and `RT_MARGIN`, plus `PERM_RT` and `R35` when those are turned on. The workbook adds a **Rock Types** sheet with one row per well and rock type, an **Unassigned** row per well, and **Field total** rows when the definitions are project-wide. **Export definitions** (shown once definitions are applied) saves the rock-type definitions table to CSV. LAS writes `ROCK_TYPE`, `FZI`, `RQI`, `RT_MARGIN` and `PERM_RT` as numeric curves; the text column `ROCK_TYPE_SOURCE` is left out, like the other text columns. Without rock typing, nothing is added.
 
+With [Conditioning](#conditioning), the results carry `BAD_HOLE_FLAG` and the despiked curves, and the provenance gives the rule, the settings and the depths of the samples that were changed, and the core shift.
+
 A status line above the preview reads **Ready — results current**, or for example **2 wells out of date · 1 latest run failed**. Before exporting wells that are out of date or whose latest run failed, a dialog offers **Run out-of-date wells** (runs them and returns to the Export tab; it does not export), **Export last successful results** (the status is written in the file), or **Cancel**. Failed wells without earlier results are left out and named. Every export records the Petrophyter version, the run time, the status, and the parameter hash: a **Provenance** sheet in Excel, an `~OTHER` section in LAS, and a `<name>.provenance.txt` file next to a CSV. See [Data Formats](data-formats.md#exported-files). Merged data is saved as LAS with **File → Save Merged LAS…**.
 
 ## Sessions
@@ -813,6 +835,7 @@ The format number of a session depends on what the project uses, and the highest
 | 2.9 | a mapped RT marked as invasion corrected |
 | 2.11 | a machine-learning model, or a setting that uses one (there is no format 2.10) |
 | 2.12 | a deviation survey, a Monte Carlo setup that uses the porosity points, the GR baselines, the temperature gradient or draws per well, or a mapped RT marked as vertically enhanced |
+| 2.13 | a step of [Conditioning](#conditioning): a bad-hole rule, a despiked curve or a core shift |
 
 A newer minor format opened in this version loads with a note that unknown settings were not loaded. See [Session Management](session-management.md) for the complete list of saved parameters.
 
@@ -839,7 +862,7 @@ A newer minor format opened in this version loads with a note that unknown setti
 | `Ctrl+W` | Close the open tool | **Window → Close** |
 | `Ctrl+L` | Open the LRLC Workbench on its Screening panel | **Interpretation → LRLC Panels → LRLC Screening…** |
 
-Each tool also has a shortcut, `Ctrl+1` to `Ctrl+9`, `Ctrl+0` and `Ctrl+E`; see [The Interpretation menu](#the-interpretation-menu).
+Each tool also has a shortcut, `Ctrl+1` to `Ctrl+9`, `Ctrl+0`, `Ctrl+D` and `Ctrl+E`; see [The Interpretation menu](#the-interpretation-menu).
 
 `F5`, `Ctrl+P`, and `Ctrl+B` work from any window of the application. Other menu items, including **Open Formation Tops…**, **Open Core Data…**, **Save Merged LAS…**, and **Exit**, have no shortcut. The Export tab buttons have no shortcut either.
 

@@ -147,6 +147,7 @@ class CoreInput:
     zone: np.ndarray
     depth_is_tvd: bool
     load_excluded: Dict[str, int] = field(default_factory=dict)
+    depth_shifted: bool = False
 
 
 def _load_reason(text: str) -> str:
@@ -213,7 +214,8 @@ def well_core_input(well) -> Optional[CoreInput]:
     return CoreInput(
         well_key=str(well.key), well=str(well.display_name or well.key),
         depth_ft=depth, phi=phi, k=k, zone=zone, depth_is_tvd=tvd,
-        load_excluded=_load_excluded_counts(core))
+        load_excluded=_load_excluded_counts(core),
+        depth_shifted=bool(getattr(core, "depth_shift", None)))
 
 
 def core_inputs(model) -> List[CoreInput]:

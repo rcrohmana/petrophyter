@@ -64,6 +64,8 @@ def apply_gates_and_filters(data, mask, params) -> Tuple[pd.Series, int]:
             filtered &= data[params["nphi_curve"]].between(0.15, 0.5)
         if params["dt_curve"] != "None" and params["dt_curve"] in data.columns:
             filtered &= data[params["dt_curve"]].between(70, 150)
+    if params.get("exclude") is not None:
+        filtered &= ~params["exclude"]
     return filtered, int(filtered.sum())
 
 
@@ -205,11 +207,14 @@ def estimate_shale_point(
     params: Dict,
     gr_min: Optional[float] = None,
     gr_max: Optional[float] = None,
+    exclude=None,
 ) -> Dict:
     """Estimate the shale point (rho, nphi, dt) from the samples in ``data``.
 
     ``gr_min`` / ``gr_max`` give the GR baseline; when omitted it follows
     ``params`` (manual values, or the statistical estimate on ``data``).
+    ``exclude`` (one bool per row, None for none) leaves samples out of the shale point, not out
+    of the GR baseline or the Vsh; the result then says how many (``bad_hole_excluded``).
     Returns the result dict (also for fallbacks: ``method == "fallback"``).
     """
     # Imported here: modules.pipeline imports this module.
@@ -260,6 +265,7 @@ def estimate_shale_point(
             "rhob_curve": rhob_curve,
             "nphi_curve": nphi_curve,
             "dt_curve": dt_curve,
+            "exclude": None if exclude is None else np.asarray(exclude, dtype=bool),
         }
 
         if selection_mode == "quantile":
@@ -282,6 +288,11 @@ def estimate_shale_point(
         shale_mask, points_before = build_shale_mask(vsh_ref, threshold)
         filtered_mask, points_after = apply_gates_and_filters(data, shale_mask, mask_params)
 
+        left_out = {}
+        if exclude is not None:
+            _, whole = apply_gates_and_filters(data, shale_mask, {**mask_params, "exclude": None})
+            left_out = {"bad_hole_excluded": whole - points_after}
+
         if points_after < min_points:
             result = fallback_result("insufficient_points")
             result.update(
@@ -293,6 +304,7 @@ def estimate_shale_point(
                     "vsh_method_used": vsh_method_used,
                     "gr_min": float(gr_min),
                     "gr_max": float(gr_max),
+                    **left_out,
                 }
             )
             return result
@@ -313,6 +325,7 @@ def estimate_shale_point(
             "vsh_method_used": vsh_method_used,
             "method": "statistical_vsh",
             "shale_stats": shale_stats,
+            **left_out,
         }
         if sweep_summary:
             result["sweep_summary"] = sweep_summary

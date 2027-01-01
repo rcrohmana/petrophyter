@@ -979,6 +979,7 @@ class AppModel(QObject):
         from modules.param_scopes import (
             header_deviation_degrees, resolve, survey_params, zone_plan,
         )
+        from modules.conditioning import run_block as conditioning_block
         from modules.shale_estimation import SHALE_SETTING_DEFAULTS
 
         ds = well if well is not None else self._well
@@ -1014,6 +1015,9 @@ class AppModel(QObject):
             flat["shf"] = self._shf_params(ds)
         if (self.project.lrlc or {}).get("enabled"):
             flat["lrlc"] = self._lrlc_params(ds)
+        block = conditioning_block(ds)
+        if block:
+            flat["conditioning"] = block     # absent without a recipe, so old hashes stay
         ml = self._ml_params(ds, flat)
         if ml:
             flat["ml"] = ml
@@ -1350,6 +1354,9 @@ class AppModel(QObject):
             "curve_mapping": ds.curve_mapping,
             "analysis_mode": ds.analysis_mode,
             "selected_formations": list(ds.selected_formations),
+            # The core shift is not a parameter of a run and stays as it is.
+            "conditioning": {k: v for k, v in ds.conditioning.items() if k != "core_shift"},
+            "bit_size": ds.bit_size,
         })
 
     def project_state_differs(self, state: dict) -> bool:
@@ -1375,6 +1382,19 @@ class AppModel(QObject):
             well.curve_mapping = state["curve_mapping"]
             well.analysis_mode = state["analysis_mode"]
             well.selected_formations = state["selected_formations"]
+            recipe = {k: v for k, v in well.conditioning.items() if k != "core_shift"}
+            if recipe != state.get("conditioning", recipe):
+                from services.conditioning_service import refresh_curves
+
+                shift = well.conditioning.get("core_shift")
+                well.conditioning = {**state["conditioning"],
+                                     **({"core_shift": shift} if shift else {})}
+                refresh_curves(well)
+            # The bit size is a parameter of the caliper rule; without the rule it only belongs to
+            # the log picture, and one entered since the run stays.
+            rule = state.get("conditioning", {}).get("bad_hole") or {}
+            if rule.get("caliper_on") and "bit_size" in state:
+                well.bit_size = state["bit_size"]
         finally:
             self.blockSignals(blocked)
         self.parameters_changed.emit()
@@ -1560,7 +1580,9 @@ class AppModel(QObject):
         self.set_entry(name, MANUAL, value, scope=SCOPE_PROJECT, zone="")
 
     def get_available_curves(self) -> List[str]:
-        """Get list of available curves from loaded LAS data."""
+        """The curves of the active well: the measured ones, then the despiked ones."""
+        if self._well.las_data is not None:
+            return [str(c) for c in self._well.las_data.columns]
         if self._well.las_parser is not None:
             return self._well.las_parser.get_available_curves()
         return []

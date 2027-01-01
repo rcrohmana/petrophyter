@@ -667,7 +667,7 @@ class CompositeLogPlot(PlotWidget):
         lrlc_flags = [
             (c, lbl)
             for c, lbl in (("LRLC_FLAG", "LRLC"), ("ELASTIC_FLAG", "Elastic"),
-                          ("WATER_FREE_FLAG", "Water-free"))
+                          ("WATER_FREE_FLAG", "Water-free"), ("BAD_HOLE_FLAG", "Bad hole"))
             if c in filtered.columns
         ]
         for col, lbl in lrlc_flags:

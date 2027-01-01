@@ -1585,7 +1585,8 @@ class InteractiveLogPlot(QWidget):
         if "NET_RES_FLAG" in columns:
             track4.append(("NET_RES_FLAG", get_plot_color("RESERVOIR"), False, (0, 1)))
         for flag, flag_label in (("LRLC_FLAG", "LRLC"), ("ELASTIC_FLAG", "Elastic"),
-                                 ("WATER_FREE_FLAG", "Water-free")):
+                                 ("WATER_FREE_FLAG", "Water-free"),
+                                 ("BAD_HOLE_FLAG", "Bad hole")):
             if flag in columns:
                 track4.append(
                     (flag, get_plot_color(flag), False, (0, 1),

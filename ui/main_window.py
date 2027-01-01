@@ -35,6 +35,7 @@ from models.app_model import AppModel
 from services.analysis_service import AnalysisService, BatchRunner
 from services.uncertainty_service import UncertaintyRunner
 from services.merge_service import MergeService
+from services.conditioning_service import carry_over
 from services.load_service import (
     LoadWorker,
     build_well,
@@ -68,6 +69,7 @@ try:  # provided by the multi-well data-browser work
     from .widgets.well_selector import WellSelector
 except ImportError:  # pragma: no cover - until that module lands
     WellSelector = None
+from .tabs.conditioning_tab import ConditioningTab
 from .tabs.qc_tab import QCTab
 from .tabs.petrophysics_tab import PetrophysicsTab
 from .tabs.log_display_tab import LogDisplayTab
@@ -319,6 +321,7 @@ class MainWindow(QMainWindow):
 
         # Create the tools
         self.qc_tab = QCTab(self.model)
+        self.cond_tab = ConditioningTab(self.model)
         self.petro_tab = PetrophysicsTab(self.model)
         self.log_tab = LogDisplayTab(self.model)
         self.diag_tab = DiagnosticsTab(self.model)
@@ -451,8 +454,10 @@ class MainWindow(QMainWindow):
         self.model.parameters_changed.connect(self.summary_tab.refresh_rock_types)
         self.rock_tab.run_all_requested.connect(self._on_run_all)
         # "Needs X first" links: every tool names the place, the main window opens it.
-        for tool in (self.rock_tab, self.shf_tab, self.summary_tab, self.uncertainty_tab):
+        for tool in (self.cond_tab, self.rock_tab, self.shf_tab, self.summary_tab,
+                     self.uncertainty_tab):
             tool.navigate_requested.connect(self._on_goto_target)
+        self.cond_tab.recipe_changed.connect(self._on_conditioning_changed)
         # Saturation height: Apply fit, Accept and the settings re-check the wells' stale flags.
         self.shf_tab.run_all_requested.connect(self._on_run_all)
         self.shf_tab.stale_requested.connect(lambda keys: self._recompute_stale(keys or None))
@@ -527,6 +532,11 @@ class MainWindow(QMainWindow):
         # Bursts (core for N wells, several wells_changed) coalesce into one refresh.
         for signal in (self.model.core_data_loaded, self.model.project.wells_changed):
             signal.connect(self._mark_rock_tab_dirty)
+        # What the Conditioning tool shows: the core, the zones, the bit size and the last run.
+        for signal in (self.model.core_data_loaded, self.model.formation_tops_loaded,
+                       self.model.analysis_complete, self.params_window.bit_size_changed,
+                       self.params_window.curve_mapping_widget.mapping_changed):
+            signal.connect(lambda *_: self.workspace.mark_dirty("cond"))
         # Pc data, the wells and the results reach the Saturation-Height tab when it is visible.
         # The tops too: its Contacts step has a row for each zone.
         for signal in (getattr(self.model.project, "pc_changed", None),
@@ -1414,9 +1424,29 @@ class MainWindow(QMainWindow):
             self.workspace.mark_dirty("log")
 
     def _on_bit_size_changed(self):
-        """The bit size is saved with the well, and only the log shows it."""
+        """The bit size is saved with the well and drawn on the log. A run depends on it only
+        when the well has a caliper rule for bad hole."""
         self.model.mark_dirty()
         self._redraw_log_curves()
+        self._on_tops_or_core_changed()
+
+    def _on_conditioning_changed(self, part: str):
+        """The Conditioning tool changed the recipe of the active well. What reads that part
+        follows, and the run is out of date when it depends on it."""
+        active = self.model.project.active_key
+        if active is None:
+            return
+        self.model.mark_dirty()
+        if part == "despike":
+            # A curve was added, changed or removed: the curve lists and every tool follow.
+            self._refresh_active_well_ui()
+        elif part == "core_shift":
+            # As when core data are loaded: the log, the Data Browser, Rock Typing (which finds
+            # out whether its definitions need a new fit) and Diagnostics follow.
+            self.model.core_data_loaded.emit()
+            self.workspace.mark_dirty("diag", "ml", "export")
+        self._recompute_stale([active])
+        self.params_window.refresh_change_summary()
 
     def _on_mapping_changed_before_run(self, *_):
         """A log of the loaded curves follows the mapping; results keep the curves of their run
@@ -1650,6 +1680,7 @@ class MainWindow(QMainWindow):
         self.banner.refresh_theme()
         for tab in [
             getattr(self, "qc_tab", None),
+            getattr(self, "cond_tab", None),
             getattr(self, "petro_tab", None),
             getattr(self, "log_tab", None),
             getattr(self, "diag_tab", None),
@@ -1807,12 +1838,13 @@ class MainWindow(QMainWindow):
         previous = self.model.project.get(ds.key)
         if previous is not None:
             # Same well key: a reload. The well's own tops/core/scope carry over.
-            for field in ("formation_tops", "core_data", "analysis_mode",
+            for field in ("formation_tops", "analysis_mode",
                           "selected_formations", "overrides", "zone_overrides", "survey",
                           "bit_size"):
                 setattr(ds, field, getattr(previous, field))
             ds.display_name = previous.display_name or ds.display_name
             self._load_notes.append(f"Reloaded {ds.display_name}")
+            self._load_notes.extend(carry_over(ds, previous))
         prefix = f"{ds.display_name}: " if self._load_multi_file else ""
         for item in files:
             parser = item.parser
@@ -1897,8 +1929,11 @@ class MainWindow(QMainWindow):
 
         if file_path:
             with _wait_cursor():
+                # The spliced measured curves; a despiked one belongs to the results export,
+                # which says how it was made.
                 self.export_service.export_las(
-                    active.las_data, active.las_parser.well_info, file_path
+                    active.las_data.drop(columns=list(active.conditioned_columns)),
+                    active.las_parser.well_info, file_path
                 )
 
     # =========================================================================
@@ -2068,10 +2103,7 @@ class MainWindow(QMainWindow):
         self._refreshed_for = (ds.key, ds.data_version)
         pw = self.params_window
         data = ds.las_data
-        if ds.las_parser is not None:
-            curves = list(ds.las_parser.get_available_curves())
-        else:
-            curves = list(data.columns) if data is not None else []
+        curves = self.model.get_available_curves()
         detected = {k: v for k, v in ds.curve_mapping.items() if v and v != "None"}
         pw.update_available_curves(curves, detected)
         for ctype, combo in pw.curve_mapping_widget.curve_combos.items():
@@ -2130,6 +2162,7 @@ class MainWindow(QMainWindow):
         self._refresh_run_action()
         self._refresh_window_title()
         self.qc_tab.reset_ui()
+        self.cond_tab.reset_ui()
         self.petro_tab.reset_ui()
         self.log_tab.reset_ui()
         self.diag_tab.reset_ui()
@@ -2235,6 +2268,7 @@ class MainWindow(QMainWindow):
                 active.core_depth_unit = depth_unit
                 active.core_import = None
                 active.core_sha256 = fingerprint_file(file_path)[0]
+                extra = self._shift_gone_note(active)
                 self.model.core_data = handler
                 self.params_window.set_core_available(True)
                 self._refresh_core_actions()
@@ -2245,7 +2279,7 @@ class MainWindow(QMainWindow):
                     f"Loaded {summary['n_samples']} core samples"
                 )
 
-                self._show_load_notes(handler)
+                self._show_load_notes(handler, extra)
             else:
                 QMessageBox.warning(
                     self, "Warning", "Failed to parse core data file"
@@ -2253,6 +2287,14 @@ class MainWindow(QMainWindow):
 
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to load core data:\n{str(e)}")
+
+    @staticmethod
+    def _shift_gone_note(ds) -> list:
+        """Said when a new core replaces one that had a depth shift: it does not carry over."""
+        from modules.conditioning import shift_text
+
+        shift = ds.conditioning.get("core_shift")
+        return [f"The depth shift of the previous core was removed: {shift_text(shift)}."] if shift else []
 
     def _on_pc_file_selected(self, file_path: str):
         """Handle a capillary pressure file.
@@ -2303,7 +2345,7 @@ class MainWindow(QMainWindow):
                         f, depth_unit=unit if unit in ("M", "FT") else "Auto",
                         pc_unit=pc_unit, system=system)
             active = self.model.active_well
-            handler.complete_from_core(active.core_data)
+            handler.complete_from_core(active.core_original)
             if not handler.curves():
                 QMessageBox.warning(
                     self, "Warning",
@@ -2522,6 +2564,7 @@ class MainWindow(QMainWindow):
                 ds.core_path, ds.core_import = plan.path, record
                 ds.core_sha256 = fingerprint_file(plan.path)[0]
                 ds.core_depth_unit = plan.effective_unit
+                details.extend(f"{ds.display_name}: {n}" for n in self._shift_gone_note(ds))
                 if key == active_key:
                     self.model.core_data = part
                 else:
@@ -2881,6 +2924,8 @@ class MainWindow(QMainWindow):
             # "tool.<id>": a tool of the workspace (Rock Typing, Saturation-Height, ...)
             if parts[1] in self.workspace.tool_ids():
                 self.workspace.open(parts[1])
+                if parts[1] == "cond" and len(parts) > 2:
+                    self.cond_tab.show_page(parts[2])       # "tool.cond.<page>"
             return
         if parts[0] == "action" and len(parts) > 1:
             # "action.<key>": a menu action, e.g. loading core data; only when it is enabled
@@ -3102,6 +3147,7 @@ class MainWindow(QMainWindow):
         used, and a zone with too few core pairs gives no result (never a
         silently widened fit). Buckles k comes from the edited scope.
         """
+        from modules.conditioning import excluded_rows
         from modules.param_scopes import normalize_zone
         from modules.perm_calibration import (
             MIN_CORE_PAIRS, apply_warning, calibrate_from_core, estimate_from_porosity,
@@ -3173,21 +3219,32 @@ class MainWindow(QMainWindow):
                     "Core permeability fit failed; using statistical estimation"
                 )
 
-        phie = results["PHIE"]
+        bad = excluded_rows(results, self.model.summary)
+        measured = results["PHIE"]
+        phie = measured if bad is None else measured.mask(bad)
         if zone:
             labels = results["ZONE"] if "ZONE" in results.columns else None
             phie = phie[labels == normalize_zone(zone)] if labels is not None else phie.iloc[0:0]
         estimate = estimate_from_porosity(phie)
+        n_left_out = 0 if bad is None else int(
+            (measured.loc[phie.index].notna() & phie.isna()).sum())
         if estimate is None:
-            if zone:
+            if n_left_out:
+                widget.show_message(
+                    f"{n_left_out} samples excluded as bad hole, leaving {int(phie.notna().sum())} "
+                    "with PHIE: too few to estimate. Widen the bad-hole limits or turn the "
+                    "exclusion off.", "warning")
+            elif zone:
                 widget.show_message(f"Too few PHIE samples in {zone} to estimate.")
             else:
                 self._params_note("Too few PHIE samples for the regression.")
             return
         C, P, Q = estimate["C"], estimate["P"], estimate["Q"]
         where = f" in {zone}" if zone else ""
+        left_out = f", {n_left_out} bad-hole samples left out" if n_left_out else ""
         widget.show_calculated_result(
-            C, P, Q, source=f"estimated from porosity{where}, mean {estimate['phi_mean']:.3f}")
+            C, P, Q,
+            source=f"estimated from porosity{where}, mean {estimate['phi_mean']:.3f}{left_out}")
         if core_failure:
             widget.show_message(core_failure + ".", "warning", keep_result=True)
         head = f"{core_failure}{where}" if core_failure else f"Estimated from porosity{where}"

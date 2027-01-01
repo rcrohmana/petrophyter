@@ -2,7 +2,7 @@
 
 The bit size of a well is, in this order: its ``BS`` curve, the value the user entered for the
 well, or the value in the header of the LAS file. It is used for the washout fill of the log
-only; nothing is calculated from it.
+and for the bad-hole rule (``modules.conditioning``).
 """
 
 import re

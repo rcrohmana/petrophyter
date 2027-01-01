@@ -109,6 +109,7 @@ def build_sw_check_rows(solver_diagnostics, n_samples=None):
 
 
 MODELLED_PLUG_LABEL = "log input modelled (not in the statistics)"
+BAD_HOLE_PLUG_LABEL = "log in bad hole (not in the statistics)"
 
 
 def modelled_plugs(core, log_depth, results, values, kind: str) -> pd.DataFrame:
@@ -136,6 +137,18 @@ def modelled_plugs(core, log_depth, results, values, kind: str) -> pd.DataFrame:
     return full.loc[left_out, [core_col, log_col]].reset_index(drop=True)
 
 
+def bad_hole_plugs(bad_core, log_depth, values, kind: str) -> pd.DataFrame:
+    """Core value and log value of the plugs that the run left out as bad hole (``bad_core`` is
+    the second part of ``modules.conditioning.split_core``); empty without one."""
+    core_col, log_col = (("CORE_POROSITY", "LOG_PHIE") if kind == "phie"
+                         else ("CORE_PERM", "LOG_PERM"))
+    if bad_core is None:
+        return pd.DataFrame(columns=[core_col, log_col])
+    found = bad_core.get_matched_data(
+        log_depth, **{"log_phie" if kind == "phie" else "log_perm": values})
+    return found.reindex(columns=[core_col, log_col]).dropna().reset_index(drop=True)
+
+
 # Artists drawn in the plot text colour carry this gid, so a theme switch can recolour them.
 CHROME_GID = "chrome-text"
 ONE_TO_ONE_LABEL = "1:1"
@@ -160,16 +173,16 @@ def recolor_chrome_artists(figure) -> None:
         for handle, text in zip(legend.legend_handles, legend.get_texts()):
             if text.get_text() == ONE_TO_ONE_LABEL:
                 handle.set_color(color)
-            elif text.get_text() == MODELLED_PLUG_LABEL:
+            elif text.get_text() in (MODELLED_PLUG_LABEL, BAD_HOLE_PLUG_LABEL):
                 handle.set_edgecolor(color)
 
 
-def draw_modelled_plugs(ax, x, y) -> None:
-    """Hollow markers and a legend entry for the plugs ``modelled_plugs`` returned."""
+def draw_modelled_plugs(ax, x, y, label: str = MODELLED_PLUG_LABEL, marker: str = "o") -> None:
+    """Hollow markers and a legend entry for the plugs that the statistics leave out."""
     if len(x) == 0:
         return
-    ax.scatter(x, y, s=36, facecolors="none", edgecolors=get_plot_chrome()["text"],
-               linewidths=1.0, label=MODELLED_PLUG_LABEL, zorder=3, gid=CHROME_GID)
+    ax.scatter(x, y, s=36, marker=marker, facecolors="none", edgecolors=get_plot_chrome()["text"],
+               linewidths=1.0, label=label, zorder=3, gid=CHROME_GID)
     ax.legend(fontsize=8, loc="best")
 
 
@@ -273,6 +286,40 @@ PAGE_STATE_TIPS = {
     "off": "No verdict for this well",
 }
 NO_CORE = "This well has no core data. The comparison of the log results with core is shown here."
+
+
+def draw_core_crossplot(plot, compared: bool, matched, modelled, bad_hole, kind: str) -> bool:
+    """Core against log: the plugs compared, the 1:1 line, and hollow markers for the plugs that
+    the statistics leave out. Returns whether anything was drawn.
+
+    ``compared`` is whether there were enough plugs for statistics. Without them the plot still
+    shows the plugs that were left out, so an empty comparison explains itself.
+    """
+    core_col, log_col = (("CORE_POROSITY", "LOG_PHIE") if kind == "phie"
+                         else ("CORE_PERM", "LOG_PERM"))
+
+    def points(frame):
+        pairs = (frame.reindex(columns=[core_col, log_col])
+                 .apply(pd.to_numeric, errors="coerce").dropna())
+        if kind == "perm":
+            pairs = np.log10(pairs.clip(lower=0.001))
+        return pairs[core_col], pairs[log_col]
+
+    kept, modelled, bad_hole = points(matched), points(modelled), points(bad_hole)
+    if not (len(modelled[0]) or len(bad_hole[0]) or (compared and len(kept[0]))):
+        return False
+    labels = (("Core Porosity", "Log PHIE", "Core vs Log Porosity") if kind == "phie" else
+              ("Core Perm (log10 mD)", "Log Perm (log10 mD)", "Core vs Log Permeability"))
+    plot.plot_crossplot(kept[0], kept[1], x_label=labels[0], y_label=labels[1], title=labels[2])
+    ax = plot.figure.axes[0]
+    values = np.concatenate([v for pair in (kept, modelled, bad_hole) for v in pair])
+    lims = ([0, values.max() * 1.1] if kind == "phie" else [values.min(), values.max()])
+    ax.plot(lims, lims, "--", color=get_plot_chrome()["text"], alpha=0.5,
+            label=ONE_TO_ONE_LABEL, gid=CHROME_GID)
+    draw_modelled_plugs(ax, *modelled)
+    draw_modelled_plugs(ax, *bad_hole, BAD_HOLE_PLUG_LABEL, "s")
+    plot.refresh()
+    return True
 
 
 class DiagnosticsTab(QWidget):
@@ -1027,8 +1074,12 @@ class DiagnosticsTab(QWidget):
             if "DEPTH" in results.columns and "PHIE" in results.columns:
                 log_depth = results["DEPTH"].values
                 # Core is compared with measured log samples only (an imputed input is left out).
+                from modules.conditioning import excluded_rows, split_core
                 from modules.ml.inputs import measured_only
                 log_phie = measured_only(results, results["PHIE"].values)
+                # Nor is a plug compared with a log read in bad hole when the run excludes those.
+                core, bad_core = split_core(
+                    core, log_depth, excluded_rows(results, self.model.summary))
 
                 # Porosity validation
                 por_result = core.validate_porosity(
@@ -1056,38 +1107,12 @@ class DiagnosticsTab(QWidget):
                     ]
                     self.core_por_stats_model.set_dataframe(pd.DataFrame(stats_data))
 
-                    # Crossplot
-                    matched = core.get_matched_data(log_depth, log_phie=log_phie)
-                    if (
-                        "CORE_POROSITY" in matched.columns
-                        and "LOG_PHIE" in matched.columns
-                    ):
-                        valid = matched.dropna(subset=["CORE_POROSITY", "LOG_PHIE"])
-                        if len(valid) > 0:
-                            self.core_por_crossplot.plot_crossplot(
-                                valid["CORE_POROSITY"],
-                                valid["LOG_PHIE"],
-                                x_label="Core Porosity",
-                                y_label="Log PHIE",
-                                title="Core vs Log Porosity",
-                            )
-                            # Add 1:1 line (access existing axes, don't call get_axes which clears)
-                            if self.core_por_crossplot.figure.axes:
-                                ax = self.core_por_crossplot.figure.axes[0]
-                                lims = [
-                                    0,
-                                    max(
-                                        valid["CORE_POROSITY"].max(),
-                                        valid["LOG_PHIE"].max(),
-                                    )
-                                    * 1.1,
-                                ]
-                                ax.plot(lims, lims, "--", color=get_plot_chrome()["text"], alpha=0.5,
-                                        label=ONE_TO_ONE_LABEL, gid=CHROME_GID)
-                                left = modelled_plugs(core, log_depth, results,
-                                                      results["PHIE"].values, "phie")
-                                draw_modelled_plugs(ax, left["CORE_POROSITY"], left["LOG_PHIE"])
-                                self.core_por_crossplot.refresh()
+                phie = results["PHIE"].values
+                draw_core_crossplot(
+                    self.core_por_crossplot, bool(por_result),
+                    core.get_matched_data(log_depth, log_phie=log_phie),
+                    modelled_plugs(core, log_depth, results, phie, "phie"),
+                    bad_hole_plugs(bad_core, log_depth, phie, "phie"), "phie")
 
                 # Permeability validation
                 perm_result = None
@@ -1127,44 +1152,22 @@ class DiagnosticsTab(QWidget):
                             pd.DataFrame(stats_data)
                         )
 
-                        # Crossplot
-                        matched = core.get_matched_data(log_depth, log_perm=log_perm)
-                        if (
-                            "CORE_PERM" in matched.columns
-                            and "LOG_PERM" in matched.columns
-                        ):
-                            valid = matched.dropna(subset=["CORE_PERM", "LOG_PERM"])
-                            if len(valid) > 0:
-                                # Log scale
-                                core_log = np.log10(valid["CORE_PERM"].clip(0.001))
-                                log_log = np.log10(valid["LOG_PERM"].clip(0.001))
-                                self.core_perm_crossplot.plot_crossplot(
-                                    core_log,
-                                    log_log,
-                                    x_label="Core Perm (log10 mD)",
-                                    y_label="Log Perm (log10 mD)",
-                                    title="Core vs Log Permeability",
-                                )
-                                # Add 1:1 line (access existing axes, don't call get_axes which clears)
-                                if self.core_perm_crossplot.figure.axes:
-                                    ax = self.core_perm_crossplot.figure.axes[0]
-                                    lims = [
-                                        min(core_log.min(), log_log.min()),
-                                        max(core_log.max(), log_log.max()),
-                                    ]
-                                    ax.plot(lims, lims, "--", color=get_plot_chrome()["text"],
-                                            alpha=0.5, label=ONE_TO_ONE_LABEL, gid=CHROME_GID)
-                                    left = modelled_plugs(core, log_depth, results,
-                                                          results["PERM_TIMUR"].values, "perm")
-                                    draw_modelled_plugs(
-                                        ax, np.log10(left["CORE_PERM"].astype(float).clip(0.001)),
-                                        np.log10(left["LOG_PERM"].astype(float).clip(0.001)))
-                                    self.core_perm_crossplot.refresh()
+                    perm = results["PERM_TIMUR"].values
+                    draw_core_crossplot(
+                        self.core_perm_crossplot, bool(perm_result),
+                        core.get_matched_data(log_depth, log_perm=log_perm),
+                        modelled_plugs(core, log_depth, results, perm, "perm"),
+                        bad_hole_plugs(bad_core, log_depth, perm, "perm"), "perm")
 
                 # ===============================================================
                 # DEPTH TRACK WITH CORE POINTS
                 # ===============================================================
-                overlay_warnings = self._plot_depth_track_with_core(core, results) or []
+                overlay_warnings = self._plot_depth_track_with_core(
+                    self.model.core_data, results) or []
+                if bad_core is not None:
+                    overlay_warnings.append(
+                        f"{len(bad_core.data)} of {len(bad_core.data) + len(core.data)} plugs are in "
+                        "bad hole and left out of the comparison")
 
                 # Warnings
                 warnings = list(overlay_warnings)

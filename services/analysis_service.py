@@ -14,11 +14,13 @@ import traceback
 
 logger = logging.getLogger(__name__)
 
+from modules.conditioning import run_block
 from modules.ml.inputs import run_inputs
 from modules.param_scopes import normalize_zone
 from modules.pipeline import (
     PipelineError,
     assign_zones,
+    bad_hole_mask,
     estimate_rw_rsh,
     resolve_nphi_matrix,
     run_pipeline,
@@ -431,6 +433,8 @@ class AnalysisService(QObject):
             return None
 
         data = model.las_data.copy()
+        bad = bad_hole_mask(data, run_block(getattr(model, "active_well", None)),
+                            model.formation_tops)
 
         if (
             model.analysis_mode == "Per-Formation"
@@ -454,4 +458,6 @@ class AnalysisService(QObject):
         params.update(
             {k: getattr(model, k) for k in SHALE_SETTING_DEFAULTS if hasattr(model, k)}
         )
-        return estimate_shale_point(data, model.curve_mapping, params)
+        return estimate_shale_point(
+            data, model.curve_mapping, params,
+            exclude=None if bad is None else bad.reindex(data.index).to_numpy(dtype=bool))

@@ -303,3 +303,75 @@ def test_export_merged_las_sorts_depth_before_serializing():
     assert data_lines[1].startswith("1001.00")
     assert data_lines[2].startswith("1002.00")
     assert "STEP.FT            1.0000" in content
+
+
+# --------------------------------------------------------------------------- #
+# merge report: splice audit
+# --------------------------------------------------------------------------- #
+def _two_runs(name="GR", factor=1.0, offset=0.0, units=None):
+    """A covers 1000-1011, B 1008-1019; B reads ``A * factor + offset``."""
+    depths = np.arange(1000.0, 1020.0, 1.0)
+    true = 20.0 + depths - 1000.0
+    a = np.where(depths <= 1011, true, np.nan)
+    b = np.where(depths >= 1008, true * factor + offset, np.nan)
+    files = [FakeLAS(pd.DataFrame({"DEPTH": depths, name: v})) for v in (a, b)]
+    for las, unit in zip(files, units or ()):
+        las.curve_info = {name: {"unit": unit}}
+    return LASHandler().merge_las_files(files, ["A", "B"], step_ft=1.0, gap_limit_ft=1.5)
+
+
+def test_splice_audit_lists_the_file_behind_each_interval():
+    result = _two_runs(offset=3.0)
+    audit, curve = result["merge_report"].splice["GR"], result["merged_df"]["GR"].to_numpy()
+    first = result["merge_report"].curves["GR"]["source_file"]
+    assert sum(row["samples"] for row in audit["intervals"]) == 20
+    assert {row["file"] for row in audit["intervals"]} == {"A", "B"}
+    (overlap,) = audit["overlaps"]
+    assert overlap["file"] != first and overlap["samples"] == 4 and not overlap["log10"]
+    assert overlap["offset"] == pytest.approx(3.0 if first == "A" else -3.0)
+    assert overlap["typical"] == pytest.approx(3.0)
+    for row in audit["intervals"]:              # the intervals describe the values that are there
+        at = np.arange(row["top"], row["bottom"] + 1)
+        want = 20.0 + at - 1000.0 + (3.0 if row["file"] == "B" else 0.0)
+        assert curve[(at - 1000).astype(int)] == pytest.approx(want)
+
+
+def test_splice_audit_gives_resistivity_as_a_ratio():
+    report = _two_runs("RT", factor=1.25)["merge_report"]
+    (overlap,) = report.splice["RT"]["overlaps"]
+    assert overlap["log10"] and overlap["typical"] == pytest.approx(1.25)
+    want = 1.25 if report.curves["RT"]["source_file"] == "A" else 0.8
+    assert overlap["offset"] == pytest.approx(want)
+
+
+def test_splice_audit_says_when_the_units_differ():
+    report = _two_runs("XYZ", units=("PSI", "KPA"))["merge_report"]
+    (overlap,) = report.splice["XYZ"]["overlaps"]
+    assert overlap["units_differ"]
+    assert len({row["file"] for row in report.splice["XYZ"]["intervals"]}) == 1    # not filled
+
+
+def test_splice_intervals_ignore_holes_and_empty_curves():
+    from modules.las_handler import splice_intervals, splice_mismatch
+
+    rows = splice_intervals([1, 2, 3, 4, 5], [0, -1, 0, 1, 1], ["A", "B"])
+    assert rows == [{"file": "A", "top": 1.0, "bottom": 3.0, "samples": 2},
+                    {"file": "B", "top": 4.0, "bottom": 5.0, "samples": 2}]
+    assert splice_intervals([1, 2], [-1, -1], ["A"]) == []
+    assert splice_mismatch([1, np.nan], [np.nan, 2]) is None
+
+
+def test_qc_tab_shows_the_splices_and_the_overlaps(qtbot):
+    from models.app_model import AppModel
+    from ui.tabs.qc_tab import QCTab, splice_tables
+
+    report = _two_runs(offset=3.0)["merge_report"]
+    splices, overlaps = splice_tables(report)
+    assert set(splices["Curve"]) == {"GR"} and len(splices) >= 2
+    assert overlaps.iloc[0]["Samples"] == 4 and overlaps.iloc[0]["Typical size"].startswith("3")
+    tab = QCTab(AppModel())
+    qtbot.addWidget(tab)
+    tab._show_splices(report)
+    assert not tab.splice_table.isHidden() and not tab.overlap_table.isHidden()
+    tab._show_splices(None)
+    assert tab.splice_table.isHidden() and tab.overlap_title.isHidden()

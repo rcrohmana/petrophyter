@@ -19,6 +19,14 @@ from modules.rock_typing import STATUS_OK, CoreInput, build_core_table
 TVD_NOTE = "core depth is TVD; it cannot be matched to the measured depth of the logs"
 DEPTH_NOTE = "core and log depths are assumed aligned; no depth shift was applied"
 
+
+def depth_note(wells) -> str:
+    """:data:`DEPTH_NOTE`, or which wells' core was shifted to the log."""
+    names = [w.display_name for w in wells if w.core is not None and w.core.depth_shifted]
+    return ("the core depths include the depth shift of: " + ", ".join(names)
+            if names else DEPTH_NOTE)
+
+
 GATES = {
     "impute": {"min_rows": 500, "warn_rows": 2000, "warn_wells": 2},
     "property": {"min_rows": 500, "warn_rows": 2000, "warn_wells": 2},

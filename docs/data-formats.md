@@ -15,6 +15,8 @@ Checks at load *(v1.7.1)*:
 
 **Merging.** The merged depth grid covers the union of the files. Values are interpolated only between measured samples that are at most the gap limit apart, never past the first or last sample of a file, and a grid depth that falls on a measured sample keeps the measured value. Resistivity is interpolated in log10. A TVD or MD curve in the files is merged like any other curve *(v1.7.1)*.
 
+**Caliper, bit size and density correction** *(v2.4.1)*. [Conditioning](user-guide.md#conditioning) finds these curves by name: caliper `CALI`, `CAL`, `CALIPER`, `HCAL`; bit size `BS`, `BIT`, `BITSIZE`, `BSIZE`; density correction `DRHO`, `DCOR`, `ZCOR`, `ZCORR`, `HDRA`. A caliper or bit size in millimetres or centimetres is read in inches, and a correction in kg/m³ in g/cc, by its unit or by its size. A correction curve in porosity units is not used.
+
 ## Auxiliary curve roles *(v1.11.0)*
 
 The [LRLC Workbench](user-guide.md#lrlc-workbench) can read up to six curves besides the five mapped on the **Curve Mapping** page. They are optional, are not mapped there, and are chosen per well in the Workbench's **Curves** group. A role with no choice is found from the curve names, the first match in each list winning; **Not used** switches a role off for the well.
@@ -172,6 +174,7 @@ The block is also the run manifest *(v1.7.2)*. For each well it adds:
 - **Source files**: each LAS file with its SHA-256 hash and size, taken when the file was loaded.
 - **Merge recipe**: the step, gap limit and merge-rules version of a merged well, or `single file`.
 - **Tops file** and **Core file**: the file name and hash, or `none`.
+- **Core depth shift**, **Bad hole** and **Despiked curves** *(v2.4.1)*: the shift, the rule with its counts, and the settings and changed depths of each despiked curve. They are written only for a well that uses them.
 - **numpy**, **scipy**, **pandas** and **lasio**: the library versions, next to the Petrophyter version.
 
 Together with the parameter hash, this shows which files and settings produced the numbers. In the LAS section the same facts are the lines `Sources`, `Merge recipe`, `Tops`, `Core` and `Libraries`.

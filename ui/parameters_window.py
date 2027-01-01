@@ -76,7 +76,7 @@ class ParametersWindow(QDockWidget):
     revert_applied = pyqtSignal(str)   # well key whose last-run parameters were restored
     apply_perm_clicked = pyqtSignal()
     run_requested = pyqtSignal()       # Run Analysis of the footer
-    bit_size_changed = pyqtSignal()    # of the active well; for the log only
+    bit_size_changed = pyqtSignal()    # of the active well
     uncertainty_config_changed = pyqtSignal()   # Monte Carlo setup edited (not a scoped parameter)
 
     def __init__(self, model, parent=None):
@@ -597,7 +597,8 @@ class ParametersWindow(QDockWidget):
             header_bit_size(getattr(ds, "well_info", None)), has_well=ds is not None)
 
     def _on_bit_size_edited(self, inches):
-        """Only the log shows it: no parameter changed and no result becomes stale."""
+        """For the log and the bad-hole rule; the main window checks whether the run is out of
+        date."""
         ds = self.model.active_well
         if ds is not None and ds.bit_size != inches:
             ds.bit_size = inches

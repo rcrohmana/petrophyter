@@ -107,6 +107,8 @@ No shadows, no gradients, one 1px border weight.
   `spine` = `border_strong`; `text` = `text_secondary`; `crosshair` = `text_muted`;
   `selection` = `accent`.
 - `PLOT_COLOR_OVERRIDES["dark"]["RT"]` = `text_primary` (black RT is unreadable on dark).
+- `BAD_HOLE_FLAG` is a neutral slate: the Flags track already uses green, red and blue for what is
+  good or screened, and bad hole is a remark about the reading, not a verdict on the rock.
 - Log templates: `CALI`, `BIT_SIZE`, `RM`, `RXO` and `NPHI_TRACK` (NPHI, lighter on the dark theme)
   for curves; `GAS_CROSSOVER`, `SHALE_FILL` and `WASHOUT_FILL` for fills between curves, which are
   translucent; `BV_HYDROCARBON`, `BV_FREE_WATER`, `BV_BOUND_WATER`, `BV_MATRIX` and `BV_CLAY` for the
@@ -747,6 +749,20 @@ Methods is the reference and has no number, `STEP_PANELS` in `ui/tabs/lrlc_tab.p
   and a second narrow track draws the change by itself. It opens on the interval that
   changed and says so; a depth track is at least 620 px tall.
 
+### 4.21 Conditioning (`ui/tabs/conditioning_tab.py`)
+
+- Three subjects, as tabs with a status dot: Bad hole, Despike, Core shift. They are not steps:
+  each can be used without the others. `show_page(key)` and the target `tool.cond.<key>` open one.
+- Each page has the controls at the left (320 to 380 px, scrolling) and the plot at the right. The
+  result in words, the reason and the action stay in view under the controls.
+- Settings are written as they are edited. A core shift moves data that other tools read, so it is
+  typed or dragged first and written by **Apply shift**; until then the tab dot is amber.
+- The tool shows a preview of what it would do before it does it, counts it in samples, and says
+  what it does not change. A despiked curve is a new curve; the measured one is never replaced.
+- The tool emits `recipe_changed(part)`; `MainWindow._on_conditioning_changed` tells the curve lists,
+  the log, Diagnostics and Rock Typing. The plots (`ui/widgets/conditioning_plots.py`) keep the depth
+  view while the settings change.
+
 ## 5. Notification policy
 
 | Event | Surface |
@@ -812,6 +828,7 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `log-out` | File > Exit |
 | `cylinder` | Data Browser well that is not the active one; Parameters page Core Matching |
 | `hexagon` | Pyrite Correction; Parameters page Rock Properties |
+| `audio-waveform` | Interpretation > Conditioning |
 | `waves-horizontal` | Parameters page Permeability |
 | `monitor`, `wand-sparkles`, `zap`, `cpu` | View > Rendering and its three choices |
 | `panel-left`, `panel-right` | View > Data Browser, Dock Parameters Window |
@@ -829,7 +846,7 @@ change. `app_icon.png` / `.ico` are the application logo and are outside this se
 | `copy` | Copy Citation |
 | `house`, `arrow-left`, `arrow-right`, `move`, `zoom-in`, `settings-2` | matplotlib toolbar (home, back, forward, pan, zoom, subplots) |
 
-That is 56 files. **Status dots are not Lucide icons**: they are painted by
+That is 57 files. **Status dots are not Lucide icons**: they are painted by
 `dot_pixmap` (see 4.7).
 
 **Adding an icon:** add the name to `ICONS` in `scripts/fetch_lucide_icons.py`, run the

@@ -19,6 +19,7 @@ ICONS = [
     "panel-right",  # dock the Parameters window
     "monitor", "wand-sparkles", "zap", "cpu",  # View > Rendering
     "plus",  # open a tool, at the end of the tab bar
+    "audio-waveform",  # Conditioning
     "bot",  # Machine Learning (sigma is the Results node of the Data Browser)
 ]
 BASE = "https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/{}.svg"

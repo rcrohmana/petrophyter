@@ -151,7 +151,8 @@ class CurveMappingGroup(QWidget):
             self.curve_combos[ctype] = combo
             layout.addRow(f"{ctype}:", combo)
 
-        # Not a mapping of the analysis: the bit size is drawn on the log, nothing reads it
+        # Not a mapping: the bit size is drawn on the log, and the caliper rule for bad hole
+        # (Conditioning) compares the caliper with it
         self.bit_size_spin = QDoubleSpinBox()
         self.bit_size_spin.setRange(MIN_BIT_IN - 0.125, MAX_BIT_IN)   # the lowest value: not set
         self.bit_size_spin.setDecimals(3)
@@ -213,8 +214,9 @@ class CurveMappingGroup(QWidget):
         spin.setEnabled(has_well and not curve)
         spin.setToolTip(
             "Load a LAS file first" if not has_well else f"The bit size is read from the curve {curve}" if curve else
-            "Hole size drilled, for the washout fill of the Raw Triple-Combo log. It changes "
-            "the picture only, no result. The lowest value clears it")
+            "Hole size drilled, for the washout fill of the Raw Triple-Combo log and for the "
+            "caliper rule of Conditioning. Without that rule it changes no result. The lowest "
+            "value clears it")
 
     def _on_bit_size(self, value: float):
         self.bit_size_edited.emit(
