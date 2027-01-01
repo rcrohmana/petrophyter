@@ -2,7 +2,9 @@
 
 # Version History
 
-## Unreleased
+## v2.3.3 (Build 20270101) — Current Release
+
+See the [release notes](releases/v2.3.3.md) for a summary.
 
 Parameters, plots and results side by side on one screen, and two more tools that show the order of their work. No
 calculation and no session format changes.
@@ -21,7 +23,7 @@ calculation and no session format changes.
 
 ## v2.3.2 (Build 20261231)
 
-In the source code only: there is no installer for this version. The latest installer is v2.3.1.
+In the source code only: there is no installer for this version. The installer of v2.3.3 has these changes.
 
 The Interactive log of Log Display looks and works more like a printed well log. No calculation and no session
 format changes.
@@ -37,7 +39,7 @@ format changes.
 - A log shown whole reads **All depths** and **Fit well**; it could read **Custom**.
 - In **Fraction Only**, the scale under the HCPV track gives the real values (0 to 0.5) in the Interactive engine.
 
-## v2.3.1 (Build 20261231) — Current Release
+## v2.3.1 (Build 20261231)
 
 See the [release notes](releases/v2.3.1.md) for a summary.
 
