@@ -2,7 +2,9 @@
 
 # Version History
 
-## Unreleased
+## v2.3.4 (Build 20270101) — Current Release
+
+See the [release notes](releases/v2.3.4.md) for a summary.
 
 Moving along the well in Log Display, and five fixes there. No calculation and no session format changes.
 
@@ -24,7 +26,7 @@ Fixed:
   log. They now have a fixed height.
 - A new project kept the values of the last well under the empty log.
 
-## v2.3.3 (Build 20270101) — Current Release
+## v2.3.3 (Build 20270101)
 
 See the [release notes](releases/v2.3.3.md) for a summary.
 

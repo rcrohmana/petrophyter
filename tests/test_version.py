@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_release_version_metadata():
-    assert APP_VERSION == "2.3.3"
+    assert APP_VERSION == "2.3.4"
     assert APP_BUILD == "20270101"
-    assert APP_VERSION_DISPLAY == "2.3.3 (Build 20270101)"
+    assert APP_VERSION_DISPLAY == "2.3.4 (Build 20270101)"
     assert re.fullmatch(r"\d+\.\d+\.\d+", APP_VERSION)
     assert re.fullmatch(r"\d{8}", APP_BUILD)
 

@@ -1,6 +1,6 @@
 """Single source of truth for Petrophyter release metadata."""
 
-APP_VERSION = "2.3.3"
+APP_VERSION = "2.3.4"
 APP_BUILD = "20270101"
 APP_VERSION_DISPLAY = f"{APP_VERSION} (Build {APP_BUILD})"
 
