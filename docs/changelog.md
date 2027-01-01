@@ -2,9 +2,31 @@
 
 # Version History
 
+## v2.4.0 (Build 20270101) — Current Release
+
+See the [release notes](releases/v2.4.0.md) for a summary. The installer also holds the changes of v2.3.5.
+
+Templates for the log. No calculation and no session format changes, and Standard Evaluation looks as before.
+
+- **Template** in Log Display chooses the tracks of the log, in both plot engines: **Standard Evaluation** (the log as it was),
+  **Raw Triple-Combo** and **CPI Interpretation Summary**. Each template remembers its own hidden tracks and curves, and the
+  depths on the screen stay when you change it.
+- **Raw Triple-Combo** shows the loaded curves, also before a run: gamma ray with caliper and bit size, resistivity, and
+  neutron-density. Fills mark **Washout**, **Crossover** and **Shale**. **Zone** and **Show Formation Tops** work there
+  before a run too, and an empty log offers it with a link.
+- **CPI Interpretation Summary** adds a **Bulk Volume** track: hydrocarbon, free water, bound water, matrix and shale/clay,
+  which add up to 1. Where Vsh and PHIE exceed 1 together, Vsh is cut in the picture only and the header counts the samples.
+- **Track Editor** (the button beside **Template**) makes templates of your own in a window beside the log: add, remove and
+  move tracks; set their title and width; choose curves with their scale, unit, colour and line; and shade between two
+  curves. A change shows in the log at once. Your templates stay on this computer; **Import…** and **Export…** share them as
+  JSON files.
+- **Bit size** on **Parameters → Curve Mapping**, for each well: read from a bit-size curve or the header of the LAS file, or
+  entered by hand. It is used for the washout fill only and makes no result out of date.
+- The session keeps the template in use and the bit size. Older versions ignore both.
+
 ## v2.3.5 (Build 20270101)
 
-In the source code only: there is no installer for this version. The latest installer is v2.3.4.
+In the source code only: there is no installer for this version. Its changes are in the installer of v2.4.0.
 
 Fixes in Log Display, the docked Parameters window, Export and the tools in steps. No calculation and no session format
 changes.
@@ -40,7 +62,7 @@ Window:
 - The view buttons and **Layouts** stay on the toolbar of a small window with several wells. The reason beside the Run
   buttons is shortened there, with the whole text in its tooltip.
 
-## v2.3.4 (Build 20270101) — Current Release
+## v2.3.4 (Build 20270101)
 
 See the [release notes](releases/v2.3.4.md) for a summary.
 
