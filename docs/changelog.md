@@ -2,7 +2,33 @@
 
 # Version History
 
-## v2.4.0 (Build 20270101) — Current Release
+## v2.4.1 (Build 20270101) — Current Release
+
+See the [release notes](releases/v2.4.1.md) for a summary.
+
+Log conditioning: quality steps between loading and the analysis. None is on by default, and a well that uses none of them
+gives the same results, and is saved in the same session format, as in v2.4.0.
+
+- **Conditioning** is a new tool (**Interpretation → Conditioning**, `Ctrl+D`) with three pages. The measured curves and the
+  core file are never changed; the well keeps the settings, and everything is calculated from them again.
+- **Bad hole** flags a sample when the caliper exceeds the bit size by more than 1.5 in, or when the density correction,
+  positive or negative, is more than 0.15 g/cc. Each rule can be switched on by itself, with its own limits for a zone. The
+  result curve `BAD_HOLE_FLAG` is in the flags track of Log Display, in both plot engines. No bit size is guessed.
+- **Leave bad hole out of the statistics** (off by default) keeps the flagged samples out of the shale point, the automatic
+  Rw, the Swirr estimates, the permeability estimate from PHIE and the comparison with core. The GR baseline and Rsh use
+  every sample, and the flagged samples stay in the results. **Diagnostics → Issues** counts what each estimate left out and
+  warns when too few samples were left.
+- **Despike** makes a copy of a curve without its spikes, such as `RHOB_DSP`, with a moving median. The analysis uses it only
+  when you choose it on **Parameters → Curve Mapping**.
+- **Core shift** moves the core to the depths of the log: typed, or dragged on a plot, for the whole core and for intervals.
+  It is used after **Apply shift**; Log Display, Diagnostics, Rock Typing and Machine Learning then follow.
+- The **LAS Merge Report** lists the depth interval that each file supplied for a curve (**Splices**) and how the files
+  differ where they overlap (**Overlaps**). The merge itself does not change.
+- Exports hold the flag and the despiked curves, and the provenance gives the rule, the settings and the core shift.
+- **Bit size** is now also used by the caliper rule. Without that rule it changes no result, as before.
+- A session with conditioning is written as format 2.13; an older version opens it and ignores the conditioning.
+
+## v2.4.0 (Build 20270101)
 
 See the [release notes](releases/v2.4.0.md) for a summary. The installer also holds the changes of v2.3.5.
 
